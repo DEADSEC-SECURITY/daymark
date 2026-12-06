@@ -87,7 +87,7 @@ small { font-size: .85em; color: var(--muted); }
 .collapsed .sidebar-foot { padding: 10px 0 0; }
 .sidebar-backdrop { display: none; }
 
-.workspace { width: 100%; min-width: 0; padding: clamp(26px, 3.2vw, 50px) var(--page-gutter) max(36px, var(--page-gutter)); }
+.workspace { width: 100%; min-width: 0; padding: clamp(24px, 2.5vw, 38px) var(--page-gutter) max(36px, var(--page-gutter)); }
 .page-title { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; margin: 0 0 var(--panel-gap); }
 .page-title .secondary { margin-top: 6px; font-size: clamp(.92rem, 1.3vw, 1.16rem); }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; padding: 7px 14px; border: 1px solid var(--strong-line); border-radius: 9px; background: var(--panel); color: var(--ink); font-weight: 555; white-space: nowrap; }
@@ -516,7 +516,7 @@ daymark-transaction-notes { display: block; }
 .overview-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); align-items: stretch; gap: var(--panel-gap); }
 .overview-grid > section { padding: clamp(15px, 1.85vw, 26px); min-width: 0; }
 .overview-upcoming, .overview-review { display: flex; flex-direction: column; }
-.overview-upcoming > .text-action, .overview-review > .text-action { width: fit-content; margin-top: auto; padding-top: 14px; }
+.overview-upcoming > .text-action, .overview-review > .text-action { width: fit-content; margin-top: 12px; }
 .overview-metrics { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, .8fr)); gap: 15px; align-items: start; margin-top: 15px; }
 .overview-metrics .metric { min-width: 0; }
 .overview-metrics .metric:not(.hero-metric) strong { font-size: clamp(.98rem, 1.6vw, 1.52rem); }
@@ -532,6 +532,7 @@ daymark-transaction-notes { display: block; }
 .overview-grid .compact-ledger time { min-width: 42px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .overview-upcoming .compact-ledger li:not(.empty) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
 .overview-transactions .panel-heading { margin-bottom: 12px; }
+.overview-transactions .transaction-table td { padding-block: 8px; }
 .overview-transactions:last-child { grid-column: 1 / -1; }
 
 .review-layout, .report-workspace { display: grid; align-items: start; gap: var(--panel-gap); grid-template-columns: minmax(0, 1fr); }

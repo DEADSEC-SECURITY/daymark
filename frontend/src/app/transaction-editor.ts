@@ -43,17 +43,17 @@ interface Part { key: number; categoryId: string; amount: string }
           </form>
         }
         @if (editing() === 'splits') {
-          <form class="form-stack workflow-form" (submit)="saveSplits($event)">
+          <form #splitForm class="form-stack workflow-form" (submit)="saveSplits($event, splitForm)">
             <p class="secondary">Split {{ money(row().amount, true, row().currency) }} between categories. Enter each portion as a positive amount.</p>
             @for (part of parts(); track part.key; let i = $index) {
               <div class="split-part">
                 <label class="workflow-field">Category {{ i + 1 }}
-                  <select required [attr.aria-label]="'Split category ' + (i + 1)" [value]="part.categoryId" (change)="adjust(part.key, {categoryId: $any($event.target).value})">
+                  <select required [name]="'category-' + part.key" [attr.aria-label]="'Split category ' + (i + 1)" [value]="part.categoryId" (change)="adjust(part.key, {categoryId: $any($event.target).value})">
                     <option value="">Choose category</option>
                     @for (category of store.categoryChoices(); track category.id) { <option [value]="category.id">{{ categoryName(category.id) }}</option> }
                   </select>
                 </label>
-                <label class="workflow-field">Amount <input required inputmode="decimal" [attr.aria-label]="'Split amount ' + (i + 1)" [value]="part.amount"
+                <label class="workflow-field">Amount <input required inputmode="decimal" [name]="'amount-' + part.key" [attr.aria-label]="'Split amount ' + (i + 1)" [value]="part.amount"
                   (input)="adjust(part.key, {amount: $any($event.target).value})"></label>
                 @if (parts().length > 2) {
                   <button class="icon-button" type="button" [attr.aria-label]="'Remove part ' + (i + 1)" (click)="drop(part.key)"><svg lucideIcon="x"></svg></button>
@@ -146,11 +146,15 @@ export class TransactionEditor {
       {ids: [row.id], review_status: row.reviewStatus === 'needs_review' ? 'reviewed' : 'needs_review'}, value => value.rows[0]);
   }
 
-  async saveSplits(event: Event): Promise<void> {
+  async saveSplits(event: Event, form: HTMLFormElement): Promise<void> {
     event.preventDefault();
     try {
       const sign = Math.sign(this.row().amount);
-      const parts = this.parts().map(part => ({category_id: part.categoryId, amount: sign * minor(part.amount)}));
+      const values = new FormData(form);
+      const parts = this.parts().map(part => ({
+        category_id: String(values.get('category-' + part.key) ?? ''),
+        amount: sign * minor(String(values.get('amount-' + part.key) ?? '')),
+      }));
       if (parts.some(part => part.amount === 0 || Math.sign(part.amount) !== sign) ||
           parts.reduce((sum, part) => sum + part.amount, 0) !== this.row().amount) {
         throw new Error('Split amounts must be positive portions that add up to the transaction total.');
