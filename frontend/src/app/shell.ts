@@ -1,9 +1,10 @@
-import { Component, DestroyRef, HostListener, computed, effect, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Icon } from './icon';
 import { ConnectionDialog } from './connection-dialog';
 import { PreviewStore } from './preview-store';
 import { Brand } from './ui';
+import { viewportMatches } from './viewport';
 
 @Component({
   selector: 'daymark-shell',
@@ -13,14 +14,16 @@ import { Brand } from './ui';
 export class Shell {
   readonly store = inject(PreviewStore);
   private readonly router = inject(Router);
-  private readonly destroy = inject(DestroyRef);
-  private readonly viewport = matchMedia('(max-width: 720px)');
-  readonly small = signal(this.viewport.matches);
+  private readonly injector = inject(Injector);
+  private readonly drawerToggle = viewChild<ElementRef<HTMLButtonElement>>('drawerToggle');
+  private drawerOpener: HTMLElement | null = null;
+  readonly compact = viewportMatches('(max-width: 1080px)');
   readonly desktopCollapsed = signal(false);
   readonly mobileOpen = signal(false);
   readonly showConnection = signal(false);
   readonly message = signal('');
-  readonly collapsed = computed(() => this.small() ? !this.mobileOpen() : this.desktopCollapsed());
+  readonly drawerOpen = computed(() => this.compact() && this.mobileOpen());
+  readonly collapsed = computed(() => this.compact() ? !this.drawerOpen() : this.desktopCollapsed());
   readonly items = [
     { route: '/overview', label: 'Overview', icon: 'house' },
     { route: '/accounts', label: 'Accounts', icon: 'accounts' },
@@ -30,25 +33,33 @@ export class Shell {
   ] as const;
 
   constructor() {
-    const update = (event: MediaQueryListEvent) => {
-      this.small.set(event.matches);
-      this.mobileOpen.set(false);
-    };
-    this.viewport.addEventListener('change', update);
-    this.destroy.onDestroy(() => this.viewport.removeEventListener('change', update));
+    effect(() => {
+      if (!this.compact()) this.mobileOpen.set(false);
+    });
     effect(() => {
       if (!this.store.isOwner()) this.showConnection.set(false);
     });
   }
 
   toggle(): void {
-    if (this.small()) this.mobileOpen.update((open) => !open);
-    else this.desktopCollapsed.update((closed) => !closed);
+    if (!this.compact()) {
+      this.desktopCollapsed.update((closed) => !closed);
+    } else if (this.drawerOpen()) {
+      this.closeSidebar();
+    } else {
+      this.drawerOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      this.mobileOpen.set(true);
+      afterNextRender(() => this.drawerToggle()?.nativeElement.focus(), { injector: this.injector });
+    }
   }
 
   @HostListener('document:keydown.escape')
   closeSidebar(): void {
+    if (!this.drawerOpen()) return;
     this.mobileOpen.set(false);
+    const opener = this.drawerOpener;
+    this.drawerOpener = null;
+    afterNextRender(() => opener?.focus(), { injector: this.injector });
   }
 
   profileChanged(event: Event): void {

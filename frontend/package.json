@@ -9,7 +9,7 @@
   "scripts": {
     "start": "ng serve --host 127.0.0.1",
     "build": "ng build",
-    "test": "node --test src/app/finance.test.mjs",
+    "test": "node --test src/app/finance.test.mjs src/app/pwa.test.mjs",
     "start:live": "ng serve --host 127.0.0.1 --configuration live --port 4200"
   },
   "dependencies": {
@@ -19,6 +19,7 @@
     "@angular/forms": "^22.0.0",
     "@angular/platform-browser": "^22.0.0",
     "@angular/router": "^22.0.0",
+    "@angular/service-worker": "^22.3.2",
     "@fontsource-variable/inter": "^5.2.0",
     "@lucide/angular": "^1.88.0",
     "rxjs": "^7.8.2",

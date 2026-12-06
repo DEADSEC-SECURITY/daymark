@@ -1,0 +1,14 @@
+{
+  "$schema": "../node_modules/@angular/service-worker/config/schema.json",
+  "index": "/index.html",
+  "assetGroups": [
+    {
+      "name": "app-shell",
+      "installMode": "prefetch",
+      "resources": {
+        "files": ["/index.html", "/*.js", "/*.css", "/media/*.woff2", "/daymark.svg", "/manifest.webmanifest", "/icons/*.png"]
+      }
+    }
+  ],
+  "navigationUrls": ["/", "/overview", "/accounts", "/transactions", "/categories", "/sharing", "/settings", "/sign-in"]
+}

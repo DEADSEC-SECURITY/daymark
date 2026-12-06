@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Daymark",
+  "short_name": "Daymark",
+  "description": "Your personal finances in one place.",
+  "start_url": "/overview",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#f8f6f5",
+  "background_color": "#f8f6f5",
+  "categories": ["finance"],
+  "icons": [
+    { "src": "/icons/daymark-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/daymark-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/daymark-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -31,6 +31,7 @@
           "configurations": {
             "production": {
               "outputHashing": "all",
+              "serviceWorker": "ngsw-config.json",
               "budgets": [
                 {
                   "type": "initial",

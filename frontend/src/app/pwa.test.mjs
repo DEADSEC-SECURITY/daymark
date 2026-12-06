@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+const root = new URL('../../', import.meta.url);
+
+function json(path) {
+  return JSON.parse(readFileSync(new URL(path, root), 'utf8'));
+}
+
+test('install icons exist at their declared sizes', () => {
+  const manifest = json('public/manifest.webmanifest');
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, '/overview');
+  for (const [size, purpose] of [[192, 'any'], [512, 'any'], [512, 'maskable']]) {
+    const icon = manifest.icons.find((entry) => entry.sizes === size + 'x' + size && entry.purpose === purpose);
+    assert.ok(icon, 'missing ' + purpose + ' icon at ' + size + 'px');
+    const png = readFileSync(new URL('public' + icon.src, root));
+    assert.equal(png.toString('ascii', 12, 16), 'IHDR');
+    assert.equal(png.readUInt32BE(16), size);
+    assert.equal(png.readUInt32BE(20), size);
+  }
+});
+
+test('the service worker only caches build assets and app pages', () => {
+  const config = json('ngsw-config.json');
+  assert.deepEqual(config.dataGroups ?? [], []);
+  assert.deepEqual(config.navigationUrls, ['/', '/overview', '/accounts', '/transactions', '/categories', '/sharing', '/settings', '/sign-in']);
+  assert.deepEqual(config.assetGroups.flatMap((group) => group.resources.files),
+    ['/index.html', '/*.js', '/*.css', '/media/*.woff2', '/daymark.svg', '/manifest.webmanifest', '/icons/*.png']);
+  assert.ok(config.assetGroups.every((group) => !group.resources.urls?.length));
+});

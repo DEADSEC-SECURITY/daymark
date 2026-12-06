@@ -1,11 +1,25 @@
-<div class="shell" [class.collapsed]="collapsed()" [class.mobile-open]="small() && mobileOpen()">
+<div class="shell" [class.collapsed]="collapsed()" [class.mobile-open]="drawerOpen()">
+  <header class="phone-header" [inert]="drawerOpen()">
+    <button class="icon-button" type="button" aria-label="Open navigation" aria-controls="daymark-navigation"
+      [attr.aria-expanded]="drawerOpen()" (click)="toggle()"><svg lucideIcon="menu"></svg></button>
+    <a routerLink="/overview" class="brand-link" aria-label="Daymark overview"><daymark-brand /></a>
+    <label class="phone-profile profile-switch">
+      <span class="avatar" aria-hidden="true">{{ store.profile().initials }}</span>
+      <svg class="profile-chevron" lucideIcon="chevron-down"></svg>
+      <select aria-label="Finance profile" (change)="profileChanged($event)">
+        @for (profile of store.profileEntries(); track profile.id) {
+          <option [value]="profile.id" [selected]="profile.id === store.activeId()">{{ profile.name }} · {{ profile.owner ? 'Personal profile' : 'Shared, view only' }}</option>
+        }
+      </select>
+    </label>
+  </header>
   <aside id="daymark-navigation" class="sidebar" aria-label="Daymark sidebar">
     <div class="sidebar-head">
       <a routerLink="/overview" class="brand-link" aria-label="Daymark overview" (click)="closeSidebar()"><daymark-brand /></a>
-      <button class="icon-button sidebar-toggle" type="button"
-        [attr.aria-label]="collapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
+      <button #drawerToggle class="icon-button sidebar-toggle" type="button"
+        [attr.aria-label]="drawerOpen() ? 'Close navigation' : collapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
         [attr.aria-expanded]="!collapsed()" aria-controls="daymark-navigation" (click)="toggle()">
-        <svg [lucideIcon]="collapsed() ? 'expand-sidebar' : 'collapse-sidebar'"></svg>
+        <svg [lucideIcon]="drawerOpen() ? 'x' : collapsed() ? 'expand-sidebar' : 'collapse-sidebar'"></svg>
       </button>
     </div>
     <div class="profile-switch">
@@ -28,7 +42,7 @@
     </nav>
     <footer class="sidebar-foot">
       @if (store.live) {
-        <button class="text-action" type="button" (click)="signOut()"><svg lucideIcon="lock-keyhole"></svg>Sign out</button>
+        <button class="text-action" type="button" aria-label="Sign out" (click)="signOut()"><svg lucideIcon="lock-keyhole"></svg><span>Sign out</span></button>
         @if (store.api.session()?.plaidEnvironment === 'sandbox') { <span class="preview-label">Plaid Sandbox</span> }
       } @else {
         <a routerLink="/sign-in" aria-label="Sign-in preview" (click)="closeSidebar()"><svg lucideIcon="lock-keyhole"></svg><span>Sign-in</span></a>
@@ -36,10 +50,11 @@
       }
     </footer>
   </aside>
-  @if (small() && mobileOpen()) {
-    <button class="sidebar-backdrop" type="button" aria-label="Close sidebar" (click)="closeSidebar()"></button>
+  @if (drawerOpen()) {
+    <button class="sidebar-backdrop" type="button" tabindex="-1" aria-label="Dismiss navigation" (click)="closeSidebar()"></button>
   }
-  <main class="workspace" id="main-content">
+  <main class="workspace" id="main-content" [inert]="drawerOpen()">
+    @if (store.live && !store.api.online()) { <p class="status-note" role="status">You’re offline. Connect to refresh your financial data.</p> }
     @if (message()) { <p class="status-note" role="status">{{ message() }}</p> }
     @if (store.liveError()) { <p class="form-error" role="alert">{{ store.liveError() }}</p> }
     <router-outlet />

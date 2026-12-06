@@ -22,6 +22,7 @@ import { dateLabel, money, type Profile, type Transaction } from './finance';
                     <small><i class="category-dot" [attr.data-tone]="category(row)?.tone ?? 'stone'" aria-hidden="true"></i>
                       {{ category(row)?.name ?? 'Uncategorized' }}@if (row.pending && showPending()) { · Pending }
                     </small>
+                    <small class="transaction-compact-date">{{ dateLabel(row.date) }}</small>
                   </span>
                 </button>
               </td>
