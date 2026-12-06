@@ -53,7 +53,7 @@ interface ImportResult { imported: number; skipped: number }
                   (change)="mapAccount(source, target.value)">
                 <option value="">Choose a Daymark account</option>
                 @for (account of store.profile().accounts; track account.id) {
-                  <option [value]="account.id">{{ account.name }} · {{ account.institution }}@if (account.mask) { · ••{{ account.mask }} }</option>
+                  <option [value]="account.id">{{ account.name }}@if (account.mask) { · ••{{ account.mask }} } · {{ account.institution }}</option>
                 }
               </select>
             </label>
@@ -64,15 +64,13 @@ interface ImportResult { imported: number; skipped: number }
         <section class="import-section" aria-labelledby="import-review">
           <header class="panel-heading">
             <h3 id="import-review">Import preview</h3>
-            <label class="import-filter">Show
-              <select #view [value]="filter()" (change)="setFilter(view.value)">
-                <option value="all">All rows</option>
-                <option value="possible">Possible duplicates</option>
-                <option value="skipped">Skipped rows</option>
-              </select>
-            </label>
+            <select #view aria-label="Show" [value]="filter()" (change)="setFilter(view.value)">
+              <option value="all">All rows</option>
+              <option value="possible">Possible duplicates</option>
+              <option value="skipped">Skipped rows</option>
+            </select>
           </header>
-          <p class="secondary">{{ preview.counts.ready }} ready · {{ preview.counts.possible }} possible duplicates ·
+          <p class="secondary">{{ preview.counts.ready }} ready · {{ preview.counts.possible }} {{ preview.counts.possible === 1 ? 'possible duplicate' : 'possible duplicates' }} ·
             {{ preview.counts.duplicate + preview.counts.conflict + preview.counts.invalid }} skipped</p>
           @if (preview.counts.possible) {
             <p class="secondary">Possible duplicates are skipped unless you select them. Only include a match when it is a separate charge.</p>
