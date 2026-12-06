@@ -1,0 +1,139 @@
+import type { IconName } from './icon';
+
+export type AccountKind = 'checking' | 'savings' | 'credit' | 'loan' | 'investment' | 'other';
+export type CategorySource = 'rule' | 'manual' | 'unassigned';
+export type CategoryKind = 'income' | 'expense' | 'transfer';
+
+export interface Category {
+  id: string;
+  name: string;
+  parentId: string | null;
+  tone: string;
+  kind: CategoryKind;
+  group?: boolean;
+}
+
+export interface Rule {
+  id: string;
+  categoryId: string;
+  phrase: string;
+  priority: number;
+  match: 'phrase' | 'merchant';
+  enabled: boolean;
+  fromCorrection: boolean;
+}
+
+export interface Account {
+  id: string;
+  institution: string;
+  name: string;
+  mask: string;
+  kind: AccountKind;
+  balance: number | null;
+  currency?: string;
+  statement?: number;
+  due?: string;
+}
+
+export interface Transaction {
+  id: string;
+  accountId: string;
+  merchant: string;
+  description: string;
+  date: string;
+  amount: number;
+  currency?: string;
+  categoryId: string | null;
+  categorySource: CategorySource;
+  categoryRule?: Pick<Rule, 'match' | 'phrase' | 'fromCorrection'>;
+  categoryReason?: string;
+  icon: IconName;
+  pending?: boolean;
+  transfer?: boolean;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  initials: string;
+  updated: string;
+  accounts: Account[];
+  transactions: Transaction[];
+  categories: Category[];
+  rules: Rule[];
+}
+
+export const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const calendarDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const fullCalendarDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+export function money(cents: number, signed = false, code = 'USD'): string {
+  const value = Math.abs(cents) / 100;
+  const amount = code === 'USD' ? currency.format(value) : /^[A-Z]{3}$/.test(code)
+    ? new Intl.NumberFormat('en-US', { style: 'currency', currency: code }).format(value)
+    : value.toFixed(2) + ' ' + code;
+  if (cents < 0) return '−' + amount;
+  return signed && cents > 0 ? '+' + amount : amount;
+}
+
+export function dateLabel(date: string, full = false): string {
+  return (full ? fullCalendarDate : calendarDate).format(new Date(date + 'T00:00:00Z'));
+}
+
+export function normalizeMatch(value: string): string {
+  return value.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+export function matchingRule(merchant: string, description: string, rules: readonly Rule[]): Rule | undefined {
+  const normalizedMerchant = normalizeMatch(merchant);
+  const haystacks = [normalizedMerchant, normalizeMatch(description)].map((value) => ` ${value} `);
+  return rules.filter((rule) => rule.enabled)
+    .map((rule) => ({ ...rule, normalized: normalizeMatch(rule.phrase) }))
+    .sort((a, b) => Number(b.match === 'merchant') - Number(a.match === 'merchant') ||
+      b.priority - a.priority || b.normalized.length - a.normalized.length ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .find((rule) => rule.normalized && (rule.match === 'merchant'
+      ? rule.normalized === normalizedMerchant
+      : haystacks.some((value) => value.includes(` ${rule.normalized} `))));
+}
+
+export function applyRules(transaction: Transaction, rules: readonly Rule[]): Transaction {
+  if (transaction.categorySource === 'manual') return transaction;
+  const rule = matchingRule(transaction.merchant, transaction.description, rules);
+  return { ...transaction, categoryId: rule?.categoryId ?? null, categorySource: rule ? 'rule' : 'unassigned',
+    categoryRule: rule && { match: rule.match, phrase: rule.phrase, fromCorrection: rule.fromCorrection } };
+}
+
+export function rememberMerchant(rules: Rule[], merchant: string, categoryId: string, newId: string): Rule[] {
+  const exact = normalizeMatch(merchant);
+  if (!exact) return rules;
+  const existing = rules.find((rule) => rule.match === 'merchant' && normalizeMatch(rule.phrase) === exact);
+  const remembered: Rule = { id: existing?.id ?? newId, categoryId, phrase: merchant, match: 'merchant',
+    priority: existing?.priority ?? 0, enabled: true, fromCorrection: true };
+  return existing ? rules.map((rule) => rule.id === existing.id ? remembered : rule) : [remembered, ...rules];
+}
+
+export function totals(accounts: readonly Account[]) {
+  let cash = 0;
+  let cards = 0;
+  for (const account of accounts) {
+    if (account.kind === 'credit' || account.kind === 'loan') cards += account.balance ?? 0;
+    else cash += account.balance ?? 0;
+  }
+  return { cash, cards, netWorth: cash - cards };
+}
+
+export function categoryLabel(categories: readonly Category[], id: string): string {
+  const category = categories.find((entry) => entry.id === id);
+  if (!category) return 'Uncategorized';
+  const parent = categories.find((entry) => entry.id === category.parentId);
+  return parent ? parent.name + ' / ' + category.name : category.name;
+}
+
+export function categoryMatches(categories: readonly Category[], transaction: Transaction, choice: string): boolean {
+  if (!choice) return true;
+  if (choice === 'uncategorized') return transaction.categoryId === null;
+  return transaction.categoryId === choice ||
+    categories.some((category) => category.id === transaction.categoryId && category.parentId === choice);
+}

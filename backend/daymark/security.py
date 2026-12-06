@@ -1,0 +1,109 @@
+import hashlib
+import hmac
+import secrets
+from datetime import timedelta
+
+from authlib.integrations.base_client import OAuthError
+from authlib.integrations.starlette_client import OAuth
+from fastapi import HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from .db import BrowserSession, Profile, User, Viewer, now
+
+COOKIE_NAME = "daymark_session"
+SESSION_HOURS = 12
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def csrf_token(settings, session):
+    secret = settings.session_secret.get_secret_value().encode()
+    return hmac.new(secret, b"daymark-csrf:" + session.encode(), hashlib.sha256).hexdigest()
+
+
+def signed_in(request: Request, db) -> User:
+    token = request.cookies.get(COOKIE_NAME)
+    if token:
+        user = db.scalar(select(User).join(BrowserSession).where(
+            BrowserSession.digest == digest(token), BrowserSession.expires_at > now(),
+        ))
+        if user:
+            return user
+    raise HTTPException(401, "Sign in to Daymark")
+
+
+def require_csrf(request, settings):
+    token = request.cookies.get(COOKIE_NAME, "")
+    supplied = request.headers.get("X-Daymark-CSRF", "")
+    origin = request.headers.get("Origin")
+    if not token or not hmac.compare_digest(csrf_token(settings, token), supplied):
+        raise HTTPException(403, "Invalid CSRF token")
+    if origin and origin != settings.origin:
+        raise HTTPException(403, "Invalid request origin")
+
+
+def require_profile(db, user, profile_id, *, owner=False, lock=False):
+    query = select(Profile).where(Profile.id == profile_id)
+    profile = db.scalar(query.with_for_update() if lock else query)
+    if not profile or (profile.owner_id != user.id and not db.get(Viewer, (profile_id, user.id))):
+        raise HTTPException(404, "Profile not found")
+    if owner and profile.owner_id != user.id:
+        raise HTTPException(403, "This profile is view-only")
+    return profile
+
+
+def create_oauth(settings):
+    oauth = OAuth()
+    oauth.register(
+        name="authentik", client_id=settings.oidc_client_id,
+        client_secret=settings.oidc_client_secret.get_secret_value(),
+        server_metadata_url=settings.oidc_issuer.rstrip("/") + "/.well-known/openid-configuration",
+        client_kwargs={"scope": "openid profile email", "code_challenge_method": "S256"},
+    )
+    return oauth.authentik
+
+
+def create_session(db, settings, claims):
+    subject = claims.get("sub")
+    if claims.get("iss") != settings.oidc_issuer or not isinstance(subject, str) or not 0 < len(subject) <= 255:
+        raise HTTPException(401, "The identity provider returned an invalid identity")
+    email = claims.get("email") if claims.get("email_verified") is True else None
+    email = email.strip().lower() if isinstance(email, str) and len(email) <= 320 else None
+    name = str(claims.get("name") or claims.get("preferred_username") or email or "Daymark user")[:160]
+    query = select(User).where(User.issuer == settings.oidc_issuer, User.subject == subject)
+    user = db.scalar(query)
+    if not user:
+        try:
+            with db.begin_nested():
+                user = User(issuer=settings.oidc_issuer, subject=subject, name=name, email=email)
+                db.add(user)
+                db.flush()
+                profile = Profile(owner_id=user.id, name=name)
+                db.add(profile)
+                db.flush()
+                from .ledger import seed_categories
+                seed_categories(db, profile.id)
+        except IntegrityError:
+            user = db.scalar(query)
+            if user is None:
+                raise
+    user.name = name
+    user.email = email
+    token = secrets.token_urlsafe(32)
+    db.add(BrowserSession(digest=digest(token), user_id=user.id,
+                          expires_at=now() + timedelta(hours=SESSION_HOURS)))
+    return token
+
+
+async def oidc_claims(oauth, request):
+    try:
+        token = await oauth.authorize_access_token(request)
+    except (OAuthError, ValueError, KeyError):
+        raise HTTPException(401, "Authentik could not complete sign-in") from None
+    claims = token.get("userinfo")
+    if not token.get("id_token") or not claims:
+        raise HTTPException(401, "Authentik did not return a verified ID token")
+    return claims

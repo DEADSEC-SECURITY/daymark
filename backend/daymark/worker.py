@@ -1,0 +1,36 @@
+from celery import Celery
+from sqlalchemy import delete, select
+
+from .config import get_settings
+from .db import BankItem, BrowserSession, LinkSession, now, session_factory
+from .ledger import sync_item
+from .plaid import Plaid
+
+settings = get_settings()
+factory = session_factory(settings.database_url)
+plaid = Plaid(settings)
+celery = Celery("daymark", broker=settings.broker_url.get_secret_value() if settings.broker_url else None)
+celery.conf.update(
+    task_ignore_result=True, task_serializer="json", accept_content=["json"],
+    task_acks_late=True, task_reject_on_worker_lost=True,
+    worker_prefetch_multiplier=1,
+    beat_schedule={"daymark-due-items": {"task": "daymark.sweep", "schedule": 900.0}},
+)
+
+
+@celery.task(name="daymark.sync", autoretry_for=(OSError,), retry_backoff=True, max_retries=3)
+def sync(item_id):
+    return sync_item(factory, plaid, item_id)
+
+
+@celery.task(name="daymark.sweep")
+def sweep():
+    with factory.begin() as db:
+        ids = list(db.scalars(select(BankItem.id).where(
+            BankItem.environment == settings.plaid_environment, BankItem.next_sync_at <= now(),
+            BankItem.status != "reconnect",
+        ).order_by(BankItem.next_sync_at).limit(200)))
+        db.execute(delete(BrowserSession).where(BrowserSession.expires_at <= now()))
+        db.execute(delete(LinkSession).where(LinkSession.expires_at <= now()))
+    for item_id in ids:
+        sync.delay(item_id)

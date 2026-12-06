@@ -1,0 +1,62 @@
+import { AfterViewInit, Component, ElementRef, input, output, viewChild } from '@angular/core';
+import { Icon } from './icon';
+
+@Component({
+  selector: 'daymark-brand',
+  template: `<img src="/daymark.svg" alt="" width="42" height="25"><span>Daymark</span>`,
+  host: { class: 'brand', 'aria-label': 'Daymark' },
+})
+export class Brand {}
+
+@Component({
+  selector: 'daymark-page-title',
+  template: `
+    <header class="page-title">
+      <div><h1>{{ title() }}</h1>
+        @if (context()) { <p class="secondary">{{ context() }}</p> }
+      </div>
+      <ng-content />
+    </header>
+  `,
+})
+export class PageTitle {
+  readonly title = input.required<string>();
+  readonly context = input('');
+}
+
+@Component({
+  selector: 'daymark-modal',
+  imports: [Icon],
+  template: `
+    <dialog #box class="modal" [attr.aria-label]="title()" (cancel)="cancel($event)"
+      (click)="dismissBackdrop($event)">
+      <div class="modal-body">
+        <header class="panel-heading">
+          <h2>{{ title() }}</h2>
+          <button type="button" class="icon-button" aria-label="Close dialog" (click)="dismissed.emit()">
+            <svg lucideIcon="x"></svg>
+          </button>
+        </header>
+        <ng-content />
+      </div>
+    </dialog>
+  `,
+})
+export class Modal implements AfterViewInit {
+  readonly title = input.required<string>();
+  readonly dismissed = output<void>();
+  private readonly box = viewChild.required<ElementRef<HTMLDialogElement>>('box');
+
+  ngAfterViewInit(): void {
+    this.box().nativeElement.showModal();
+  }
+
+  cancel(event: Event): void {
+    event.preventDefault();
+    this.dismissed.emit();
+  }
+
+  dismissBackdrop(event: MouseEvent): void {
+    if (event.target === this.box().nativeElement) this.dismissed.emit();
+  }
+}

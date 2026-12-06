@@ -1,0 +1,201 @@
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { Icon } from './icon';
+import { categoryLabel, categoryMatches, dateLabel, money } from './finance';
+import { PreviewStore } from './preview-store';
+import { TransactionTable } from './transaction-table';
+import { PageTitle } from './ui';
+
+@Component({
+  selector: 'daymark-transactions',
+  imports: [PageTitle, TransactionTable, Icon],
+  template: `
+    <daymark-page-title title="Transactions" [context]="context()" />
+    <div class="filters" aria-label="Transaction filters">
+      <label class="search-field">
+        <svg lucideIcon="search"></svg><span class="sr-only">Search transactions</span>
+        <input type="search" placeholder="Search transactions" [value]="query()" (input)="changeQuery($event)">
+      </label>
+      <label class="select-wrap"><span class="sr-only">Filter by account</span>
+        <select [value]="account()" (change)="changeAccount($event)">
+          <option value="">All accounts</option>
+          @for (item of store.profile().accounts; track item.id) { <option [value]="item.id">{{ item.name }}</option> }
+        </select>
+        <svg lucideIcon="chevron-down"></svg>
+      </label>
+      <label class="select-wrap"><span class="sr-only">Filter by category</span>
+        <select [value]="category()" (change)="changeCategory($event)">
+          <option value="">All categories</option>
+          @for (item of store.profile().categories; track item.id) { <option [value]="item.id">{{ categoryName(item.id) }}</option> }
+          <option value="uncategorized">Uncategorized</option>
+        </select>
+        <svg lucideIcon="chevron-down"></svg>
+      </label>
+      <label class="select-wrap"><span class="sr-only">Filter by month</span>
+        <select [value]="period()" (change)="changePeriod($event)">
+          <option value="">All dates</option>
+          @for (month of periods(); track month) { <option [value]="month">{{ monthLabel(month) }}</option> }
+        </select>
+        <svg lucideIcon="chevron-down"></svg>
+      </label>
+    </div>
+    @let row = detail();
+    <div class="transaction-layout" [class.with-detail]="row">
+      <section class="panel ledger-panel">
+        <daymark-transaction-table [profile]="store.profile()" [rows]="filtered()" [selected]="row?.id ?? null"
+          (picked)="pick($event)" />
+      </section>
+      @if (row) {
+        <section class="panel transaction-detail" aria-label="Transaction details" aria-live="polite">
+          <header class="panel-heading"><h2>Transaction details</h2>
+            <button class="icon-button" type="button" aria-label="Close transaction details" (click)="pick(null)"><svg lucideIcon="x"></svg></button></header>
+          <p class="detail-merchant"><svg [lucideIcon]="row.icon"></svg><strong>{{ row.merchant }}</strong></p>
+          <p class="transaction-amount amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</p>
+          <p class="secondary">{{ row.pending ? 'Pending' : 'Posted' }}</p>
+          <dl class="detail-facts">
+            <div><dt>Date</dt><dd>{{ dateLabel(row.date, true) }}</dd></div>
+            <div><dt>Account</dt><dd>{{ accountName(row.accountId) }}</dd></div>
+            <div><dt>Category</dt><dd>{{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}</dd></div>
+          </dl>
+          @if (row.categoryRule; as rule) {
+            <p class="category-reason secondary">
+              @if (rule.fromCorrection) { Matched your saved correction for {{ rule.phrase }}. }
+              @else if (rule.match === 'merchant') { Matched merchant “{{ rule.phrase }}”. }
+              @else { Matched keyword “{{ rule.phrase }}”. }
+            </p>
+          } @else if (row.categoryReason) {
+            <p class="category-reason secondary">Matched “{{ row.categoryReason }}”.</p>
+          } @else if (row.categorySource === 'manual') {
+            <p class="category-reason secondary">Set manually</p>
+          }
+          @if (store.isOwner()) {
+            @if (editing()) {
+              <form class="category-edit" (submit)="saveCategory($event, row.id, categoryChoice(), remember())">
+                <label class="select-wrap"><span class="sr-only">Assign category</span>
+                  <select (change)="categoryChoice.set(selectValue($event)); remember.set(false)">
+                    <option value="" [selected]="!row.categoryId">Uncategorized</option>
+                    @for (item of store.categoryChoices(); track item.id) {
+                      <option [value]="item.id" [selected]="item.id === row.categoryId">{{ categoryName(item.id) }}</option>
+                    }
+                  </select>
+                  <svg lucideIcon="chevron-down"></svg>
+                </label>
+                @if (row.merchant && !row.transfer && categoryChoice() && categoryChoice() !== row.categoryId) {
+                  <label class="category-remember">
+                    <input type="checkbox" [checked]="remember()" (change)="remember.set(!remember())">
+                    <span>Remember for future transactions from {{ row.merchant }}</span>
+                  </label>
+                }
+                <button type="submit" class="button primary">Save</button>
+                <button type="button" class="button" (click)="editing.set(false)">Cancel</button>
+              </form>
+            } @else {
+              <button type="button" class="text-action" (click)="startCategoryEdit(row.categoryId)">Change category</button>
+            }
+          }
+        </section>
+      }
+    </div>
+    <p class="change-status" role="status">{{ status() }}</p>
+  `,
+})
+export default class Transactions {
+  readonly store = inject(PreviewStore);
+  private readonly route = inject(ActivatedRoute);
+  readonly money = money;
+  readonly dateLabel = dateLabel;
+  readonly query = signal('');
+  readonly account = signal(this.route.snapshot.queryParamMap.get('account') ?? '');
+  readonly category = signal('');
+  readonly period = signal(this.account() || this.store.live ? '' : '2026-12');
+  readonly selection = signal<string | null>(this.route.snapshot.queryParamMap.get('selected') ??
+    (this.account() ? null : this.store.profile().transactions[1]?.id ?? null));
+  readonly editing = signal(false);
+  readonly categoryChoice = signal('');
+  readonly remember = signal(false);
+  readonly status = signal('');
+  private profileId = this.store.profile().id;
+  readonly context = computed(() => (this.store.isOwner() ? '' : 'Shared · View only · ') +
+    (this.period() ? this.monthLabel(this.period()) : 'All dates'));
+  readonly periods = computed(() => [...new Set(this.store.profile().transactions.map((row) => row.date.slice(0, 7)))].sort().reverse());
+  readonly filtered = computed(() => {
+    const profile = this.store.profile();
+    const query = this.query().trim().toLowerCase();
+    return profile.transactions.filter((row) =>
+      (!this.period() || row.date.startsWith(this.period())) &&
+      (!this.account() || row.accountId === this.account()) &&
+      categoryMatches(profile.categories, row, this.category()) &&
+      (!query || [row.merchant, row.description, this.accountName(row.accountId),
+        row.categoryId ? this.categoryName(row.categoryId) : 'Uncategorized']
+        .some((value) => value.toLowerCase().includes(query))));
+  });
+  readonly detail = computed(() => this.filtered().find((row) => row.id === this.selection()));
+
+  constructor() {
+    effect(() => {
+      const id = this.store.profile().id;
+      if (id === this.profileId) return;
+      this.profileId = id;
+      this.query.set('');
+      this.account.set('');
+      this.category.set('');
+      this.period.set(this.store.live ? '' : '2026-12');
+      this.pick(null);
+    });
+  }
+
+  monthLabel(month: string): string {
+    return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+      .format(new Date(month + '-01T00:00:00Z'));
+  }
+
+  accountName(id: string): string {
+    return this.store.profile().accounts.find((entry) => entry.id === id)?.name ?? 'Account';
+  }
+
+  categoryName(id: string): string {
+    return categoryLabel(this.store.profile().categories, id);
+  }
+
+  pick(id: string | null): void {
+    this.selection.set(id);
+    this.editing.set(false);
+    this.status.set('');
+  }
+
+  changeQuery(event: Event): void {
+    this.query.set((event.target as HTMLInputElement).value);
+    this.pick(null);
+  }
+
+  changeAccount(event: Event): void {
+    this.account.set(this.selectValue(event));
+    this.pick(null);
+  }
+
+  changeCategory(event: Event): void {
+    this.category.set(this.selectValue(event));
+    this.pick(null);
+  }
+
+  changePeriod(event: Event): void {
+    this.period.set(this.selectValue(event));
+    this.pick(null);
+  }
+
+  startCategoryEdit(categoryId: string | null): void {
+    this.categoryChoice.set(categoryId ?? '');
+    this.remember.set(false);
+    this.editing.set(true);
+  }
+
+  async saveCategory(event: Event, id: string, value: string, remember: boolean): Promise<void> {
+    event.preventDefault();
+    this.status.set(await this.store.setCategory(id, value || null, remember));
+    this.editing.set(false);
+  }
+
+  selectValue(event: Event): string {
+    return (event.target as HTMLSelectElement).value;
+  }
+}

@@ -1,0 +1,45 @@
+# Backend
+
+Daymark uses FastAPI, PostgreSQL, Alembic, and Celery. Use the [root setup guide](../README.md) to start the services. Apply every migration with `uv run alembic upgrade head` before serving traffic.
+
+## Authentik
+
+Use an OAuth2/OpenID Connect application with a confidential client, authorization code flow, PKCE, and strict redirect matching. Match `DAYMARK_OIDC_ISSUER` to the issuer emitted by Authentik’s discovery document. Request `openid profile email`. Restrict the Authentik application to the people or groups you intend to admit. Daymark identifies people by issuer and subject and creates an empty personal profile on first sign-in.
+
+For sharing, the recipient first signs in and must have a verified email claim. Configure Authentik to emit `email_verified` for addresses your provider has verified. A display name or unverified address never grants access. Invitees enter their own profiles by default and can select profiles explicitly shared with them.
+
+## Plaid and background sync
+
+Use separate databases and secrets for Sandbox and production. Daymark requests Plaid Transactions and reads balances from the account records. It stores encrypted access tokens and uses the sync cursor to import added, changed, and removed transactions. Pending-to-posted replacements preserve explicit category assignments. A profile owner can apply keyword and exact-merchant rules or remember a manual correction. Financial account writes and transfers are outside the integration.
+
+When `DAYMARK_BROKER_URL` is configured, start a worker and one scheduler from `backend/`.
+
+```sh
+uv run celery -A daymark.worker:celery worker --loglevel=INFO
+uv run celery -A daymark.worker:celery beat --loglevel=INFO
+```
+
+The scheduled sweep checks which connections are due for sync. Leave Beat disabled for those jobs if you run the sweep through Windmill instead. Without a broker, initial and manual sync use an in-process task for local development. The account connection view reports the last successful import, the timestamp Plaid provides for the upstream update, and reconnect-required states.
+
+Keep the database, encryption key, and backups in separate protected locations. The initial schema uses indexed tables and preserves transaction history. Set a retention and export policy before adding destructive history jobs. Dates and monetary amounts are stored explicitly, and spending and balance summaries group by currency.
+
+## Hermes
+
+In **Settings → Hermes access**, create a read-only credential. Daymark shows the secret once, stores its digest, and binds it to one profile. The owner can revoke it at any time. Add the deployed HTTPS MCP URL and secret to Hermes as a Streamable HTTP server.
+
+```yaml
+mcp_servers:
+  daymark:
+    url: https://daymark.example.com/mcp
+    headers:
+      Authorization: Bearer <your-Daymark-credential>
+```
+
+Use a protected Hermes configuration or secret injection. The server exposes account balances, transaction reads with date bounds, spending grouped by category and currency, and sync status. Each request validates the MCP credential independently. A browser SSO session or a human view grant alone does not enable Hermes access.
+
+## Upstream documentation
+
+- [Authentik OIDC provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/)
+- [Plaid Hosted Link](https://plaid.com/docs/link/hosted-link/)
+- [Plaid Transactions Sync](https://plaid.com/docs/api/products/transactions/#transactionssync)
+- [Hermes MCP configuration](https://hermes-agent.nousresearch.com/docs/reference/mcp-config-reference)

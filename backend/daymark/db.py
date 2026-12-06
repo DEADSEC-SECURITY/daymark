@@ -1,0 +1,171 @@
+from datetime import date as DateValue
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def new_id():
+    return str(uuid4())
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    issuer: Mapped[str] = mapped_column(String(500))
+    subject: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str | None] = mapped_column(String(320), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    __table_args__ = (UniqueConstraint("issuer", "subject"),)
+
+
+class Profile(Base):
+    __tablename__ = "profiles"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    name: Mapped[str] = mapped_column(String(160))
+
+
+class Viewer(Base):
+    __tablename__ = "profile_viewers"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
+class BrowserSession(Base):
+    __tablename__ = "browser_sessions"
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class McpCredential(Base):
+    __tablename__ = "mcp_credentials"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    label: Mapped[str] = mapped_column(String(80))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BankItem(Base):
+    __tablename__ = "bank_items"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    environment: Mapped[str] = mapped_column(String(12))
+    provider_id: Mapped[str] = mapped_column(String(180))
+    token_ciphertext: Mapped[str] = mapped_column(Text)
+    institution: Mapped[str] = mapped_column(String(200))
+    cursor: Mapped[str | None] = mapped_column(Text)
+    last_import_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_sync_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    status: Mapped[str] = mapped_column(String(32), default="queued")
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    __table_args__ = (UniqueConstraint("environment", "provider_id"), UniqueConstraint("profile_id", "id"))
+
+
+class LinkSession(Base):
+    __tablename__ = "link_sessions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    token_ciphertext: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    item_id: Mapped[str | None] = mapped_column(ForeignKey("bank_items.id", ondelete="SET NULL"))
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(String(36))
+    item_id: Mapped[str] = mapped_column(String(36))
+    provider_id: Mapped[str] = mapped_column(String(180))
+    name: Mapped[str] = mapped_column(String(200))
+    mask: Mapped[str | None] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(40))
+    balance: Mapped[int | None] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(12))
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "item_id"], ["bank_items.profile_id", "bank_items.id"], ondelete="CASCADE"),
+        UniqueConstraint("item_id", "provider_id"),
+        UniqueConstraint("profile_id", "id"),
+    )
+
+
+class Category(Base):
+    __tablename__ = "categories"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    parent_id: Mapped[str | None] = mapped_column(String(36))
+    name: Mapped[str] = mapped_column(String(48))
+    kind: Mapped[str] = mapped_column(String(16))
+    group: Mapped[bool] = mapped_column(Boolean, default=False)
+    tone: Mapped[str] = mapped_column(String(16), default="stone")
+    position: Mapped[int] = mapped_column(default=0)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("profile_id", "id"),
+        ForeignKeyConstraint(["profile_id", "parent_id"], ["categories.profile_id", "categories.id"]),
+    )
+
+
+class Rule(Base):
+    __tablename__ = "categorization_rules"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(String(36), index=True)
+    category_id: Mapped[str] = mapped_column(String(36))
+    phrase: Mapped[str] = mapped_column(String(200))
+    normalized: Mapped[str] = mapped_column(String(200))
+    match: Mapped[str] = mapped_column(String(16))
+    priority: Mapped[int] = mapped_column(default=10)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    from_correction: Mapped[bool] = mapped_column(Boolean, default=False)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "category_id"], ["categories.profile_id", "categories.id"], ondelete="CASCADE"),
+        UniqueConstraint("profile_id", "match", "normalized"),
+    )
+
+
+class Transaction(Base):
+    __tablename__ = "transactions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(String(36))
+    account_id: Mapped[str] = mapped_column(String(36))
+    item_id: Mapped[str] = mapped_column(String(36))
+    provider_id: Mapped[str] = mapped_column(String(180))
+    date: Mapped[DateValue] = mapped_column(Date)
+    merchant: Mapped[str] = mapped_column(String(250))
+    description: Mapped[str] = mapped_column(Text)
+    amount: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(12))
+    pending: Mapped[bool] = mapped_column(Boolean)
+    transfer: Mapped[bool] = mapped_column(Boolean, default=False)
+    category_id: Mapped[str | None] = mapped_column(String(36))
+    category_source: Mapped[str] = mapped_column(String(16), default="unassigned")
+    category_reason: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["profile_id", "item_id"], ["bank_items.profile_id", "bank_items.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["profile_id", "category_id"], ["categories.profile_id", "categories.id"]),
+        UniqueConstraint("item_id", "provider_id"),
+        Index("ix_transactions_profile_date", "profile_id", "date", "id"),
+    )
+
+
+def session_factory(url):
+    engine = create_engine(url, pool_pre_ping=True)
+    if engine.dialect.name == "sqlite":
+        @event.listens_for(engine, "connect")
+        def enable_foreign_keys(connection, _):
+            connection.execute("PRAGMA foreign_keys=ON")
+    return sessionmaker(engine, expire_on_commit=False)

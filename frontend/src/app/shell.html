@@ -1,0 +1,50 @@
+<div class="shell" [class.collapsed]="collapsed()" [class.mobile-open]="small() && mobileOpen()">
+  <aside id="daymark-navigation" class="sidebar" aria-label="Daymark sidebar">
+    <div class="sidebar-head">
+      <a routerLink="/overview" class="brand-link" aria-label="Daymark overview" (click)="closeSidebar()"><daymark-brand /></a>
+      <button class="icon-button sidebar-toggle" type="button"
+        [attr.aria-label]="collapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
+        [attr.aria-expanded]="!collapsed()" aria-controls="daymark-navigation" (click)="toggle()">
+        <svg [lucideIcon]="collapsed() ? 'expand-sidebar' : 'collapse-sidebar'"></svg>
+      </button>
+    </div>
+    <div class="profile-switch">
+      <span class="avatar" aria-hidden="true">{{ store.profile().initials }}</span>
+      <div class="profile-copy"><strong>{{ store.profile().name }}</strong><small>{{ store.isOwner() ? 'Personal profile' : 'Shared · View only' }}</small></div>
+      <svg class="profile-chevron" lucideIcon="chevron-down"></svg>
+      <select aria-label="Finance profile" (change)="profileChanged($event)">
+        @for (profile of store.profileEntries(); track profile.id) {
+          <option [value]="profile.id" [selected]="profile.id === store.activeId()">{{ profile.name }} · {{ profile.owner ? 'Personal profile' : 'Shared, view only' }}</option>
+        }
+      </select>
+    </div>
+    <nav aria-label="Primary navigation">
+      @for (item of items; track item.route) {
+        <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page" [attr.aria-label]="item.label"
+          [attr.title]="collapsed() ? item.label : null" (click)="closeSidebar()">
+          <svg [lucideIcon]="item.icon"></svg><span>{{ item.label }}</span>
+        </a>
+      }
+    </nav>
+    <footer class="sidebar-foot">
+      @if (store.live) {
+        <button class="text-action" type="button" (click)="signOut()"><svg lucideIcon="lock-keyhole"></svg>Sign out</button>
+        @if (store.api.session()?.plaidEnvironment === 'sandbox') { <span class="preview-label">Plaid Sandbox</span> }
+      } @else {
+        <a routerLink="/sign-in" aria-label="Sign-in preview" (click)="closeSidebar()"><svg lucideIcon="lock-keyhole"></svg><span>Sign-in</span></a>
+        <span class="preview-label">Sample data</span>
+      }
+    </footer>
+  </aside>
+  @if (small() && mobileOpen()) {
+    <button class="sidebar-backdrop" type="button" aria-label="Close sidebar" (click)="closeSidebar()"></button>
+  }
+  <main class="workspace" id="main-content">
+    @if (message()) { <p class="status-note" role="status">{{ message() }}</p> }
+    @if (store.liveError()) { <p class="form-error" role="alert">{{ store.liveError() }}</p> }
+    <router-outlet />
+  </main>
+  @if (showConnection()) {
+    <daymark-connection-dialog (closed)="showConnection.set(false)" (added)="accountAdded()" />
+  }
+</div>

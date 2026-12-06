@@ -1,0 +1,14 @@
+{
+  "name": "daymark",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "start": "npm run start --workspace @daymark/frontend",
+    "build": "npm run build --workspace @daymark/frontend",
+    "test": "npm run test --workspace @daymark/frontend",
+    "start:live": "npm run start:live --workspace @daymark/frontend"
+  }
+}

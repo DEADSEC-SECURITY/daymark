@@ -1,0 +1,34 @@
+import { Component, inject, provideAppInitializer } from '@angular/core';
+import { bootstrapApplication } from '@angular/platform-browser';
+import { provideRouter, Router, RouterOutlet } from '@angular/router';
+import { iconProviders } from './app/icon';
+import { PreviewStore } from './app/preview-store';
+import { Shell } from './app/shell';
+
+@Component({ selector: 'daymark-root', imports: [RouterOutlet], template: '<router-outlet />' })
+class Daymark {}
+
+bootstrapApplication(Daymark, {
+  providers: [
+    ...iconProviders,
+    provideAppInitializer(() => inject(PreviewStore).initialize()),
+    provideRouter([
+      { path: 'sign-in', title: 'Sign in · Daymark', loadComponent: () => import('./app/sign-in') },
+      {
+        path: '', component: Shell, canActivate: [() => {
+          const store = inject(PreviewStore);
+          return !store.live || !!store.api.session() || inject(Router).parseUrl('/sign-in');
+        }], children: [
+          { path: 'overview', title: 'Overview · Daymark', loadComponent: () => import('./app/overview') },
+          { path: 'accounts', title: 'Accounts · Daymark', loadComponent: () => import('./app/accounts') },
+          { path: 'transactions', title: 'Transactions · Daymark', loadComponent: () => import('./app/transactions') },
+          { path: 'settings', title: 'Settings · Daymark', loadComponent: () => import('./app/settings') },
+          { path: 'categories', pathMatch: 'full', redirectTo: 'settings' },
+          { path: 'sharing', title: 'Sharing · Daymark', loadComponent: () => import('./app/sharing') },
+          { path: '', pathMatch: 'full', redirectTo: 'overview' },
+          { path: '**', redirectTo: 'overview' },
+        ],
+      },
+    ]),
+  ],
+}).catch((error: unknown) => console.error(error));

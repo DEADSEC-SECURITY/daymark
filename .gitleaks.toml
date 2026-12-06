@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "daymark-mcp-credential"
+description = "Daymark profile-scoped MCP credential"
+regex = '''\bdaymark_[A-Za-z0-9_-]{43}(?:[^A-Za-z0-9_-]|$)'''
+keywords = ["daymark_"]

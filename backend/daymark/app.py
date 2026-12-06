@@ -1,0 +1,306 @@
+import secrets
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from typing import Annotated
+from urllib.parse import urlsplit
+
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
+from kombu.exceptions import OperationalError as BrokerError
+from pydantic import BaseModel, Field
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+from starlette.middleware.sessions import SessionMiddleware
+
+from .config import Settings, get_settings
+from .db import Account, BankItem, BrowserSession, Category, LinkSession, McpCredential, Profile, Rule, Transaction, User, Viewer, now, session_factory
+from .ledger import account_json, category_json, find_category, remember, rule_json, sync_item, time_value, transaction_json
+from .mcp_server import create_mcp, item_json
+from .plaid import Plaid, PlaidError
+from .security import COOKIE_NAME, SESSION_HOURS, create_oauth, create_session, csrf_token, digest, oidc_claims, require_csrf, require_profile, signed_in
+
+
+class ViewerRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+class CategoryAssignment(BaseModel):
+    category_id: str | None
+    remember: bool = False
+
+
+class TokenRequest(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    days: int = Field(default=30, ge=1, le=90)
+
+
+def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oauth=None):
+    settings = settings or get_settings()
+    factory = factory or session_factory(settings.database_url)
+    plaid = plaid or Plaid(settings)
+    oauth = oauth or create_oauth(settings)
+    mcp = create_mcp(factory, settings.origin)
+    mcp_routes = mcp.streamable_http_app().routes
+
+    @asynccontextmanager
+    async def lifespan(_):
+        async with mcp.session_manager.run():
+            yield
+
+    app = FastAPI(title="Daymark", version="0.1.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app.add_middleware(SessionMiddleware, secret_key=settings.session_secret.get_secret_value(),
+                       session_cookie="daymark_oidc", max_age=600, same_site="lax", https_only=settings.secure_cookie)
+    app.router.routes.extend(mcp_routes)
+
+    def database():
+        with factory() as db:
+            yield db
+
+    Database = Annotated[object, Depends(database)]
+
+    def read_user(request: Request, db: Database):
+        return signed_in(request, db)
+
+    def write_user(request: Request, db: Database):
+        user = signed_in(request, db)
+        require_csrf(request, settings)
+        return user
+
+    ReadUser = Annotated[User, Depends(read_user)]
+    WriteUser = Annotated[User, Depends(write_user)]
+
+    @app.middleware("http")
+    async def privacy(request, call_next):
+        if request.url.path == "/mcp":
+            bearer = request.headers.get("Authorization", "")
+            profile_id = None
+            if bearer.startswith("Bearer daymark_") and len(bearer) <= 200:
+                from starlette.concurrency import run_in_threadpool
+
+                def authorized():
+                    with factory() as db:
+                        return db.scalar(select(McpCredential.profile_id).where(
+                            McpCredential.digest == digest(bearer[7:]), McpCredential.revoked_at.is_(None),
+                            McpCredential.expires_at > now(),
+                        ))
+                profile_id = await run_in_threadpool(authorized)
+            if not profile_id:
+                return JSONResponse({"detail": "A valid Daymark credential is required"}, status_code=401,
+                                    headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})
+            origin = request.headers.get("Origin")
+            if origin and origin != settings.origin:
+                return JSONResponse({"detail": "Invalid request origin"}, status_code=403)
+            request.state.daymark_profile = profile_id
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    @app.exception_handler(PlaidError)
+    async def handle_plaid(_, error):
+        status = 503 if error.code == "PLAID_NOT_CONFIGURED" else 502
+        return JSONResponse({"detail": "Plaid could not complete the request", "code": error.code}, status_code=status)
+
+    @app.get("/api/health")
+    def health(db: Database):
+        db.execute(text("select 1"))
+        return {"status": "ok"}
+
+    @app.get("/api/auth/login")
+    async def login(request: Request):
+        return await oauth.authorize_redirect(
+            request, settings.origin + "/api/auth/callback", nonce=secrets.token_urlsafe(24),
+        )
+
+    @app.get("/api/auth/callback")
+    async def callback(request: Request, db: Database):
+        claims = await oidc_claims(oauth, request)
+        token = create_session(db, settings, claims)
+        db.commit()
+        response = RedirectResponse("/overview", status_code=303)
+        response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax",
+                            secure=settings.secure_cookie, max_age=SESSION_HOURS * 3600)
+        return response
+
+    @app.get("/api/session")
+    def session(request: Request, db: Database, user: ReadUser):
+        profiles = db.scalars(select(Profile).where(
+            (Profile.owner_id == user.id) | Profile.id.in_(select(Viewer.profile_id).where(Viewer.user_id == user.id))
+        ).order_by((Profile.owner_id != user.id), Profile.name, Profile.id))
+        return {"user": {"id": user.id, "name": user.name},
+                "profiles": [{"id": profile.id, "name": profile.name, "owner": profile.owner_id == user.id}
+                             for profile in profiles],
+                "csrfToken": csrf_token(settings, request.cookies[COOKIE_NAME]),
+                "plaidEnvironment": settings.plaid_environment,
+                "plaidConfigured": bool(settings.plaid_client_id and settings.plaid_secret)}
+
+    @app.post("/api/logout", status_code=204)
+    def logout(request: Request, db: Database, _: WriteUser):
+        session = db.get(BrowserSession, digest(request.cookies[COOKIE_NAME]))
+        if session:
+            db.delete(session)
+        db.commit()
+        response = Response(status_code=204)
+        response.delete_cookie(COOKIE_NAME, httponly=True, secure=settings.secure_cookie, samesite="lax")
+        return response
+
+    @app.get("/api/profiles/{profile_id}/snapshot")
+    def snapshot(profile_id: str, db: Database, user: ReadUser, limit: int = Query(250, ge=1, le=500)):
+        profile = require_profile(db, user, profile_id)
+        owner = profile.owner_id == user.id
+        items = list(db.scalars(select(BankItem).where(BankItem.profile_id == profile_id).order_by(BankItem.institution)))
+        accounts = [account_json(account, item) for account, item in db.execute(
+            select(Account, BankItem).join(BankItem, Account.item_id == BankItem.id)
+            .where(Account.profile_id == profile_id).order_by(Account.name, Account.id))]
+        rows = db.scalars(select(Transaction).where(Transaction.profile_id == profile_id)
+                          .order_by(Transaction.date.desc(), Transaction.id).limit(limit))
+        categories = db.scalars(select(Category).where(Category.profile_id == profile_id,
+                                Category.archived_at.is_(None)).order_by(Category.position, Category.id))
+        rules = list(db.scalars(select(Rule).where(Rule.profile_id == profile_id).order_by(Rule.phrase))) if owner else []
+        viewers = list(db.scalars(select(User).join(Viewer).where(Viewer.profile_id == profile_id).order_by(User.name))) if owner else []
+        return {"id": profile.id, "name": profile.name, "owner": owner, "accounts": accounts,
+                "transactions": [transaction_json(row) for row in rows],
+                "categories": [category_json(row) for row in categories], "rules": [rule_json(row) for row in rules],
+                "connections": [item_json(item) for item in items],
+                "viewers": [{"id": person.id, "name": person.name} for person in viewers]}
+
+    def dispatch(background, item_id):
+        if settings.broker_url:
+            from celery import Celery
+            producer = Celery(broker=settings.broker_url.get_secret_value())
+            try:
+                producer.send_task("daymark.sync", args=[item_id], retry=False, ignore_result=True)
+            except (OSError, BrokerError):
+                # The scheduled sweep picks up committed rows even when the broker is temporarily unavailable.
+                pass
+            finally:
+                producer.close()
+        else:
+            background.add_task(sync_item, factory, plaid, item_id)
+
+    @app.post("/api/profiles/{profile_id}/links", status_code=201)
+    def launch_link(profile_id: str, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        result = plaid.start_link(profile_id)
+        url = urlsplit(result["hosted_link_url"])
+        if url.scheme != "https" or url.hostname not in {"secure.plaid.com", "secure.sandbox.plaid.com", "cdn.plaid.com"} or url.username:
+            raise PlaidError("PLAID_BAD_HOSTED_LINK")
+        row = LinkSession(profile_id=profile_id, token_ciphertext=plaid.seal(result["link_token"]),
+                          expires_at=time_value(result["expiration"]))
+        db.add(row)
+        db.commit()
+        return {"id": row.id, "url": result["hosted_link_url"]}
+
+    @app.post("/api/profiles/{profile_id}/links/{link_id}/complete")
+    def complete_link(profile_id: str, link_id: str, db: Database, user: WriteUser, background: BackgroundTasks):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        row = db.scalar(select(LinkSession).where(LinkSession.id == link_id, LinkSession.profile_id == profile_id)
+                        .with_for_update())
+        if not row:
+            raise HTTPException(404, "Connection session not found")
+        if row.item_id:
+            return {"state": "linked"}
+        if not row.token_ciphertext or not db.scalar(select(LinkSession.id).where(
+                LinkSession.id == row.id, LinkSession.expires_at > now())):
+            raise HTTPException(410, "Connection session expired")
+        result, finished = plaid.link_result(plaid.open(row.token_ciphertext))
+        if not result:
+            return {"state": "closed" if finished else "pending"}
+        exchange = plaid.exchange(result["public_token"])
+        metadata = result.get("institution") or (result.get("metadata") or {}).get("institution") or {}
+        item = BankItem(profile_id=profile_id, environment=settings.plaid_environment,
+                        provider_id=exchange["item_id"], token_ciphertext=plaid.seal(exchange["access_token"]),
+                        institution=str(metadata.get("name") or "Connected institution")[:200])
+        db.add(item)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "This connection already exists") from None
+        row.item_id = item.id
+        row.token_ciphertext = None
+        db.commit()
+        dispatch(background, item.id)
+        return {"state": "linked"}
+
+    @app.post("/api/profiles/{profile_id}/sync", status_code=202)
+    def manual_sync(profile_id: str, db: Database, user: WriteUser, background: BackgroundTasks):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        items = list(db.scalars(select(BankItem).where(
+            BankItem.profile_id == profile_id, BankItem.environment == settings.plaid_environment,
+            BankItem.status != "reconnect")))
+        for item in items:
+            item.status, item.next_sync_at = "queued", now()
+        db.commit()
+        for item in items:
+            dispatch(background, item.id)
+        return {"queued": len(items)}
+
+    @app.post("/api/profiles/{profile_id}/viewers", status_code=201)
+    def grant(profile_id: str, body: ViewerRequest, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        targets = list(db.scalars(select(User).where(
+            User.issuer == user.issuer, User.email == body.email.strip().lower(), User.id != user.id
+        ).limit(2)))
+        if len(targets) != 1:
+            raise HTTPException(404, "No matching verified Daymark user")
+        target = targets[0]
+        if not db.get(Viewer, (profile_id, target.id)):
+            db.add(Viewer(profile_id=profile_id, user_id=target.id))
+        db.commit()
+        return {"id": target.id, "name": target.name}
+
+    @app.delete("/api/profiles/{profile_id}/viewers/{viewer_id}", status_code=204)
+    def revoke(profile_id: str, viewer_id: str, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        viewer = db.get(Viewer, (profile_id, viewer_id))
+        if viewer:
+            db.delete(viewer)
+        db.commit()
+
+    @app.patch("/api/profiles/{profile_id}/transactions/{transaction_id}")
+    def set_category(profile_id: str, transaction_id: str, body: CategoryAssignment, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        row = db.scalar(select(Transaction).where(Transaction.profile_id == profile_id, Transaction.id == transaction_id))
+        if not row:
+            raise HTTPException(404, "Transaction not found")
+        if body.category_id:
+            find_category(db, profile_id, body.category_id, assignable=True)
+        row.category_id = body.category_id
+        row.category_source, row.category_reason = "manual", None
+        remembered = bool(body.remember and body.category_id and remember(db, row, body.category_id))
+        db.commit()
+        return {"transaction": transaction_json(row), "remembered": remembered}
+
+    @app.post("/api/profiles/{profile_id}/mcp-tokens", status_code=201)
+    def create_token(profile_id: str, body: TokenRequest, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        raw = "daymark_" + secrets.token_urlsafe(32)
+        label = body.label.strip()
+        if not label:
+            raise HTTPException(422, "Enter a name for this credential")
+        row = McpCredential(profile_id=profile_id, label=label, digest=digest(raw),
+                            expires_at=now() + timedelta(days=body.days))
+        db.add(row)
+        db.commit()
+        return {"id": row.id, "token": raw, "expiresAt": row.expires_at}
+
+    @app.get("/api/profiles/{profile_id}/mcp-tokens")
+    def tokens(profile_id: str, db: Database, user: ReadUser):
+        require_profile(db, user, profile_id, owner=True)
+        rows = db.scalars(select(McpCredential).where(McpCredential.profile_id == profile_id,
+                          McpCredential.revoked_at.is_(None), McpCredential.expires_at > now()))
+        return [{"id": row.id, "label": row.label, "expiresAt": row.expires_at} for row in rows]
+
+    @app.delete("/api/profiles/{profile_id}/mcp-tokens/{token_id}", status_code=204)
+    def revoke_token(profile_id: str, token_id: str, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        row = db.scalar(select(McpCredential).where(McpCredential.id == token_id,
+                        McpCredential.profile_id == profile_id))
+        if row and row.revoked_at is None:
+            row.revoked_at = now()
+        db.commit()
+
+    from .settings_routes import mount_settings_routes
+    mount_settings_routes(app, Database, WriteUser)
+    return app
