@@ -454,3 +454,7 @@ daymark-transaction-notes { display: block; }
   .sharing-table { font-size: .82rem; }
   .sharing-table .person .avatar { display: none; }
 }
+
+@media (max-width: 360px) {
+  .planning-table :is(td, th) { padding-inline: 2px; font-size: .75rem; }
+}
