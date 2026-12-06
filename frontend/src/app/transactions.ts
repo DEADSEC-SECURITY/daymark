@@ -2,11 +2,13 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { Icon } from './icon';
-import { categoryLabel, categoryMatches, dateLabel, money } from './finance';
+import { categoryLabel, categoryMatches, dateLabel, money, type Transaction } from './finance';
 import { PreviewStore } from './preview-store';
 import { TransactionTable } from './transaction-table';
 import { Modal, PageTitle } from './ui';
 import { viewportMatches } from './viewport';
+
+interface LedgerPage { rows: Omit<Transaction, 'icon'>[]; nextAfter: string | null }
 
 @Component({
   selector: 'daymark-transactions',
@@ -16,7 +18,7 @@ import { viewportMatches } from './viewport';
     <div class="filters" aria-label="Transaction filters">
       <label class="search-field">
         <svg lucideIcon="search"></svg><span class="sr-only">Search transactions</span>
-        <input type="search" placeholder="Search transactions" [value]="query()" (input)="changeQuery($event)">
+        <input type="search" maxlength="250" placeholder="Search transactions" [value]="query()" (input)="changeQuery($event)">
       </label>
       <label class="select-wrap"><span class="sr-only">Filter by account</span>
         <select [value]="account()" (change)="changeAccount($event)">
@@ -33,19 +35,33 @@ import { viewportMatches } from './viewport';
         </select>
         <svg lucideIcon="chevron-down"></svg>
       </label>
-      <label class="select-wrap"><span class="sr-only">Filter by month</span>
-        <select [value]="period()" (change)="changePeriod($event)">
-          <option value="">All dates</option>
-          @for (month of periods(); track month) { <option [value]="month">{{ monthLabel(month) }}</option> }
-        </select>
-        <svg lucideIcon="chevron-down"></svg>
-      </label>
+      @if (store.live) {
+        <label class="search-field"><span class="sr-only">Filter by month</span>
+          <input type="month" [value]="period()" (change)="changePeriod($event)">
+        </label>
+        @if (period()) { <button type="button" class="button" (click)="clearPeriod()">Clear month</button> }
+      } @else {
+        <label class="select-wrap"><span class="sr-only">Filter by month</span>
+          <select [value]="period()" (change)="changePeriod($event)">
+            <option value="">All dates</option>
+            @for (month of periods(); track month) { <option [value]="month">{{ monthLabel(month) }}</option> }
+          </select>
+          <svg lucideIcon="chevron-down"></svg>
+        </label>
+      }
     </div>
     @let row = detail();
     <div class="transaction-layout" [class.with-detail]="row && !sheetLayout()">
       <section class="panel ledger-panel">
         <daymark-transaction-table [profile]="store.profile()" [rows]="filtered()" [selected]="row?.id ?? null"
           (picked)="pick($event)" />
+        @if (pageError()) { <p class="form-error" role="alert">{{ pageError() }}</p> }
+        @if (loading()) { <p class="secondary" role="status">Loading transactions…</p> }
+        @if (store.live && (loaded()?.nextAfter || pageError())) {
+          <button type="button" class="button" [disabled]="loading()" (click)="loadHistory(loaded()?.nextAfter ?? null)">
+            {{ pageError() ? 'Retry' : 'Load more transactions' }}
+          </button>
+        }
       </section>
       @if (row && !sheetLayout()) {
         <section class="panel transaction-detail" aria-label="Transaction details" aria-live="polite">
@@ -70,6 +86,14 @@ import { viewportMatches } from './viewport';
             <div><dt>Date</dt><dd>{{ dateLabel(row.date, true) }}</dd></div>
             <div><dt>Account</dt><dd>{{ accountName(row.accountId) }}</dd></div>
             <div><dt>Category</dt><dd>{{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}</dd></div>
+            @if (row.description && row.description !== row.merchant) {
+              <div><dt>Original statement</dt><dd class="import-text">{{ row.description }}</dd></div>
+            }
+            @if (row.monarchDetails; as details) {
+              @if (details.category) { <div><dt>Monarch category</dt><dd class="import-text">{{ details.category }}</dd></div> }
+              @if (details.notes) { <div><dt>Monarch notes</dt><dd class="import-text">{{ details.notes }}</dd></div> }
+              @if (details.tags) { <div><dt>Monarch tags</dt><dd class="import-text">{{ details.tags }}</dd></div> }
+            }
           </dl>
           @if (row.categoryRule; as rule) {
             <p class="category-reason secondary">
@@ -128,11 +152,24 @@ export default class Transactions {
   readonly categoryChoice = signal('');
   readonly remember = signal(false);
   readonly status = signal('');
+  private readonly history = signal<{ key: string; rows: Transaction[]; nextAfter: string | null } | null>(null);
+  readonly loading = signal(false);
+  readonly pageError = signal('');
+  private requestCount = 0;
+  private readonly historyFilter = computed(() => new URLSearchParams({
+    account: this.account(), category: this.category(), query: this.query().trim(), month: this.period(),
+  }).toString());
+  private readonly historyKey = computed(() => this.store.activeId() + '?' + this.historyFilter());
+  readonly loaded = computed(() => {
+    const page = this.history();
+    return page?.key === this.historyKey() ? page : null;
+  });
   private profileId = this.store.profile().id;
   readonly context = computed(() => (this.store.isOwner() ? '' : 'Shared · View only · ') +
     (this.period() ? this.monthLabel(this.period()) : 'All dates'));
   readonly periods = computed(() => [...new Set(this.store.profile().transactions.map((row) => row.date.slice(0, 7)))].sort().reverse());
   readonly filtered = computed(() => {
+    if (this.store.live) return this.loaded()?.rows ?? [];
     const profile = this.store.profile();
     const query = this.query().trim().toLowerCase();
     return profile.transactions.filter((row) =>
@@ -156,6 +193,38 @@ export default class Transactions {
       this.period.set(this.store.live ? '' : '2026-12');
       this.pick(null);
     });
+    if (this.store.live) {
+      effect(cleanup => {
+        this.historyKey();
+        if (!this.store.activeId()) return;
+        this.pageError.set('');
+        this.loading.set(true);
+        const timer = setTimeout(() => void this.loadHistory(), 160);
+        cleanup(() => clearTimeout(timer));
+      });
+    }
+  }
+
+  async loadHistory(after: string | null = null): Promise<void> {
+    const key = this.historyKey();
+    const request = ++this.requestCount;
+    const previous = after ? this.loaded()?.rows ?? [] : [];
+    const path = '/transactions?' + this.historyFilter() + (after ? '&after=' + encodeURIComponent(after) : '');
+    this.loading.set(true);
+    this.pageError.set('');
+    try {
+      const page = await this.store.api.profile<LedgerPage>(this.store.activeId(), 'GET', path);
+      if (key === this.historyKey() && request === this.requestCount) {
+        const rows = page.rows.map<Transaction>(row => ({ ...row, icon: row.transfer ? 'arrow-left-right' : 'wallet' }));
+        this.history.set({ key, rows: [...previous, ...rows], nextAfter: page.nextAfter });
+      }
+    } catch (error) {
+      if (key === this.historyKey() && request === this.requestCount) {
+        this.pageError.set(error instanceof Error ? error.message : 'Unable to load transactions.');
+      }
+    } finally {
+      if (key === this.historyKey() && request === this.requestCount) this.loading.set(false);
+    }
   }
 
   monthLabel(month: string): string {
@@ -197,6 +266,11 @@ export default class Transactions {
     this.pick(null);
   }
 
+  clearPeriod(): void {
+    this.period.set('');
+    this.pick(null);
+  }
+
   startCategoryEdit(categoryId: string | null): void {
     this.categoryChoice.set(categoryId ?? '');
     this.remember.set(false);
@@ -205,7 +279,14 @@ export default class Transactions {
 
   async saveCategory(event: Event, id: string, value: string, remember: boolean): Promise<void> {
     event.preventDefault();
-    this.status.set(await this.store.setCategory(id, value || null, remember));
+    const key = this.historyKey();
+    const message = await this.store.setCategory(id, value || null, remember);
+    if (key !== this.historyKey()) return;
+    this.status.set(message);
+    if (this.store.live && message === 'Category updated.') {
+      this.history.update(page => page && ({ ...page, rows: page.rows.map(row => row.id === id
+        ? { ...row, categoryId: value || null, categorySource: 'manual', categoryReason: undefined } : row) }));
+    }
     this.editing.set(false);
   }
 

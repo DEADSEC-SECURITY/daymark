@@ -1,6 +1,7 @@
 import secrets
+from calendar import monthrange
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -8,7 +9,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Req
 from fastapi.responses import JSONResponse, RedirectResponse
 from kombu.exceptions import OperationalError as BrokerError
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -32,6 +33,10 @@ class CategoryAssignment(BaseModel):
 class TokenRequest(BaseModel):
     label: str = Field(min_length=1, max_length=80)
     days: int = Field(default=30, ge=1, le=90)
+
+
+class LinkRequest(BaseModel):
+    reconnect_item_id: str | None = Field(default=None, min_length=1, max_length=36)
 
 
 def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oauth=None):
@@ -159,10 +164,53 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         rules = list(db.scalars(select(Rule).where(Rule.profile_id == profile_id).order_by(Rule.phrase))) if owner else []
         viewers = list(db.scalars(select(User).join(Viewer).where(Viewer.profile_id == profile_id).order_by(User.name))) if owner else []
         return {"id": profile.id, "name": profile.name, "owner": owner, "accounts": accounts,
-                "transactions": [transaction_json(row) for row in rows],
+                "transactions": [transaction_json(row, include_import_details=owner) for row in rows],
                 "categories": [category_json(row) for row in categories], "rules": [rule_json(row) for row in rules],
-                "connections": [item_json(item) for item in items],
+                "connections": [{"id": item.id, **item_json(item)} for item in items],
                 "viewers": [{"id": person.id, "name": person.name} for person in viewers]}
+
+    @app.get("/api/profiles/{profile_id}/transactions")
+    def history(profile_id: str, db: Database, user: ReadUser, limit: int = Query(100, ge=1, le=100),
+                account: str = Query("", max_length=36), category: str = Query("", max_length=36),
+                query: str = Query("", max_length=250), month: str = Query("", pattern=r"^(?:[0-9]{4}-(?:0[1-9]|1[0-2]))?$"),
+                after: str = Query("", max_length=47)):
+        profile = require_profile(db, user, profile_id)
+        conditions = [Transaction.profile_id == profile_id]
+        if account:
+            conditions.append(Transaction.account_id == account)
+        if category == "uncategorized":
+            conditions.append(Transaction.category_id.is_(None))
+        elif category:
+            choices = select(Category.id).where(Category.profile_id == profile_id,
+                                               or_(Category.id == category, Category.parent_id == category))
+            conditions.append(Transaction.category_id.in_(choices))
+        if query.strip():
+            query = query.strip()
+            common = [Transaction.merchant.icontains(query, autoescape=True), Transaction.description.icontains(query, autoescape=True),
+                Transaction.account_id.in_(select(Account.id).where(Account.profile_id == profile_id, Account.name.icontains(query, autoescape=True))),
+                Transaction.category_id.in_(select(Category.id).where(Category.profile_id == profile_id, Category.name.icontains(query, autoescape=True)))]
+            if query.lower() in "uncategorized":
+                common.append(Transaction.category_id.is_(None))
+            conditions.append(or_(*common))
+        if month:
+            try:
+                first = date.fromisoformat(month + "-01")
+                last = date(first.year, first.month, monthrange(first.year, first.month)[1])
+            except ValueError:
+                raise HTTPException(422, "Choose a valid month") from None
+            conditions.append(Transaction.date.between(first, last))
+        if after:
+            try:
+                day, row_id = after.split("/", 1)
+                day = date.fromisoformat(day)
+                if len(row_id) != 36:
+                    raise ValueError
+            except ValueError:
+                raise HTTPException(422, "Invalid transaction page") from None
+            conditions.append(or_(Transaction.date < day, (Transaction.date == day) & (Transaction.id > row_id)))
+        rows = list(db.scalars(select(Transaction).where(*conditions).order_by(Transaction.date.desc(), Transaction.id).limit(limit + 1)))
+        return {"rows": [transaction_json(row, include_import_details=profile.owner_id == user.id) for row in rows[:limit]],
+                "nextAfter": f"{rows[limit - 1].date}/{rows[limit - 1].id}" if len(rows) > limit else None}
 
     def dispatch(background, item_id):
         if settings.broker_url:
@@ -179,14 +227,24 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             background.add_task(sync_item, factory, plaid, item_id)
 
     @app.post("/api/profiles/{profile_id}/links", status_code=201)
-    def launch_link(profile_id: str, db: Database, user: WriteUser):
+    def launch_link(profile_id: str, db: Database, user: WriteUser, body: LinkRequest | None = None):
         require_profile(db, user, profile_id, owner=True, lock=True)
-        result = plaid.start_link(profile_id)
+        item_id = body.reconnect_item_id if body else None
+        access_token = None
+        if item_id:
+            item = db.scalar(select(BankItem).where(BankItem.id == item_id, BankItem.profile_id == profile_id,
+                                                    BankItem.environment == settings.plaid_environment))
+            if not item:
+                raise HTTPException(404, "Bank connection not found")
+            if item.status != "reconnect":
+                raise HTTPException(409, "This bank connection does not need reconnecting")
+            access_token = plaid.open(item.token_ciphertext)
+        result = plaid.start_link(profile_id, access_token=access_token)
         url = urlsplit(result["hosted_link_url"])
         if url.scheme != "https" or url.hostname not in {"secure.plaid.com", "secure.sandbox.plaid.com", "cdn.plaid.com"} or url.username:
             raise PlaidError("PLAID_BAD_HOSTED_LINK")
         row = LinkSession(profile_id=profile_id, token_ciphertext=plaid.seal(result["link_token"]),
-                          expires_at=time_value(result["expiration"]))
+                          expires_at=time_value(result["expiration"]), reconnect_item_id=item_id)
         db.add(row)
         db.commit()
         return {"id": row.id, "url": result["hosted_link_url"]}
@@ -199,11 +257,26 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         if not row:
             raise HTTPException(404, "Connection session not found")
         if row.item_id:
-            return {"state": "linked"}
+            return {"state": "reconnected" if row.reconnect_item_id else "linked"}
         if not row.token_ciphertext or not db.scalar(select(LinkSession.id).where(
                 LinkSession.id == row.id, LinkSession.expires_at > now())):
             raise HTTPException(410, "Connection session expired")
         result, finished = plaid.link_result(plaid.open(row.token_ciphertext))
+        if row.reconnect_item_id:
+            if not finished:
+                return {"state": "pending"}
+            item = db.scalar(select(BankItem).where(BankItem.id == row.reconnect_item_id,
+                                                    BankItem.profile_id == profile_id,
+                                                    BankItem.environment == settings.plaid_environment))
+            if not item:
+                raise HTTPException(404, "Bank connection not found")
+            if not plaid.restored(plaid.open(item.token_ciphertext), item.provider_id):
+                return {"state": "closed"}
+            item.status, item.next_sync_at, item.error_code = "queued", now(), None
+            row.item_id, row.token_ciphertext = item.id, None
+            db.commit()
+            dispatch(background, item.id)
+            return {"state": "reconnected"}
         if not result:
             return {"state": "closed" if finished else "pending"}
         exchange = plaid.exchange(result["public_token"])
@@ -303,4 +376,6 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
 
     from .settings_routes import mount_settings_routes
     mount_settings_routes(app, Database, WriteUser)
+    from .monarch_import import mount_monarch_routes
+    mount_monarch_routes(app, settings, Database, ReadUser, WriteUser)
     return app

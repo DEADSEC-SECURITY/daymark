@@ -1,5 +1,6 @@
-import { Component, computed, inject, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Icon } from './icon';
+import type { BankStatus } from './live-api';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
 
@@ -7,9 +8,13 @@ import { Modal } from './ui';
   selector: 'daymark-connection-dialog',
   imports: [Modal, Icon],
   template: `
-    <daymark-modal [title]="step() === 'launch' ? 'Add account' : 'Choose accounts to add'" (dismissed)="closed.emit()">
+    <daymark-modal [title]="reconnect() ? 'Reconnect bank' : step() === 'launch' ? 'Add account' : 'Choose accounts to add'" (dismissed)="closed.emit()">
       @if (store.live) {
-        <p class="secondary">Connect a bank through Plaid to sync balances and transactions.</p>
+        @if (reconnect(); as target) {
+          <p class="secondary">Sign in to {{ target.institution }} again to resume syncing your existing accounts.</p>
+        } @else {
+          <p class="secondary">Connect a bank through Plaid to sync balances and transactions.</p>
+        }
         @if (store.api.session()?.plaidEnvironment === 'sandbox') { <p class="preview-note">Plaid Sandbox uses test accounts.</p> }
         @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
         @if (link(); as connection) {
@@ -21,7 +26,7 @@ import { Modal } from './ui';
         } @else {
           <div class="modal-actions">
             <button class="button" type="button" (click)="closed.emit()">Cancel</button>
-            <button class="button primary" type="button" (click)="begin()" [disabled]="busy() || !store.api.session()?.plaidConfigured">Connect with Plaid</button>
+            <button class="button primary" type="button" (click)="begin()" [disabled]="busy() || !store.api.session()?.plaidConfigured">{{ reconnect() ? 'Reconnect with Plaid' : 'Connect with Plaid' }}</button>
           </div>
           @if (!store.api.session()?.plaidConfigured) { <p class="preview-note">Plaid credentials have not been configured.</p> }
         }
@@ -59,6 +64,8 @@ import { Modal } from './ui';
 })
 export class ConnectionDialog {
   readonly store = inject(PreviewStore);
+  readonly reconnect = input<BankStatus | null>(null);
+  private readonly profile = this.store.activeId();
   readonly closed = output<void>();
   readonly added = output<void>();
   readonly step = signal<'launch' | 'review'>('launch');
@@ -71,7 +78,7 @@ export class ConnectionDialog {
   async begin(): Promise<void> {
     this.busy.set(true);
     this.error.set('');
-    try { this.link.set(await this.store.startLink()); }
+    try { this.link.set(await this.store.startLink(this.profile, this.reconnect()?.id)); }
     catch (error) { this.error.set(error instanceof Error ? error.message : 'Unable to start Plaid.'); }
     finally { this.busy.set(false); }
   }
@@ -82,9 +89,12 @@ export class ConnectionDialog {
     this.busy.set(true);
     this.error.set('');
     try {
-      const status = await this.store.completeLink(connection.id);
-      if (status === 'linked') this.added.emit();
-      else if (status === 'closed') { this.link.set(null); this.error.set('Plaid closed before an account was connected.'); }
+      const status = await this.store.completeLink(this.profile, connection.id);
+      if (status === 'linked' || status === 'reconnected') this.added.emit();
+      else if (status === 'closed') {
+        this.link.set(null);
+        this.error.set(this.reconnect() ? 'Plaid did not restore the connection. Try reconnecting again.' : 'Plaid closed before an account was connected.');
+      }
       else this.error.set('Plaid is still waiting for the connection to finish.');
     } catch (error) { this.error.set(error instanceof Error ? error.message : 'Unable to check Plaid.'); }
     finally { this.busy.set(false); }

@@ -219,8 +219,11 @@ def account_json(account, item):
             "balance": account.balance, "currency": account.currency}
 
 
-def transaction_json(row):
-    return {"id": row.id, "accountId": row.account_id, "merchant": row.merchant, "description": row.description,
+def transaction_json(row, *, include_import_details=False):
+    data = {"id": row.id, "accountId": row.account_id, "merchant": row.merchant, "description": row.description,
             "amount": row.amount, "currency": row.currency, "date": row.date.isoformat(),
             "categoryId": row.category_id, "categorySource": row.category_source, "categoryReason": row.category_reason,
             "pending": row.pending, "transfer": row.transfer}
+    if include_import_details and row.monarch_details is not None:
+        data["monarchDetails"] = row.monarch_details
+    return data

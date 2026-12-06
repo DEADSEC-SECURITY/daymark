@@ -92,14 +92,14 @@ export class PreviewStore {
     location.assign('/sign-in');
   }
 
-  async startLink(): Promise<{ id: string; url: string }> {
-    return this.api.profile(this.selected(), 'POST', '/links');
+  async startLink(profileId: string, reconnectId?: string): Promise<{ id: string; url: string }> {
+    return this.api.profile(profileId, 'POST', '/links', reconnectId ? { reconnect_item_id: reconnectId } : undefined);
   }
 
-  async completeLink(id: string): Promise<'linked' | 'pending' | 'closed'> {
-    const response = await this.api.profile<{ state: 'linked' | 'pending' | 'closed' }>(this.selected(), 'POST',
+  async completeLink(profileId: string, id: string): Promise<'linked' | 'reconnected' | 'pending' | 'closed'> {
+    const response = await this.api.profile<{ state: 'linked' | 'reconnected' | 'pending' | 'closed' }>(profileId, 'POST',
       '/links/' + encodeURIComponent(id) + '/complete');
-    if (response.state === 'linked') await this.refresh();
+    if (profileId === this.selected() && (response.state === 'linked' || response.state === 'reconnected')) await this.refresh();
     return response.state;
   }
 

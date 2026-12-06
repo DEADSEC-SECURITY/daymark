@@ -2,7 +2,7 @@
 
 Daymark is an MIT-licensed, self-hosted personal finance dashboard. It connects bank accounts and cards through Plaid, stores a ledger in PostgreSQL, and gives Hermes scoped, read-only MCP access. Authentik OIDC provides separate sign-ins. Profile owners can share balances and transactions with other Daymark users.
 
-[Try the sample dashboard](#try-the-sample-dashboard) · [Run with connected data](#run-with-connected-data) · [Environment variables](#environment-variables) · [Contribute](CONTRIBUTING.md)
+[Try the sample dashboard](#try-the-sample-dashboard) · [Run with connected data](#run-with-connected-data) · [Import from Monarch](#import-from-monarch) · [Environment variables](#environment-variables) · [Contribute](CONTRIBUTING.md)
 
 ## Try the sample dashboard
 
@@ -95,6 +95,17 @@ Open [http://127.0.0.1:4200](http://127.0.0.1:4200) and sign in. To connect a Sa
 1. Go to **Accounts → Add account → Connect with Plaid**.
 2. Select **Open Plaid** and choose a test institution, such as First Platypus Bank. Use the Sandbox username `user_good` and password `pass_good` if prompted. [Plaid test credentials](https://plaid.com/docs/sandbox/test-credentials/)
 3. Return to Daymark and select **Check connection**. The first sync may take a few minutes. In **Accounts**, select **Refresh status** to see when the import finishes.
+
+If a bank asks you to sign in again, go to **Accounts → Bank connections → Reconnect**. Finish the same bank’s sign-in on Plaid and return to **Check connection**. Daymark resumes syncing the original connection with its existing accounts and history. [Plaid update mode](https://plaid.com/docs/link/update-mode/)
+
+## Import from Monarch
+
+1. In Monarch on the web, open **Settings → Data** and download your transactions or your account balances. You can also export from an individual account. [Monarch history export](https://help.monarch.com/hc/en-us/articles/15526600975764-Downloading-Transaction-or-Account-History)
+2. In Daymark, connect the destinations and wait for Plaid's initial sync so the preview can detect overlap. Open **Accounts → Import from Monarch**, choose **Transactions** or **Balance history**, select a CSV, and map each source to its Daymark account. For a single-account file with no `Account` column, select the destination for the entire file.
+3. Select **Preview import**. Daymark skips previously imported transactions and identical balance entries. A transaction with the same account, date, and amount as an existing ledger entry is a possible duplicate. Include it only if it is a separate charge. If a balance for the date already exists with a different value, review the conflict and correct the source file as needed. Daymark preserves the existing balance.
+4. Confirm the import. Find older transactions with search or the month filter in **Transactions**. To see imported balances, select the account and choose **View balance history**.
+
+Import files up to 2 MB and 5,000 rows at a time. Use UTF-8 and dates in `YYYY-MM-DD` format. Amounts use the destination account's currency. Daymark preserves the exported balance sign and keeps historical balances separate from the current bank balance. Transaction imports retain the original description, notes, and tags when included. The owner can see imported notes and tags in transaction details.
 
 ## Environment variables
 

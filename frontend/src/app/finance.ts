@@ -50,6 +50,7 @@ export interface Transaction {
   icon: IconName;
   pending?: boolean;
   transfer?: boolean;
+  monarchDetails?: { category: string; notes: string; tags: string };
 }
 
 export interface Profile {
