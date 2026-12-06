@@ -37,9 +37,8 @@ interface History { rows: Balance[]; nextBefore: string | null }
 export class BalanceHistory {
   private readonly store = inject(PreviewStore);
   readonly accountId = input.required<string>();
-  readonly revision = input.required<number>();
   readonly current = signal<{ key: string; result: History } | null>(null);
-  private readonly key = computed(() => [this.store.activeId(), this.accountId(), this.revision()].join('/'));
+  private readonly key = computed(() => this.store.activeId() + '/' + this.accountId());
   readonly result = computed(() => {
     const current = this.current();
     return current?.key === this.key() ? current.result : null;

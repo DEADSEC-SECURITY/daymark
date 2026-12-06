@@ -3,12 +3,13 @@ import { Icon } from './icon';
 import { Categories } from './categories';
 import { categoryLabel, type Rule } from './finance';
 import { McpSettings } from './mcp-settings';
+import { MonarchImport } from './monarch-import';
 import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
 
 @Component({
   selector: 'daymark-settings',
-  imports: [PageTitle, Modal, Categories, Icon, McpSettings],
+  imports: [PageTitle, Modal, Categories, Icon, McpSettings, MonarchImport],
   template: `
     <daymark-page-title title="Settings" [context]="store.profile().name + ' · Finance profile'" />
     @if (store.isOwner()) {
@@ -49,7 +50,20 @@ import { Modal, PageTitle } from './ui';
           </div>
         </section>
       </div>
-      @if (store.live) { <daymark-mcp-settings /> }
+      @if (store.live) {
+        <section class="panel settings-panel" aria-labelledby="settings-data">
+          <header class="panel-heading settings-heading">
+            <h2 id="settings-data">Data</h2>
+            <button class="button" type="button" [disabled]="!store.profile().accounts.length" (click)="importProfile.set(store.activeId())">Import history</button>
+          </header>
+          <p class="secondary">{{ store.profile().accounts.length ? 'Import transactions or balance history from a Monarch CSV.' : 'Connect an account before importing history.' }}</p>
+          @if (importNote()?.profile === store.activeId()) { <p class="change-status" role="status">{{ importNote()?.message }}</p> }
+        </section>
+        <daymark-mcp-settings />
+        @if (importProfile() === store.activeId()) {
+          <daymark-monarch-import (closed)="importProfile.set(null)" (imported)="imported($event)" />
+        }
+      }
       @if (removing(); as rule) {
         <daymark-modal title="Delete category rule" (dismissed)="removing.set(null)">
           <p>Delete the rule for <strong>{{ rule.phrase }}</strong>?</p>
@@ -101,6 +115,13 @@ export default class Settings {
   readonly removing = signal<Rule | null>(null);
   readonly error = signal('');
   readonly status = signal('');
+  readonly importProfile = signal<string | null>(null);
+  readonly importNote = signal<{ profile: string; message: string } | null>(null);
+
+  imported(result: { imported: number; skipped: number }): void {
+    this.importProfile.set(null);
+    this.importNote.set({ profile: this.store.activeId(), message: `Imported ${result.imported} · Skipped ${result.skipped}` });
+  }
 
   categoryName(id: string): string {
     return categoryLabel(this.store.profile().categories, id);
