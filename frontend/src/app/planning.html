@@ -57,97 +57,112 @@
         </div>
       </section>
     </div>
-  } @else if (mode === 'budget') {
+  } @else {
     <div class="planning-stack">
       <section class="panel planning-panel planning-totals" aria-label="Monthly budget totals">
         <div class="metric"><span>Planned</span><strong>{{ money(planned()) }}</strong></div>
-        <div class="metric"><span>Spent in budgeted categories</span><strong>{{ money(spentInBudget()) }}</strong></div>
-        <div class="metric"><span>Remaining</span><strong>{{ money(planned() - spentInBudget()) }}</strong></div>
+        <div class="metric"><span>Spent</span><strong>{{ money(spentInBudget()) }}</strong></div>
+        <div class="metric"><span>Remaining</span><strong>{{ money(planned() + carried() - spentInBudget()) }}</strong></div>
+      </section>
+      <section class="panel planning-panel">
+        <header class="panel-heading"><h2>Flexible spending</h2>
+          @if (store.live && store.isOwner()) { <button class="button" type="button" (click)="openFlex()">{{ data.flex ? 'Edit flexible budget' : 'Add flexible budget' }}</button> }
+        </header>
+        @if (data.flex; as flex) {
+          <div class="flex-summary"><p>{{ money(flex.spent) }} spent of {{ money(flex.amount) }}</p><strong>{{ money(flex.amount - flex.spent) }} remaining</strong></div>
+        } @else { <p class="secondary">Use one limit for spending across selected categories.</p> }
       </section>
       <section class="panel planning-panel">
         <header class="panel-heading"><h2>Category budgets</h2></header>
-        @if (status()) { <p class="change-status" role="status">{{ status() }}</p> }
-        <ul class="budget-list">
-          @for (row of budgetRows(); track row.id) {
-            <li class="budget-row">
-              <div><strong>{{ row.name }}</strong><p class="secondary">{{ money(row.spending) }} spent</p></div>
-              <div class="budget-value">
-                <span>{{ row.target ? money(row.target) + ' planned' : 'No limit' }}</span>
-                @if (row.target) {
-                  <progress [attr.aria-label]="row.name + ' budget used'" [value]="row.spending < 0 ? 0 : row.spending" [max]="row.target"></progress>
-                }
-              </div>
-              @if (store.isOwner()) {
-                @if (!row.archived) {
-                  <button class="icon-button" type="button" [attr.aria-label]="'Edit budget for ' + row.name" (click)="edit(row.id, row.target)">
-                    <svg lucideIcon="edit"></svg>
-                  </button>
-                } @else {
-                  <button class="icon-button" type="button" [disabled]="saving()" [attr.aria-label]="'Remove budget for ' + row.name" (click)="saveBudget(row.id, '0')">
-                    <svg lucideIcon="delete"></svg>
-                  </button>
-                }
-              }
-              @if (editor(); as editing) {
-                @if (editing.categoryId === row.id) {
-                  <form class="form-stack budget-edit" (submit)="$event.preventDefault(); saveBudget(row.id, target.value)">
-                    <label [attr.for]="'limit-' + row.id">Monthly limit ({{ currency() }})</label>
-                    <input [id]="'limit-' + row.id" #target inputmode="decimal" maxlength="11" [value]="editing.value">
-                    <div class="inline-actions">
-                      <button class="button primary" type="submit" [disabled]="saving()">Save limit</button>
-                      <button class="button" type="button" (click)="editor.set(null)" [disabled]="saving()">Cancel</button>
-                      @if (row.target) { <button class="text-action" type="button" [disabled]="saving()" (click)="saveBudget(row.id, '0')">Remove limit</button> }
-                    </div>
-                  </form>
-                }
-              }
-            </li>
-          } @empty {
-            <li class="empty">Create an expense category in Settings to set a budget.</li>
-          }
-        </ul>
-      </section>
-    </div>
-  } @else {
-    <div class="planning-stack report-layout">
-      <section class="panel planning-panel">
-        <header class="panel-heading"><h2>By category</h2></header>
-        @if (categoryRows().length) {
+        @if (status() && !rolloverEditor() && !flexEditor()) { <p class="change-status" role="status">{{ status() }}</p> }
+        @if (budgetRows().length) {
           <div class="planning-table-wrap">
-            <table class="planning-table">
-              <thead><tr><th scope="col">Category</th><th scope="col">Income</th><th scope="col">Spending</th></tr></thead>
+            <table class="planning-table budget-table">
+              <thead><tr><th scope="col">Category</th><th scope="col">Planned</th><th scope="col">Spent</th>
+                <th scope="col">Carried</th><th scope="col">Remaining</th>
+                @if (store.isOwner()) { <th scope="col"><span class="sr-only">Actions</span></th> }</tr></thead>
               <tbody>
-                @for (row of categoryRows(); track row.categoryId) {
-                  <tr><th scope="row"><a class="text-action" routerLink="/transactions"
-                      [queryParams]="{month: month(), currency: currency(), category: row.categoryId || 'uncategorized'}">
-                      {{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}</a></th>
-                    <td>{{ tableMoney(row.income) }}</td><td>{{ tableMoney(row.spending) }}</td>
+                @for (row of budgetRows(); track row.id) {
+                  <tr>
+                    <th scope="row">{{ row.name }} @if (row.flexible) { <small>Flexible</small> }</th>
+                    <td data-label="Planned">{{ row.flexible || !row.target ? '—' : tableMoney(row.target) }}</td>
+                    <td data-label="Spent">{{ tableMoney(row.spending) }}</td>
+                    <td data-label="Carried">{{ row.rollover && !row.flexible ? tableMoney(row.carried) : '—' }}</td>
+                    <td data-label="Remaining">{{ !row.flexible && (row.target || row.rollover) ? tableMoney(row.target + row.carried - row.spending) : '—' }}</td>
+                    @if (store.isOwner()) {
+                      <td class="budget-actions">
+                        @if (!row.archived && !row.flexible) {
+                          <button class="icon-button" type="button" [attr.aria-label]="'Edit budget for ' + row.name" (click)="edit(row.id, row.target)">
+                            <svg lucideIcon="edit"></svg>
+                          </button>
+                          @if (store.live) {
+                            <button class="icon-button" type="button" [attr.aria-label]="'Rollover for ' + row.name" (click)="openRollover(row.id, row.rollover)">
+                              <svg lucideIcon="arrow-left-right"></svg>
+                            </button>
+                          }
+                        } @else if (row.archived) {
+                          <button class="icon-button" type="button" [disabled]="saving()" [attr.aria-label]="'Remove budget for ' + row.name" (click)="saveBudget(row.id, '0')">
+                            <svg lucideIcon="delete"></svg>
+                          </button>
+                        }
+                      </td>
+                    }
                   </tr>
+                  @if (editor()?.categoryId === row.id) {
+                    <tr><td [attr.colspan]="store.isOwner() ? 6 : 5">
+                      <form class="form-stack budget-edit" (submit)="$event.preventDefault(); saveBudget(row.id, target.value)">
+                        <label [attr.for]="'limit-' + row.id">Monthly limit ({{ currency() }})</label>
+                        <input [id]="'limit-' + row.id" #target inputmode="decimal" maxlength="11" [value]="editor()?.value ?? ''">
+                        <div class="inline-actions">
+                          <button class="button primary" type="submit" [disabled]="saving()">Save limit</button>
+                          <button class="button" type="button" (click)="editor.set(null)" [disabled]="saving()">Cancel</button>
+                          @if (row.custom) { <button class="text-action" type="button" [disabled]="saving()" (click)="saveBudget(row.id, '0')">Remove limit</button> }
+                        </div>
+                      </form>
+                    </td></tr>
+                  }
                 }
               </tbody>
             </table>
           </div>
-        } @else { <p class="empty">No posted income or spending this month.</p> }
-      </section>
-      <section class="panel planning-panel">
-        <header class="panel-heading"><h2>By account</h2></header>
-        @if (accountRows().length) {
-          <div class="planning-table-wrap">
-            <table class="planning-table">
-              <thead><tr><th scope="col">Account</th><th scope="col">Income</th><th scope="col">Spending</th></tr></thead>
-              <tbody>
-                @for (row of accountRows(); track row.accountId) {
-                  <tr><th scope="row"><a class="text-action" routerLink="/transactions"
-                      [queryParams]="{month: month(), currency: currency(), account: row.accountId}">{{ accountName(row.accountId) }}</a></th>
-                    <td>{{ tableMoney(row.income) }}</td><td>{{ tableMoney(row.spending) }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        } @else { <p class="empty">No account activity to report this month.</p> }
+        } @else { <p class="empty">Create an expense category in Settings to set a budget.</p> }
       </section>
     </div>
   }
   <p class="planning-caption secondary">{{ currency() }} totals use posted transactions and exclude transfers and credit card payments.</p>
+}
+
+@if (rolloverEditor(); as draft) {
+  <daymark-modal [title]="'Rollover · ' + categoryName(draft.id)" (dismissed)="rolloverEditor.set(null)">
+    <form class="form-stack workflow-form" (submit)="$event.preventDefault(); saveRollover(draft.id, first.value, bill.value, interval.valueAsNumber, enabled.checked)">
+      <label class="check-line"><input #enabled type="checkbox" [checked]="draft.config.enabled"> Carry the remaining budget forward</label>
+      <label class="workflow-field">Starting month <input #first type="month" required [value]="draft.config.start.slice(0, 7)"></label>
+      <div class="form-pair">
+        <label class="workflow-field">Periodic expense amount <input #bill inputmode="decimal" placeholder="Optional"
+          [value]="draft.config.target ? (draft.config.target / 100).toFixed(2) : ''"></label>
+        <label class="workflow-field">Months between bills <input #interval type="number" required min="1" max="36" [value]="draft.config.interval"></label>
+      </div>
+      <p class="secondary">A periodic expense sets a monthly reserve when you haven’t set a category limit for that month.</p>
+      @if (status()) { <p class="form-error" role="alert">{{ status() }}</p> }
+      <div class="modal-actions"><button class="button primary" type="submit" [disabled]="saving()">Save rollover</button></div>
+    </form>
+  </daymark-modal>
+}
+@if (flexEditor(); as draft) {
+  <daymark-modal title="Flexible spending limit" (dismissed)="flexEditor.set(null)">
+    <form class="form-stack workflow-form" (submit)="$event.preventDefault(); saveFlex(flexAmount.value)">
+      <label class="workflow-field">Monthly limit <input #flexAmount required inputmode="decimal" [value]="draft.amount ? (draft.amount / 100).toFixed(2) : ''"></label>
+      <fieldset class="workflow-fieldset">
+        <legend>Included categories</legend>
+        @for (item of expenseCategories(); track item.id) {
+          <label class="check-line"><input type="checkbox" [checked]="flexSelection().has(item.id)" (change)="selectFlex(item.id, $any($event.target).checked)">{{ categoryName(item.id) }}</label>
+        }
+      </fieldset>
+      @if (status()) { <p class="form-error" role="alert">{{ status() }}</p> }
+      <div class="modal-actions">
+        @if (draft.amount) { <button class="text-action" type="button" [disabled]="saving()" (click)="saveFlex('0')">Remove limit</button> }
+        <button class="button primary" type="submit" [disabled]="saving()">Save flexible budget</button>
+      </div>
+    </form>
+  </daymark-modal>
 }

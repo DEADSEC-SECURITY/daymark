@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, String, Text, UniqueConstraint, create_engine, event, false
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 
 def now():
@@ -147,6 +147,7 @@ class Rule(Base):
     priority: Mapped[int] = mapped_column(default=10)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     from_correction: Mapped[bool] = mapped_column(Boolean, default=False)
+    filters: Mapped[dict | None] = mapped_column(JSON)
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "category_id"], ["categories.profile_id", "categories.id"], ondelete="CASCADE"),
         UniqueConstraint("profile_id", "match", "normalized"),
@@ -173,6 +174,10 @@ class Transaction(Base):
     plaid_primary: Mapped[str | None] = mapped_column(String(80))
     plaid_detail: Mapped[str | None] = mapped_column(String(120))
     note: Mapped[str | None] = mapped_column(Text)
+    merchant_override: Mapped[str | None] = mapped_column(String(120))
+    review_status: Mapped[str | None] = mapped_column(String(16))
+    tags: Mapped[list | None] = mapped_column(JSON)
+    splits: Mapped[list["TransactionSplit"]] = relationship(lazy="selectin", cascade="all, delete-orphan", order_by="TransactionSplit.position")
     monarch_details: Mapped[dict | None] = mapped_column(JSON)
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
@@ -181,6 +186,19 @@ class Transaction(Base):
         UniqueConstraint("item_id", "provider_id"),
         UniqueConstraint("profile_id", "id", name="uq_transactions_profile_id_id"),
         Index("ix_transactions_profile_date", "profile_id", "date", "id"),
+    )
+
+
+class TransactionSplit(Base):
+    __tablename__ = "transaction_splits"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    transaction_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    position: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[str] = mapped_column(String(36))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "transaction_id"], ["transactions.profile_id", "transactions.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["profile_id", "category_id"], ["categories.profile_id", "categories.id"]),
     )
 
 
@@ -208,6 +226,48 @@ class BudgetLimit(Base):
         ForeignKeyConstraint(["profile_id", "category_id"], ["categories.profile_id", "categories.id"],
                              name="fk_budget_limits_category", ondelete="CASCADE"),
     )
+
+
+
+class RecurringSeries(Base):
+    __tablename__ = "recurring_series"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    detection_key: Mapped[str | None] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(120))
+    currency: Mapped[str] = mapped_column(String(12))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    cadence: Mapped[str] = mapped_column(String(16))
+    anchor: Mapped[DateValue] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16))
+    __table_args__ = (UniqueConstraint("profile_id", "detection_key"),)
+
+
+class PlanningSetting(Base):
+    __tablename__ = "planning_settings"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    currency: Mapped[str] = mapped_column(String(12), primary_key=True)
+    category_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    configuration: Mapped[dict] = mapped_column(JSON)
+
+
+class Goal(Base):
+    __tablename__ = "savings_goals"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    currency: Mapped[str] = mapped_column(String(12))
+    target: Mapped[int] = mapped_column(BigInteger)
+    deadline: Mapped[DateValue | None] = mapped_column(Date)
+    allocations: Mapped[dict] = mapped_column(JSON)
+
+
+class SavedReport(Base):
+    __tablename__ = "saved_reports"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    configuration: Mapped[dict] = mapped_column(JSON)
 
 
 def session_factory(url):

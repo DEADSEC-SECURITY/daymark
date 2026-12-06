@@ -532,3 +532,104 @@ async def test_monarch_preview_commit_replay_and_history(runtime):
             {"date": "2024-01-01", "balance": 102045, "currency": "USD", "source": "monarch"}]
         assert (await client.get("/api/profiles/" + viewer[2] + f"/accounts/{account_id}/balance-history")).status_code == 404
         assert "monarchDetails" not in (await client.get(url + "/transactions", params={"query": "Store #20"})).json()["rows"][0]
+
+
+@pytest.mark.asyncio
+async def test_recurring_review_splits_planning_goals_and_reports(runtime):
+    from daymark.db import BalanceSnapshot
+    from daymark.recurring import occurrences
+
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    url = "/api/profiles/" + owner[2]
+    today = now().date()
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], provider_id="workflows-fixture", environment="sandbox",
+                        institution="Example", token_ciphertext="fixture", categories_backfilled=True)
+        db.add(item)
+        db.flush()
+        account = Account(profile_id=owner[2], item_id=item.id, provider_id="checking",
+                          name="Checking", kind="checking", currency="USD", balance=25_000)
+        db.add(account)
+        db.flush()
+        account_id = account.id
+        categories = {row.name: row.id for row in db.scalars(select(Category).where(Category.profile_id == owner[2]))}
+
+        def add(key, merchant, day, amount, category_id=None):
+            row = Transaction(profile_id=owner[2], account_id=account_id, item_id=item.id, provider_id=key,
+                              merchant=merchant, description=merchant, date=day, amount=amount, currency="USD",
+                              category_id=category_id, pending=False)
+            db.add(row)
+            db.flush()
+            return row.id
+
+        purchase = add("purchase", "Market", date(2025, 10, 5), -6000)
+        add("prior", "Food Store", date(2025, 9, 15), -3000, categories["Groceries"])
+        other = add("other", "Station", date(2025, 10, 10), -5500)
+        for index, days in enumerate((23, 16, 9)):
+            add(f"subscription-{index}", "Example Subscription", today - timedelta(days=days), -1600, categories["Miscellaneous"])
+        # A qualifying last charge is two days old, putting the next event in the future.
+        add("subscription-3", "Example Subscription", today - timedelta(days=2), -1600, categories["Miscellaneous"])
+        for days, value in ((2, 24000), (1, 25000)):
+            db.add(BalanceSnapshot(profile_id=owner[2], account_id=account_id, date=today - timedelta(days=days),
+                                   balance=value, currency="USD", source="plaid"))
+    assert occurrences(date(2025, 1, 31), "monthly", date(2025, 2, 1), date(2025, 4, 1)) == [
+        date(2025, 2, 28), date(2025, 3, 31)]
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        headers = owner[1]
+        assert (await client.post(url + "/viewers", headers=headers, json={"email": "viewer@example.test"})).status_code == 201
+        recurring_url = url + "/recurring"
+        detected = (await client.get(recurring_url)).json()["suggestions"]
+        assert len(detected) == 1 and detected[0]["cadence"] == "weekly"
+        assert (await client.post(recurring_url + "/detect", headers=headers,
+                                  json={"detection_key": detected[0]["detection_key"], "accept": True})).status_code == 204
+        recurring = (await client.get(recurring_url)).json()
+        assert recurring["events"][0]["amount"] == -1600 and recurring["suggestions"] == []
+        overview = (await client.get(url + "/overview-insights")).json()
+        assert len(overview["history"]["USD"]) == 2 and overview["review"]["count"] == 2
+        review_url = url + "/review"
+        reviewed = (await client.patch(review_url, headers=headers, json={"ids": [purchase], "merchant": "Neighborhood Market",
+                                           "tags": ["Errands", "errands"], "review_status": "reviewed"})).json()["rows"][0]
+        assert reviewed["merchant"] == "Neighborhood Market" and reviewed["tags"] == ["Errands"]
+        assert (await client.get(review_url)).json()["count"] == 1
+        divide_url = url + "/transactions/" + purchase + "/splits"
+        parts = [{"category_id": categories["Groceries"], "amount": -4000},
+                 {"category_id": categories["Miscellaneous"], "amount": -2000}]
+        assert (await client.put(divide_url, headers=headers, json={"parts": parts[:1]})).status_code == 422
+        assert (await client.put(divide_url, headers=headers, json={"parts": parts})).status_code == 200
+        assert (await client.put(divide_url, headers=headers, json={"parts": parts[::-1]})).status_code == 200
+        period = {"start": "2025-10-01", "end": "2025-10-31", "currency": "USD",
+                  "category_id": categories["Groceries"], "group": "category"}
+        report = (await client.post(url + "/reports/query", headers=headers, json=period)).json()
+        assert report["current"]["spending"] == 4000 and report["previous"]["spending"] == 3000
+        assert (await client.get(url + "/transactions", params={"posted_only": True,
+                "start": period["start"], "end": period["end"], "category": categories["Groceries"]})).json()["rows"][0]["id"] == purchase
+        assert (await client.post(url + "/saved-reports", headers=headers,
+                                  json={"name": "Groceries", "filters": period})).status_code == 201
+        assert (await client.get(url + "/saved-reports")).json()[0]["filters"] == {
+            **period, "account_id": None, "merchant": ""}
+        rule = (await client.post(url + "/rules", headers=headers, json={"match": "any", "account_id": account_id,
+                            "minimum": 5000, "maximum": 5500, "category_id": categories["Gas"], "flag_review": True})).json()
+        preview = (await client.get(url + "/rules/" + rule["id"] + "/preview")).json()
+        assert preview["count"] == 1 and preview["rows"][0]["id"] == other
+        apply_url = url + "/rules/" + rule["id"] + "/apply"
+        assert (await client.post(apply_url, headers=headers, json={"preview": preview["preview"]})).json() == {"changed": 1}
+        assert (await client.post(apply_url, headers=headers, json={"preview": preview["preview"]})).status_code == 409
+        rollover = url + "/budget-settings/" + categories["Groceries"] + "/rollover"
+        assert (await client.put(rollover, headers=headers,
+                                 json={"currency": "USD", "start": "2025-09-01", "target": 120000, "interval": 12})).status_code == 204
+        assert (await client.put(url + "/budget-settings/flex", headers=headers, json={
+            "currency": "USD", "month": "2025-10-01", "amount": 8000, "categories": [categories["Gas"]]})).status_code == 204
+        month = (await client.get(url + "/monthly-report", params={"month": "2025-10", "currency": "USD"})).json()
+        assert month["rollovers"][categories["Groceries"]]["carried"] == 7000
+        assert month["rollovers"][categories["Groceries"]]["reserve"] == 10000
+        assert month["flex"]["spent"] == 5500
+        goal = {"name": "Emergency reserve", "currency": "USD", "target": 100_000, "allocations": {account_id: 10_000}}
+        assert (await client.post(url + "/goals", headers=headers, json=goal)).json()["saved"] == 10000
+        assert (await client.post(url + "/goals", headers=headers,
+                                  json={**goal, "allocations": {account_id: 16000}})).status_code == 409
+        use_identity(client, viewer)
+        assert (await client.get(review_url)).status_code == 403
+        assert (await client.get(url + "/overview-insights")).json()["review"] is None
+        assert (await client.post(url + "/goals", headers=viewer[1], json=goal)).status_code == 403

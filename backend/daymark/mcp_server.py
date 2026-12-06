@@ -4,10 +4,11 @@ from urllib.parse import urlsplit
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 
 from .db import Account, BankItem, Category, Transaction
 from .ledger import account_json, transaction_json
+from .reporting_ledger import effective_ledger
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
@@ -56,12 +57,14 @@ def create_mcp(factory, origin):
         if end < start or (end - start).days > 366:
             raise ValueError("Choose a date range of no more than one year")
         with factory() as db:
-            rows = db.execute(select(Transaction.currency, Category.name, -func.sum(Transaction.amount))
-                              .outerjoin(Category, Category.id == Transaction.category_id)
-                              .where(Transaction.profile_id == profile(ctx), Transaction.date.between(start, end),
-                                     Transaction.amount < 0, Transaction.pending.is_(False), Transaction.transfer.is_(False))
-                              .group_by(Transaction.currency, Category.name)
-                              .order_by(Transaction.currency, Category.name))
+            ledger = effective_ledger(profile(ctx), start, end)
+            rows = db.execute(select(ledger.c.currency, Category.name, -func.sum(ledger.c.amount))
+                              .outerjoin(Category, and_(Category.id == ledger.c.category_id,
+                                                       Category.profile_id == ledger.c.profile_id))
+                              .where(ledger.c.amount < 0,
+                                     (Category.kind != "transfer") | (Category.id.is_(None) & ledger.c.transfer.is_(False)))
+                              .group_by(ledger.c.currency, Category.name)
+                              .order_by(ledger.c.currency, Category.name))
             return [{"currency": currency, "category": category or "Uncategorized", "spending": int(amount)}
                     for currency, category, amount in rows]
 

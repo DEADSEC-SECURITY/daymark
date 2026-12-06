@@ -233,9 +233,9 @@ export class PreviewStore {
     return '';
   }
 
-  async saveRule(phrase: string, match: Rule['match'], categoryId: string, priority: number, id?: string): Promise<string> {
+  async saveRule(phrase: string, match: Rule['match'], categoryId: string, priority: number, id?: string, filters?: Rule['filters']): Promise<string> {
     if (this.live) return this.write(id ? 'PUT' : 'POST', '/rules' + (id ? '/' + encodeURIComponent(id) : ''),
-      { phrase, match, category_id: categoryId, priority, enabled: this.profile().rules.find((rule) => rule.id === id)?.enabled ?? true });
+      { phrase, match, category_id: categoryId, priority, ...filters, enabled: this.profile().rules.find((rule) => rule.id === id)?.enabled ?? true });
     if (!this.isOwner()) return 'This profile is view-only.';
     const profile = this.profile();
     const value = phrase.trim();
@@ -258,7 +258,7 @@ export class PreviewStore {
   async setRuleEnabled(id: string, enabled: boolean): Promise<string> {
     if (this.live) {
       const rule = this.profile().rules.find((entry) => entry.id === id);
-      return rule ? this.write('PUT', '/rules/' + encodeURIComponent(id), { ...rule, category_id: rule.categoryId, enabled }) : '';
+      return rule ? this.write('PUT', '/rules/' + encodeURIComponent(id), { ...rule, ...rule.filters, category_id: rule.categoryId, enabled }) : '';
     }
     if (!this.isOwner()) return '';
     this.changeOwner((profile) => ({ ...profile, rules: profile.rules.map((rule) =>

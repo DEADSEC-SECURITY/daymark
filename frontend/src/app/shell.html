@@ -33,7 +33,7 @@
       </select>
     </div>
     <nav aria-label="Primary navigation">
-      @for (item of items; track item.route) {
+      @for (item of items(); track item.route) {
         <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page" [attr.aria-label]="item.label"
           [attr.title]="collapsed() ? item.label : null" (click)="closeSidebar()">
           <svg [lucideIcon]="item.icon"></svg><span>{{ item.label }}</span>

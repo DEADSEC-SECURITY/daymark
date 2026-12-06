@@ -1,5 +1,6 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { money } from './finance';
+import { dayLabel } from './workflow-tools';
 
 const width = 1000;
 const height = 184;
@@ -11,7 +12,7 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
 @Component({
   selector: 'daymark-net-worth-chart',
   template: `
-    <figure class="net-chart" aria-label="Sample net worth history" (pointerleave)="hovered.set(null)">
+    <figure class="net-chart" [attr.aria-label]="history() ? 'Net worth history' : 'Sample net worth history'" (pointerleave)="hovered.set(null)">
       <div class="axis-labels" aria-hidden="true">
         @for (tick of plot().ticks; track tick.value) {
           <span [style.top.%]="tick.top">{{ formatAxis(tick.value) }}</span>
@@ -19,11 +20,11 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
       </div>
       <div class="plot" (pointermove)="updatePoint($event)">
         <svg viewBox="0 0 1000 184" preserveAspectRatio="none" role="img"
-          [attr.aria-label]="'Net worth ends at ' + money(netWorth())">
+          [attr.aria-label]="'Net worth ends at ' + money(netWorth(), false, currency())">
           <defs>
             <linearGradient id="worth-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#70c7b3" stop-opacity=".32" />
-              <stop offset="1" stop-color="#70c7b3" stop-opacity=".09" />
+              <stop offset="0" stop-color="#489775" stop-opacity=".26" />
+              <stop offset="1" stop-color="#489775" stop-opacity=".035" />
             </linearGradient>
           </defs>
           @for (tick of plot().ticks; track tick.value) {
@@ -37,7 +38,7 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
         </svg>
         <span class="chart-point" [style.left.%]="point().left" [style.top.%]="point().top"></span>
         @if (hovered() !== null) {
-          <output class="chart-tooltip" [style.left.%]="tooltipLeft()" [style.top.%]="tooltipTop()">{{ money(point().value) }}</output>
+          <output class="chart-tooltip" [style.left.%]="tooltipLeft()" [style.top.%]="tooltipTop()">{{ money(point().value, false, currency()) }}</output>
         }
         <div class="month-labels" aria-hidden="true">
           @for (label of plot().months; track label) { <span>{{ label }}</span> }
@@ -49,19 +50,28 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
 export class NetWorthChart {
   readonly netWorth = input.required<number>();
   readonly range = input.required<number>();
+  readonly history = input<{date: string; balance: number}[] | null>(null);
+  readonly currency = input('USD');
   readonly money = money;
   readonly hovered = signal<number | null>(null);
   readonly plot = computed(() => {
     const range = this.range();
-    const months = range === 1 ? ['Nov', 'Dec'] : range === 3 ? ['Oct', 'Nov', 'Dec'] : ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const actual = this.history();
+    const dates = actual?.map(point => point.date) ?? [];
+    const months = actual ? [...new Set(dates.filter((_, index) => index % Math.ceil(dates.length / 5) === 0 || index === dates.length - 1)
+      .map(date => dayLabel(date, {month: 'short', year: dates[0]?.slice(0, 4) === date.slice(0, 4) ? undefined : '2-digit'})))] :
+      range === 1 ? ['Nov', 'Dec'] : range === 3 ? ['Oct', 'Nov', 'Dec'] : ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const offsets = historyOffsets.slice(range === 1 ? -6 : range === 3 ? -14 : 0);
-    const values = offsets.map((offset) => this.netWorth() - offset);
-    const step = range === 1 ? 25000 : range === 3 ? 50000 : 100000;
+    const values = actual?.length ? actual.map(point => point.balance) : offsets.map(offset => this.netWorth() - offset);
+    const magnitude = Math.max(100, (Math.max(...values) - Math.min(...values)) / 4);
+    const scale = 10 ** Math.floor(Math.log10(magnitude));
+    const step = scale * ([1, 2, 5, 10].find(unit => unit * scale >= magnitude) ?? 10);
+    const span = actual && dates.length > 1 ? new Date(dates[dates.length - 1]).valueOf() - new Date(dates[0]).valueOf() : 0;
     const minimum = Math.floor(Math.min(...values) / step) * step;
     const maximum = Math.ceil((Math.max(...values) + step / 8) / step) * step;
     const y = (value: number) => height * (maximum - value) / (maximum - minimum);
     const points = values.map((value, index) => {
-      const left = 100 * index / (values.length - 1);
+      const left = span ? 100 * (new Date(dates[index]).valueOf() - new Date(dates[0]).valueOf()) / span : 100 * index / Math.max(1, values.length - 1);
       return { value, x: width * left / 100, y: y(value), left, top: 100 * y(value) / height };
     });
     const ticks = Array.from({ length: (maximum - minimum) / step + 1 }, (_, index) => {
@@ -84,13 +94,17 @@ export class NetWorthChart {
   readonly tooltipTop = computed(() => Math.max(4, this.point().top - 19));
 
   formatAxis(cents: number): string {
-    return compactUsd.format(cents / 100);
+    if (this.currency() === 'USD') return compactUsd.format(cents / 100);
+    return money(cents, false, this.currency()).replace(/\.00$/, '');
   }
 
   updatePoint(event: PointerEvent): void {
     const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const position = (event.clientX - bounds.left) / bounds.width;
-    const last = this.plot().points.length - 1;
-    this.hovered.set(Math.round(Math.max(0, Math.min(1, position)) * last));
+    const percent = 100 * position;
+    const points = this.plot().points;
+    const current = points.reduce((nearest, point, index) =>
+      Math.abs(point.left - percent) < Math.abs(points[nearest].left - percent) ? index : nearest, 0);
+    this.hovered.set(current);
   }
 }

@@ -26,6 +26,19 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | GET or DELETE /api/profiles/{profile}/transactions/{transaction}/photos/{photo} | Read or remove an owner's receipt photo |
 | GET /api/profiles/{profile}/monthly-report | Read posted cash flow, six-month totals, category and account reports, and budget targets by `month` and `currency` |
 | PUT /api/profiles/{profile}/budgets/{category} | Set a monthly category limit in minor units or remove it with `amount: 0` |
+| GET /api/profiles/{profile}/overview-insights | Read recorded net-worth history, upcoming events, and the owner’s review summary |
+| GET or PATCH /api/profiles/{profile}/review | Read the owner’s review inbox or change metadata for up to 100 transactions |
+| PUT /api/profiles/{profile}/transactions/{transaction}/splits | Replace splits or send an empty parts array to clear them |
+| GET or POST /api/profiles/{profile}/recurring | List upcoming schedules and owner suggestions, or create a schedule |
+| PUT or DELETE /api/profiles/{profile}/recurring/{series} | Edit, pause, or remove a confirmed schedule |
+| POST /api/profiles/{profile}/recurring/detect | Confirm or dismiss a detected pattern |
+| PUT /api/profiles/{profile}/budget-settings/{category}/rollover | Set a rollover start month and optionally a periodic expense target in minor units |
+| PUT /api/profiles/{profile}/budget-settings/flex | Group expense categories under one monthly spending limit |
+| GET or POST /api/profiles/{profile}/goals | List or create savings goals |
+| PUT or DELETE /api/profiles/{profile}/goals/{goal} | Edit or remove a savings goal and its tracked account allocations |
+| POST /api/profiles/{profile}/reports/query | Run a filtered posted-transaction report and compare the preceding period |
+| GET or POST /api/profiles/{profile}/saved-reports | List or create named report filters |
+| PUT or DELETE /api/profiles/{profile}/saved-reports/{report} | Update or remove a named report |
 | POST /api/profiles/{profile}/mcp-tokens | Issue a scoped credential, returned once |
 | GET /api/profiles/{profile}/mcp-tokens | List the owner's credentials without their secrets |
 | DELETE /api/profiles/{profile}/mcp-tokens/{token} | Revoke a credential |
@@ -33,7 +46,7 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 
 Anonymous requests receive HTTP 401. A nonexistent or inaccessible profile receives HTTP 404. Viewers get HTTP 403 from owner operations on a profile they can view. External provider failures return a safe error. Auth responses and financial data use no-store.
 
-Category management uses POST /categories, PATCH or DELETE /categories/{category}, and POST /categories/{category}/move under the profile route. Rule management uses POST /rules, PUT or DELETE /rules/{rule}, and POST /rules/apply. Every mutation is owner-only. Invalid or cross-profile category and rule references are rejected.
+Category management uses POST /categories, PATCH or DELETE /categories/{category}, and POST /categories/{category}/move under the profile route. Rule management uses POST /rules, PUT or DELETE /rules/{rule}, and POST /rules/apply. Every mutation is owner-only. Invalid or cross-profile category and rule references are rejected. GET /rules/{rule}/preview returns a fingerprint and the matches for that rule. POST /rules/{rule}/apply accepts the fingerprint as `preview` and returns 409 if the matches or rule changed. Manual category choices and splits are preserved.
 
 `POST /links` accepts an optional `reconnect_item_id` from the snapshot's connection list. In reconnect mode, completion uses that existing Item without exchanging a public token. It returns `pending`, `closed`, or `reconnected`. A successful completion queues a sync and can be checked again safely.
 

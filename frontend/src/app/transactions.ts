@@ -1,10 +1,11 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Icon } from './icon';
 import { categoryLabel, categoryMatches, dateLabel, money, type Transaction } from './finance';
 import { PreviewStore } from './preview-store';
 import { TransactionNotes } from './transaction-notes';
+import { TransactionEditor } from './transaction-editor';
 import { TransactionTable } from './transaction-table';
 import { Modal, PageTitle } from './ui';
 import { viewportMatches } from './viewport';
@@ -17,9 +18,11 @@ function validMonth(value: string): boolean {
 
 @Component({
   selector: 'daymark-transactions',
-  imports: [Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, Icon],
+  imports: [Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, TransactionEditor, RouterLink, Icon],
   template: `
-    <daymark-page-title title="Transactions" [context]="context()" />
+    <daymark-page-title title="Transactions" [context]="context()">
+      @if (store.live && store.isOwner()) { <a class="button" routerLink="/review"><svg lucideIcon="review"></svg>Review inbox</a> }
+    </daymark-page-title>
     <div class="filters" aria-label="Transaction filters">
       <label class="search-field">
         <svg lucideIcon="search"></svg><span class="sr-only">Search transactions</span>
@@ -141,6 +144,7 @@ function validMonth(value: string): boolean {
           }
           <p class="change-status" role="status">{{ status() }}</p>
           @if (store.live && store.isOwner()) {
+            <daymark-transaction-editor [row]="row" (changed)="updateRow($event)" />
             <daymark-transaction-notes [profileId]="store.activeId()" [transactionId]="row.id" />
           }
       }
@@ -158,6 +162,10 @@ export default class Transactions {
   private readonly linkedMonth = this.route.snapshot.queryParamMap.get('month') ?? '';
   readonly period = signal(validMonth(this.linkedMonth) ? this.linkedMonth : (this.account() || this.store.live ? '' : '2026-12'));
   readonly reportCurrency = signal(this.route.snapshot.queryParamMap.get('currency') ?? '');
+  readonly reportStart = signal(this.route.snapshot.queryParamMap.get('start') ?? '');
+  readonly reportEnd = signal(this.route.snapshot.queryParamMap.get('end') ?? '');
+  readonly reportMerchant = signal(this.route.snapshot.queryParamMap.get('merchant') ?? '');
+  readonly reportExactMerchant = signal(this.route.snapshot.queryParamMap.get('exact_merchant') ?? '');
   readonly sheetLayout = viewportMatches('(max-width: 860px)');
   readonly selection = signal<string | null>(this.route.snapshot.queryParamMap.get('selected'));
   readonly editing = signal(false);
@@ -168,10 +176,11 @@ export default class Transactions {
   readonly loading = signal(false);
   readonly pageError = signal('');
   private requestCount = 0;
-  private readonly historyFilter = computed(() => new URLSearchParams({
+  private readonly historyFilter = computed(() => new URLSearchParams(Object.entries({
     account: this.account(), category: this.category(), query: this.query().trim(), month: this.period(),
     currency: this.reportCurrency(), posted_only: this.reportCurrency() ? 'true' : 'false',
-  }).toString());
+    start: this.reportStart(), end: this.reportEnd(), merchant: this.reportMerchant(), exact_merchant: this.reportExactMerchant(),
+  }).filter(([, value]) => value)).toString());
   private readonly historyKey = computed(() => this.store.activeId() + '?' + this.historyFilter());
   readonly loaded = computed(() => {
     const page = this.history();
@@ -179,7 +188,8 @@ export default class Transactions {
   });
   private profileId = this.store.profile().id;
   readonly context = computed(() => (this.store.isOwner() ? '' : 'Shared · View only · ') +
-    (this.period() ? this.monthLabel(this.period()) : 'All dates'));
+    (this.reportStart() && this.reportEnd() ? this.dateLabel(this.reportStart(), true) + ' – ' + this.dateLabel(this.reportEnd(), true) :
+      this.period() ? this.monthLabel(this.period()) : 'All dates'));
   readonly periods = computed(() => [...new Set(this.store.profile().transactions.map((row) => row.date.slice(0, 7)))].sort().reverse());
   readonly filtered = computed(() => {
     if (this.store.live) return this.loaded()?.rows ?? [];
@@ -206,7 +216,7 @@ export default class Transactions {
       this.account.set('');
       this.category.set('');
       this.period.set(this.store.live ? '' : '2026-12');
-      this.reportCurrency.set('');
+      this.clearReportFilter();
       this.pick(null);
     });
     if (this.store.live) {
@@ -287,8 +297,17 @@ export default class Transactions {
     this.pick(null);
   }
 
+  updateRow(updated: Omit<Transaction, 'icon'>): void {
+    this.history.update(page => page && ({ ...page, rows: page.rows.map(row => row.id === updated.id ? { ...row, ...updated } : row) }));
+    void this.store.refresh();
+  }
+
   clearReportFilter(): void {
     this.reportCurrency.set('');
+    this.reportStart.set('');
+    this.reportEnd.set('');
+    this.reportMerchant.set('');
+    this.reportExactMerchant.set('');
     this.pick(null);
   }
 

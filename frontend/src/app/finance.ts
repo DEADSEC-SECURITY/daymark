@@ -18,7 +18,8 @@ export interface Rule {
   categoryId: string;
   phrase: string;
   priority: number;
-  match: 'phrase' | 'merchant';
+  match: 'phrase' | 'merchant' | 'any';
+  filters?: {account_id?: string | null; minimum?: number | null; maximum?: number | null; flag_review?: boolean};
   enabled: boolean;
   fromCorrection: boolean;
 }
@@ -50,6 +51,11 @@ export interface Transaction {
   icon: IconName;
   pending?: boolean;
   transfer?: boolean;
+  originalMerchant?: string;
+  merchantOverride?: string | null;
+  reviewStatus?: 'needs_review' | 'reviewed' | null;
+  tags?: string[];
+  splits?: {categoryId: string; amount: number}[];
   monarchDetails?: { category: string; notes: string; tags: string };
 }
 
@@ -94,7 +100,7 @@ export function matchingRule(merchant: string, description: string, rules: reado
     .sort((a, b) => Number(b.match === 'merchant') - Number(a.match === 'merchant') ||
       b.priority - a.priority || b.normalized.length - a.normalized.length ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .find((rule) => rule.normalized && (rule.match === 'merchant'
+    .find((rule) => rule.match !== 'any' && rule.normalized && (rule.match === 'merchant'
       ? rule.normalized === normalizedMerchant
       : haystacks.some((value) => value.includes(` ${rule.normalized} `))));
 }

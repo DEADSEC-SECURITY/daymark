@@ -2,7 +2,7 @@
 
 Daymark is an MIT-licensed, self-hosted personal finance dashboard. It connects bank accounts and cards through Plaid, stores a ledger in PostgreSQL, and gives Hermes scoped, read-only MCP access. Authentik OIDC provides separate sign-ins. Profile owners can share balances and transactions with other Daymark users.
 
-Use **Accounts** to give linked accounts nicknames and **Transactions** to correct categories, add private notes, or attach receipts. Daymark categorizes bank transactions from Plaid when no matching rule or manual assignment applies. **Budget** tracks monthly category limits, **Cash flow** shows six months of posted income and spending, and **Reports** breaks down the selected month by category and account.
+Use **Recurring** to confirm patterns in posted activity and see an estimated schedule. **Review** supports bulk categorization, merchant names, tags, and splits while notes and receipts stay private to the owner. **Budget** supports category limits, rollovers, and shared flexible spending limits. **Goals** sets aside portions of existing balances, and **Reports** saves date ranges and filters with transaction drilldowns. Overview net-worth history uses recorded balances from bank syncs and imported balance history.
 
 [Try the sample dashboard](#try-the-sample-dashboard) · [Run with connected data](#run-with-connected-data) · [Import from Monarch](#import-from-monarch) · [Environment variables](#environment-variables) · [Contribute](CONTRIBUTING.md)
 
