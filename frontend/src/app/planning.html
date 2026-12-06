@@ -1,0 +1,152 @@
+<daymark-page-title [title]="titles[mode]" [context]="monthLabel(month())" />
+
+<div class="planning-filters">
+  <label class="form-stack"><span>Month</span>
+    <input type="month" [value]="month()" (change)="changeMonth($any($event.target).value)" min="0001-01" max="9999-12">
+  </label>
+  <label class="form-stack"><span>Currency</span>
+    <span class="select-wrap"><select [value]="currency()" (change)="currency.set($any($event.target).value)">
+      @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
+    </select><svg lucideIcon="chevron-down"></svg></span>
+  </label>
+</div>
+
+@if (error()) {
+  <p class="form-error" role="alert">{{ error() }}</p>
+  <button class="button" type="button" (click)="load()" [disabled]="loading()">Retry</button>
+}
+@if (!report() && loading()) { <p class="secondary" role="status">Loading {{ monthLabel(month()) }}…</p> }
+
+@if (report(); as data) {
+  @if (mode === 'cash-flow') {
+    <div class="planning-stack">
+      <section class="panel planning-panel planning-totals" aria-label="Monthly cash flow totals">
+        <div class="metric"><span>Income</span><strong>{{ money(selectedFlow().income) }}</strong></div>
+        <div class="metric"><span>Spending</span><strong>{{ money(selectedFlow().spending) }}</strong></div>
+        <div class="metric"><span>Net cash flow</span>
+          <strong [class.inflow]="selectedFlow().net > 0">{{ money(selectedFlow().net) }}</strong>
+        </div>
+      </section>
+      <section class="panel planning-panel">
+        <header class="panel-heading"><h2>Income and spending</h2>
+          <div class="flow-legend secondary" aria-hidden="true"><span>Income</span><span>Spending</span></div>
+        </header>
+        <div class="flow-chart" aria-hidden="true">
+          @for (entry of data.trend; track entry.month) {
+            <div class="flow-month">
+              <div class="flow-bars">
+                <span class="flow-bar income" [style.height.%]="100 * (entry.income < 0 ? -entry.income : entry.income) / chartMax()"></span>
+                <span class="flow-bar spending" [style.height.%]="100 * (entry.spending < 0 ? -entry.spending : entry.spending) / chartMax()"></span>
+              </div>
+              <span>{{ monthLabel(entry.month, true) }}</span>
+            </div>
+          }
+        </div>
+        <div class="planning-table-wrap">
+          <table class="planning-table">
+            <caption class="sr-only">Six-month cash flow</caption>
+            <thead><tr><th scope="col">Month</th><th scope="col">Income</th><th scope="col">Spending</th><th scope="col">Net</th></tr></thead>
+            <tbody>
+              @for (entry of data.trend.slice().reverse(); track entry.month) {
+                <tr><th scope="row">{{ monthLabel(entry.month) }}</th><td>{{ money(entry.income) }}</td>
+                  <td>{{ money(entry.spending) }}</td><td>{{ money(entry.net) }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  } @else if (mode === 'budget') {
+    <div class="planning-stack">
+      <section class="panel planning-panel planning-totals" aria-label="Monthly budget totals">
+        <div class="metric"><span>Planned</span><strong>{{ money(planned()) }}</strong></div>
+        <div class="metric"><span>Spent in budgeted categories</span><strong>{{ money(spentInBudget()) }}</strong></div>
+        <div class="metric"><span>Remaining</span><strong>{{ money(planned() - spentInBudget()) }}</strong></div>
+      </section>
+      <section class="panel planning-panel">
+        <header class="panel-heading"><h2>Category budgets</h2></header>
+        @if (status()) { <p class="change-status" role="status">{{ status() }}</p> }
+        <ul class="budget-list">
+          @for (row of budgetRows(); track row.id) {
+            <li class="budget-row">
+              <div><strong>{{ row.name }}</strong><p class="secondary">{{ money(row.spending) }} spent</p></div>
+              <div class="budget-value">
+                <span>{{ row.target ? money(row.target) + ' planned' : 'No limit' }}</span>
+                @if (row.target) {
+                  <progress [attr.aria-label]="row.name + ' budget used'" [value]="row.spending < 0 ? 0 : row.spending" [max]="row.target"></progress>
+                }
+              </div>
+              @if (store.isOwner()) {
+                @if (!row.archived) {
+                  <button class="icon-button" type="button" [attr.aria-label]="'Edit budget for ' + row.name" (click)="edit(row.id, row.target)">
+                    <svg lucideIcon="edit"></svg>
+                  </button>
+                } @else {
+                  <button class="icon-button" type="button" [disabled]="saving()" [attr.aria-label]="'Remove budget for ' + row.name" (click)="saveBudget(row.id, '0')">
+                    <svg lucideIcon="delete"></svg>
+                  </button>
+                }
+              }
+              @if (editor(); as editing) {
+                @if (editing.categoryId === row.id) {
+                  <form class="form-stack budget-edit" (submit)="$event.preventDefault(); saveBudget(row.id, target.value)">
+                    <label [attr.for]="'limit-' + row.id">Monthly limit ({{ currency() }})</label>
+                    <input [id]="'limit-' + row.id" #target inputmode="decimal" maxlength="11" [value]="editing.value">
+                    <div class="inline-actions">
+                      <button class="button primary" type="submit" [disabled]="saving()">Save limit</button>
+                      <button class="button" type="button" (click)="editor.set(null)" [disabled]="saving()">Cancel</button>
+                      @if (row.target) { <button class="text-action" type="button" [disabled]="saving()" (click)="saveBudget(row.id, '0')">Remove limit</button> }
+                    </div>
+                  </form>
+                }
+              }
+            </li>
+          } @empty {
+            <li class="empty">Create an expense category in Settings to set a budget.</li>
+          }
+        </ul>
+      </section>
+    </div>
+  } @else {
+    <div class="planning-stack report-layout">
+      <section class="panel planning-panel">
+        <header class="panel-heading"><h2>By category</h2></header>
+        @if (categoryRows().length) {
+          <div class="planning-table-wrap">
+            <table class="planning-table">
+              <thead><tr><th scope="col">Category</th><th scope="col">Income</th><th scope="col">Spending</th></tr></thead>
+              <tbody>
+                @for (row of categoryRows(); track row.categoryId) {
+                  <tr><th scope="row"><a class="text-action" routerLink="/transactions"
+                      [queryParams]="{month: month(), currency: currency(), category: row.categoryId || 'uncategorized'}">
+                      {{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}</a></th>
+                    <td>{{ money(row.income) }}</td><td>{{ money(row.spending) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <p class="empty">No posted income or spending this month.</p> }
+      </section>
+      <section class="panel planning-panel">
+        <header class="panel-heading"><h2>By account</h2></header>
+        @if (accountRows().length) {
+          <div class="planning-table-wrap">
+            <table class="planning-table">
+              <thead><tr><th scope="col">Account</th><th scope="col">Income</th><th scope="col">Spending</th></tr></thead>
+              <tbody>
+                @for (row of accountRows(); track row.accountId) {
+                  <tr><th scope="row"><a class="text-action" routerLink="/transactions"
+                      [queryParams]="{month: month(), currency: currency(), account: row.accountId}">{{ accountName(row.accountId) }}</a></th>
+                    <td>{{ money(row.income) }}</td><td>{{ money(row.spending) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <p class="empty">No account activity to report this month.</p> }
+      </section>
+    </div>
+  }
+  <p class="planning-caption secondary">Totals use posted transactions and exclude transfers and credit card payments.</p>
+}

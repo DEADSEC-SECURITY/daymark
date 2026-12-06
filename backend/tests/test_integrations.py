@@ -2,19 +2,21 @@ import json
 from contextlib import asynccontextmanager
 import os
 from datetime import date, timedelta
+from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
 import pytest
 from cryptography.fernet import Fernet
+from PIL import Image
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from daymark.app import create_app
 from daymark.config import Settings
-from daymark.db import Account, Base, BankItem, Profile, Transaction, User, now, session_factory
+from daymark.db import Account, Base, BankItem, Category, Profile, Transaction, User, now, session_factory
 from daymark.ledger import sync_item
 from daymark.plaid import Plaid
 from daymark.security import COOKIE_NAME, create_oauth, create_session, csrf_token
@@ -69,6 +71,12 @@ async def api_client(app, origin):
 
 def use_identity(client, identity):
     client.cookies.set(COOKIE_NAME, identity[0])
+
+
+def receipt_fixture():
+    data = BytesIO()
+    Image.new("RGB", (40, 60), "white").save(data, format="PNG")
+    return data.getvalue()
 
 
 async def request_mcp(client, method, params, bearer=None):
@@ -176,9 +184,26 @@ async def test_hosted_link_sync_cursor_pending_and_rule_correction(runtime):
         preferred = next(category["id"] for category in snapshot["categories"] if category["name"] == "Groceries")
         assert (await client.patch(url + "/transactions/" + received["id"], headers=owner[1],
                                    json={"category_id": preferred, "remember": True})).json()["remembered"]
+        account_url = url + "/accounts/" + snapshot["accounts"][0]["id"]
+        assert (await client.patch(account_url, headers=owner[1], json={"nickname": "Everyday"})).json()["name"] == "Everyday"
+        pending_url = url + "/transactions/" + received["id"]
+        assert (await client.put(pending_url + "/note", headers=owner[1], json={"note": "Work receipt"})).status_code == 200
+        attachment = await client.post(pending_url + "/photos", headers=owner[1], content=receipt_fixture())
+        assert attachment.status_code == 201
+        photo = attachment.json()["id"]
         assert (await client.post(url + "/sync", headers=owner[1])).status_code == 202
-        posted = (await client.get(url + "/snapshot")).json()["transactions"]
+        after = (await client.get(url + "/snapshot")).json()
+        posted = after["transactions"]
         assert [(row["pending"], row["categoryId"], row["categorySource"]) for row in posted] == [(False, preferred, "manual")]
+        assert after["accounts"][0]["name"] == "Everyday"
+        assert (await client.get(url + "/transactions", params={"query": "Everyday"})).json()["rows"][0]["id"] == posted[0]["id"]
+        posted_url = url + "/transactions/" + posted[0]["id"]
+        assert (await client.get(posted_url + "/details")).json() == {"note": "Work receipt", "photos": [photo]}
+        image = await client.get(posted_url + "/photos/" + photo)
+        assert image.headers["cache-control"] == "no-store" and image.headers["content-type"] == "image/jpeg"
+        assert (await client.delete(posted_url + "/photos/" + photo, headers=owner[1])).status_code == 204
+        assert (await client.get(posted_url + "/photos/" + photo)).status_code == 404
+        assert (await client.patch(account_url, headers=owner[1], json={"nickname": None})).json()["name"] == "Checking"
         with factory() as db:
             item = db.scalar(select(BankItem))
             assert item.cursor == "second"
@@ -186,6 +211,132 @@ async def test_hosted_link_sync_cursor_pending_and_rule_correction(runtime):
         token = (await client.post(url + "/mcp-tokens", headers=owner[1], json={"label": "Hermes"})).json()["token"]
         result = (await request_mcp(client, "tools/call", {"name": "list_transactions", "arguments": {}}, token)).json()
         assert result["result"]["structuredContent"]["result"][0]["amount"] == -650
+        assert "note" not in result["result"]["structuredContent"]["result"][0]
+
+
+@pytest.mark.asyncio
+async def test_existing_plaid_history_is_enriched_without_replacing_edits(runtime):
+    settings, factory = runtime
+    owner = login(runtime, "owner")
+    cursors = []
+    groceries = {"primary": "FOOD_AND_DRINK", "detailed": "FOOD_AND_DRINK_GROCERIES"}
+    historical = [{"transaction_id": key, "personal_finance_category": groceries} for key in ("old", "manual", "ghost")]
+
+    def provider(request):
+        data = json.loads(request.content)
+        if request.url.path == "/transactions/sync":
+            cursor = data.get("cursor")
+            cursors.append(cursor)
+            return httpx.Response(200, json={
+                "added": historical if cursor is None else [], "has_more": False,
+                "next_cursor": "replay" if cursor is None else "incremental-next",
+                "removed": [{"transaction_id": "manual"}] if cursor is None else [],
+            })
+        if request.url.path == "/accounts/get":
+            return httpx.Response(200, json={"accounts": [{"account_id": "account", "name": "Checking", "type": "depository",
+                                                           "balances": {"iso_currency_code": "USD", "current": 100}}]})
+        assert request.url.path == "/item/get"
+        return httpx.Response(200, json={})
+
+    plaid = Plaid(settings, transport=httpx.MockTransport(provider))
+    with factory.begin() as db:
+        items = BankItem(profile_id=owner[2], provider_id="legacy", environment="sandbox", institution="Sandbox",
+                         token_ciphertext=plaid.seal("fixture"), cursor="incremental")
+        db.add(items)
+        db.flush()
+        item_id = items.id
+        account = Account(profile_id=owner[2], item_id=item_id, provider_id="account", name="Checking", kind="checking", currency="USD")
+        db.add(account)
+        db.flush()
+        categories = {row.name: row for row in db.scalars(select(Category).where(Category.profile_id == owner[2]))}
+        target = categories["Groceries"].id
+        categories["Groceries"].name = "Food at home"
+        manual = categories["Miscellaneous"].id
+        for key in ("old", "manual"):
+            db.add(Transaction(profile_id=owner[2], item_id=item_id, account_id=account.id, provider_id=key,
+                               merchant="Sample Merchant", description="Original Purchase", currency="USD", amount=-2500,
+                               date=date(2026, 11, 1), pending=False, note="Keep this",
+                               category_source="manual" if key == "manual" else "unassigned",
+                               category_id=manual if key == "manual" else None))
+    assert sync_item(factory, plaid, item_id)
+    with factory() as db:
+        item = db.get(BankItem, item_id)
+        assert item.categories_backfilled and item.cursor == "incremental-next"
+        rows = {row.provider_id: row for row in db.scalars(select(Transaction))}
+        assert set(rows) == {"old", "manual"}
+        assert (rows["old"].category_id, rows["old"].category_source) == (target, "provider")
+        assert (rows["manual"].category_id, rows["manual"].category_source) == (manual, "manual")
+        assert all(row.note == "Keep this" for row in rows.values())
+    assert cursors == [None, "incremental"]
+    async with api_client(create_app(settings, factory=factory, plaid=plaid), settings.origin) as client:
+        use_identity(client, owner)
+        url = "/api/profiles/" + owner[2]
+        assert (await client.post(url + "/rules/apply", headers=owner[1])).json() == {"changed": 0}
+        assert (await client.post(url + "/sync", headers=owner[1])).status_code == 202
+    assert cursors == [None, "incremental", "incremental-next"]
+
+
+@pytest.mark.asyncio
+async def test_planning_totals_and_owner_only_transaction_details(runtime):
+    settings, factory = runtime
+    owner, viewer, stranger = [login(runtime, name) for name in ("owner", "viewer", "stranger")]
+    url = "/api/profiles/" + owner[2]
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], provider_id="sample", environment="sandbox", institution="Sandbox", token_ciphertext="fixture")
+        db.add(item)
+        db.flush()
+        account = Account(profile_id=owner[2], item_id=item.id, provider_id="account", name="Checking", kind="checking", currency="USD")
+        db.add(account)
+        db.flush()
+        categories = {row.name: row.id for row in db.scalars(select(Category).where(Category.profile_id == owner[2]))}
+        ledger = [
+            ("Paychecks", 100_000, "USD", False, False), ("Groceries", -18_000, "USD", False, False),
+            ("Groceries", 3000, "USD", False, False), ("Groceries", -5000, "CAD", False, False),
+            ("Groceries", -7000, "USD", True, False), ("Credit Card Payment", -24_000, "USD", False, True),
+            (None, -2000, "USD", False, False), (None, 4000, "USD", False, True),
+        ]
+        sample = []
+        for index, (name, amount, currency, pending, transfer) in enumerate(ledger):
+            row = Transaction(profile_id=owner[2], account_id=account.id, item_id=item.id, provider_id=str(index),
+                              date=date(2026, 11, 4), merchant="Example", description="Example",
+                              currency=currency, amount=amount, pending=pending, transfer=transfer, category_id=categories.get(name))
+            db.add(row)
+            sample.append(row)
+        db.flush()
+        transaction = url + "/transactions/" + sample[1].id
+        account_url = url + "/accounts/" + account.id
+    report_url = url + "/monthly-report"
+    report_filter = {"month": "2026-11", "currency": "USD"}
+    budget_url = url + "/budgets/" + categories["Groceries"]
+    budget = {**report_filter, "amount": 20_000}
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.post(url + "/viewers", headers=owner[1], json={"email": "viewer@example.test"})).status_code == 201
+        assert (await client.put(budget_url, json=budget)).status_code == 403
+        assert (await client.put(budget_url, headers=owner[1], json=budget)).status_code == 204
+        assert (await client.put(url + "/budgets/" + categories["Paychecks"], headers=owner[1], json=budget)).status_code == 422
+        assert (await client.post(transaction + "/photos", headers=owner[1], content=b"<svg/>")).status_code == 422
+        assert (await client.post(transaction + "/photos", headers=owner[1], content=b" " * (1024 * 1024 + 1))).status_code == 413
+        photo = (await client.post(transaction + "/photos", headers=owner[1], content=receipt_fixture())).json()["id"]
+        report = (await client.get(report_url, params=report_filter)).json()
+        assert report["trend"][-1] == {"month": "2026-11", "income": 100_000, "spending": 17_000, "net": 83_000}
+        assert report["currencies"] == ["CAD", "USD"]
+        assert report["budgets"][0]["amount"] == 20_000
+        assert next(row for row in report["categories"] if row["categoryId"] == categories["Groceries"])["spending"] == 15_000
+        browse = (await client.get(url + "/transactions", params={**report_filter, "posted_only": True})).json()
+        assert len(browse["rows"]) == 4
+        use_identity(client, viewer)
+        assert (await client.get(report_url, params=report_filter)).status_code == 200
+        assert (await client.put(budget_url, headers=viewer[1], json=budget)).status_code == 403
+        assert (await client.patch(account_url, headers=viewer[1], json={"nickname": "Other"})).status_code == 403
+        assert (await client.get(transaction + "/details")).status_code == 403
+        assert (await client.get(transaction + "/photos/" + photo)).status_code == 403
+        assert (await client.put(transaction + "/note", headers=viewer[1], json={"note": "Private"})).status_code == 403
+        use_identity(client, stranger)
+        assert (await client.get(report_url, params=report_filter)).status_code == 404
+        use_identity(client, owner)
+        assert (await client.put(budget_url, headers=owner[1], json={**budget, "amount": 0})).status_code == 204
+        assert (await client.get(report_url, params=report_filter)).json()["budgets"] == []
 
 
 @pytest.mark.asyncio
@@ -272,7 +423,7 @@ async def test_reconnect_keeps_existing_item_accounts_and_cursor(runtime):
     with factory.begin() as db:
         item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="reconnect-test",
                         token_ciphertext=plaid.seal("sandbox-fixture-access"), institution="Sandbox Bank",
-                        status="reconnect", cursor="existing-cursor", error_code="ITEM_LOGIN_REQUIRED")
+                        status="reconnect", cursor="existing-cursor", categories_backfilled=True, error_code="ITEM_LOGIN_REQUIRED")
         db.add(item)
         db.flush()
         account = Account(profile_id=owner[2], item_id=item.id, provider_id="existing", name="Checking",

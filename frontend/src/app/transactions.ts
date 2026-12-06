@@ -4,15 +4,20 @@ import { ActivatedRoute } from '@angular/router';
 import { Icon } from './icon';
 import { categoryLabel, categoryMatches, dateLabel, money, type Transaction } from './finance';
 import { PreviewStore } from './preview-store';
+import { TransactionNotes } from './transaction-notes';
 import { TransactionTable } from './transaction-table';
 import { Modal, PageTitle } from './ui';
 import { viewportMatches } from './viewport';
 
 interface LedgerPage { rows: Omit<Transaction, 'icon'>[]; nextAfter: string | null }
 
+function validMonth(value: string): boolean {
+  return /^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
 @Component({
   selector: 'daymark-transactions',
-  imports: [Modal, NgTemplateOutlet, PageTitle, TransactionTable, Icon],
+  imports: [Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, Icon],
   template: `
     <daymark-page-title title="Transactions" [context]="context()" />
     <div class="filters" aria-label="Transaction filters">
@@ -36,10 +41,11 @@ interface LedgerPage { rows: Omit<Transaction, 'icon'>[]; nextAfter: string | nu
         <svg lucideIcon="chevron-down"></svg>
       </label>
       @if (store.live) {
-        <label class="search-field"><span class="sr-only">Filter by month</span>
+        <label class="search-field month-field"><span class="sr-only">Filter by month</span>
           <input type="month" [value]="period()" (change)="changePeriod($event)">
         </label>
         @if (period()) { <button type="button" class="button" (click)="clearPeriod()">Clear month</button> }
+        @if (reportCurrency()) { <button type="button" class="button" (click)="clearReportFilter()">Clear report filter · {{ reportCurrency() }}</button> }
       } @else {
         <label class="select-wrap"><span class="sr-only">Filter by month</span>
           <select [value]="period()" (change)="changePeriod($event)">
@@ -101,6 +107,8 @@ interface LedgerPage { rows: Omit<Transaction, 'icon'>[]; nextAfter: string | nu
               @else if (rule.match === 'merchant') { Matched merchant “{{ rule.phrase }}”. }
               @else { Matched keyword “{{ rule.phrase }}”. }
             </p>
+          } @else if (row.categorySource === 'provider') {
+            <p class="category-reason secondary">Automatically assigned using Plaid’s category.</p>
           } @else if (row.categoryReason) {
             <p class="category-reason secondary">Matched “{{ row.categoryReason }}”.</p>
           } @else if (row.categorySource === 'manual') {
@@ -132,6 +140,9 @@ interface LedgerPage { rows: Omit<Transaction, 'icon'>[]; nextAfter: string | nu
             }
           }
           <p class="change-status" role="status">{{ status() }}</p>
+          @if (store.live && store.isOwner()) {
+            <daymark-transaction-notes [profileId]="store.activeId()" [transactionId]="row.id" />
+          }
       }
     </ng-template>
   `,
@@ -143,11 +154,12 @@ export default class Transactions {
   readonly dateLabel = dateLabel;
   readonly query = signal('');
   readonly account = signal(this.route.snapshot.queryParamMap.get('account') ?? '');
-  readonly category = signal('');
-  readonly period = signal(this.account() || this.store.live ? '' : '2026-12');
+  readonly category = signal(this.route.snapshot.queryParamMap.get('category') ?? '');
+  private readonly linkedMonth = this.route.snapshot.queryParamMap.get('month') ?? '';
+  readonly period = signal(validMonth(this.linkedMonth) ? this.linkedMonth : (this.account() || this.store.live ? '' : '2026-12'));
+  readonly reportCurrency = signal(this.route.snapshot.queryParamMap.get('currency') ?? '');
   readonly sheetLayout = viewportMatches('(max-width: 860px)');
-  readonly selection = signal<string | null>(this.route.snapshot.queryParamMap.get('selected') ??
-    (this.account() || this.sheetLayout() ? null : this.store.profile().transactions[1]?.id ?? null));
+  readonly selection = signal<string | null>(this.route.snapshot.queryParamMap.get('selected'));
   readonly editing = signal(false);
   readonly categoryChoice = signal('');
   readonly remember = signal(false);
@@ -158,6 +170,7 @@ export default class Transactions {
   private requestCount = 0;
   private readonly historyFilter = computed(() => new URLSearchParams({
     account: this.account(), category: this.category(), query: this.query().trim(), month: this.period(),
+    currency: this.reportCurrency(), posted_only: this.reportCurrency() ? 'true' : 'false',
   }).toString());
   private readonly historyKey = computed(() => this.store.activeId() + '?' + this.historyFilter());
   readonly loaded = computed(() => {
@@ -176,6 +189,8 @@ export default class Transactions {
       (!this.period() || row.date.startsWith(this.period())) &&
       (!this.account() || row.accountId === this.account()) &&
       categoryMatches(profile.categories, row, this.category()) &&
+      (!this.reportCurrency() || ((row.currency ?? 'USD') === this.reportCurrency() && !row.pending &&
+        (profile.categories.find(category => category.id === row.categoryId)?.kind ?? (row.transfer ? 'transfer' : 'expense')) !== 'transfer')) &&
       (!query || [row.merchant, row.description, this.accountName(row.accountId),
         row.categoryId ? this.categoryName(row.categoryId) : 'Uncategorized']
         .some((value) => value.toLowerCase().includes(query))));
@@ -191,6 +206,7 @@ export default class Transactions {
       this.account.set('');
       this.category.set('');
       this.period.set(this.store.live ? '' : '2026-12');
+      this.reportCurrency.set('');
       this.pick(null);
     });
     if (this.store.live) {
@@ -268,6 +284,11 @@ export default class Transactions {
 
   clearPeriod(): void {
     this.period.set('');
+    this.pick(null);
+  }
+
+  clearReportFilter(): void {
+    this.reportCurrency.set('');
     this.pick(null);
   }
 

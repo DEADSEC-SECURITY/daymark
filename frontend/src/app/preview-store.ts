@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { LiveApi, type BankStatus, type ProfileEntry, type Person, type Snapshot } from './live-api';
 import { directory, importableAccounts, profiles } from './fixtures';
-import { applyRules, normalizeMatch, rememberMerchant, type Category, type CategoryKind, type Profile, type Rule } from './finance';
+import { applyRules, normalizeMatch, rememberMerchant, type Account, type Category, type CategoryKind, type Profile, type Rule } from './finance';
 
 @Injectable({ providedIn: 'root' })
 export class PreviewStore {
@@ -106,6 +106,17 @@ export class PreviewStore {
   async startSync(): Promise<void> {
     await this.api.profile(this.selected(), 'POST', '/sync');
     await this.refresh();
+  }
+
+  async renameAccount(id: string, nickname: string | null): Promise<void> {
+    const profileId = this.selected();
+    const account = this.live ? await this.api.profile<Account>(profileId, 'PATCH', '/accounts/' + encodeURIComponent(id), { nickname }) : null;
+    this.data.update(profiles => profiles.map(profile => profile.id === profileId ? {
+      ...profile, accounts: profile.accounts.map(previous => previous.id === id ? account ?? {
+        ...previous, name: nickname || [...profiles.flatMap(entry => entry.accounts), ...importableAccounts]
+          .find(entry => entry.id === id)?.name || previous.name,
+      } : previous),
+    } : profile));
   }
 
   private async write(method: string, path: string, body?: unknown): Promise<string> {

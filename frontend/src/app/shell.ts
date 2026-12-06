@@ -30,6 +30,9 @@ export class Shell {
     { route: '/overview', label: 'Overview', icon: 'house' },
     { route: '/accounts', label: 'Accounts', icon: 'accounts' },
     { route: '/transactions', label: 'Transactions', icon: 'arrow-left-right' },
+    { route: '/cash-flow', label: 'Cash flow', icon: 'cash-flow' },
+    { route: '/budget', label: 'Budget', icon: 'piggy-bank' },
+    { route: '/reports', label: 'Reports', icon: 'reports' },
     { route: '/sharing', label: 'Sharing', icon: 'sharing' },
     { route: '/settings', label: 'Settings', icon: 'settings' },
   ] as const;

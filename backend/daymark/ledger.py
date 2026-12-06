@@ -4,9 +4,9 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from .db import Account, BankItem, Category, Profile, Rule, Transaction, now
+from .db import Account, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, now
 from .plaid import PlaidError
 
 
@@ -24,6 +24,37 @@ STARTER_RULES = {
     "market": "Groceries", "grocer": "Groceries", "coffee": "Coffee Shops",
     "payroll": "Paychecks", "card payment": "Credit Card Payment",
 }
+PLAID_DETAIL_CATEGORIES = {
+    "INCOME_SALARY": "Paychecks",
+    "INCOME_INTEREST_EARNED": "Interest",
+    "INCOME_DIVIDENDS": "Dividends & Capital Gains",
+    "FOOD_AND_DRINK_GROCERIES": "Groceries",
+    "FOOD_AND_DRINK_COFFEE": "Coffee Shops",
+    "RENT_AND_UTILITIES_GAS_AND_ELECTRICITY": "Gas & Electric",
+    "RENT_AND_UTILITIES_INTERNET_AND_CABLE": "Internet & Cable",
+    "RENT_AND_UTILITIES_TELEPHONE": "Phone",
+    "RENT_AND_UTILITIES_RENT": "Rent",
+    "LOAN_PAYMENTS_MORTGAGE_PAYMENT": "Mortgage",
+    "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT": "Credit Card Payment",
+    "TRANSPORTATION_PUBLIC_TRANSIT": "Public Transit",
+    "TRANSPORTATION_GAS": "Gas",
+    "GENERAL_SERVICES_AUTOMOTIVE": "Auto Maintenance",
+    "GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES": "Clothing",
+    "GENERAL_MERCHANDISE_ELECTRONICS": "Electronics",
+}
+PLAID_PRIMARY_CATEGORIES = {
+    "INCOME": "Other Income",
+    "TRANSFER_IN": "Transfer",
+    "TRANSFER_OUT": "Transfer",
+    "LOAN_DISBURSEMENTS": "Transfer",
+    "FOOD_AND_DRINK": "Restaurants & Bars",
+    "GENERAL_MERCHANDISE": "General Shopping",
+    "HOME_IMPROVEMENT": "Home Improvement",
+    **dict.fromkeys((
+        "BANK_FEES", "ENTERTAINMENT", "GENERAL_SERVICES", "GOVERNMENT_AND_NON_PROFIT", "LOAN_PAYMENTS", "MEDICAL",
+        "OTHER", "PERSONAL_CARE", "RENT_AND_UTILITIES", "TRANSPORTATION", "TRAVEL",
+    ), "Miscellaneous"),
+}
 
 
 def normalize(value):
@@ -39,7 +70,7 @@ def seed_categories(db, profile_id):
         db.add(group)
         db.flush()
         for index, name in enumerate(children):
-            child = Category(profile_id=profile_id, parent_id=group.id, name=name, kind=kind, position=index)
+            child = Category(profile_id=profile_id, parent_id=group.id, name=name, automatic_key=name, kind=kind, position=index)
             db.add(child)
             categories[name] = child
     db.flush()
@@ -52,7 +83,18 @@ def profile_rules(db, profile_id):
     return list(db.scalars(select(Rule).where(Rule.profile_id == profile_id, Rule.enabled.is_(True))))
 
 
-def classify(transaction, rules):
+def provider_categories(db, profile_id):
+    categories = db.execute(select(Category.automatic_key, Category.id).where(
+        Category.profile_id == profile_id, Category.automatic_key.is_not(None), Category.archived_at.is_(None),
+    ))
+    matches = {}
+    for key, category_id in categories:
+        # Existing profiles can have duplicate leaf names in different groups.
+        matches[key] = category_id if key not in matches else None
+    return matches
+
+
+def classify(transaction, rules, provider_choices=None):
     if transaction.category_source == "manual":
         return
     merchant = normalize(transaction.merchant)
@@ -63,9 +105,13 @@ def classify(transaction, rules):
         rule.normalized == merchant if rule.match == "merchant" else
         any(f" {rule.normalized} " in f" {field} " for field in (merchant, description))
     )), None)
-    transaction.category_id = selected.category_id if selected else None
-    transaction.category_source = "rule" if selected else "unassigned"
-    transaction.category_reason = selected.phrase if selected else None
+    if selected:
+        transaction.category_id, transaction.category_source, transaction.category_reason = selected.category_id, "rule", selected.phrase
+        return
+    name = PLAID_DETAIL_CATEGORIES.get(transaction.plaid_detail) or PLAID_PRIMARY_CATEGORIES.get(transaction.plaid_primary)
+    transaction.category_id = provider_choices.get(name) if provider_choices else None
+    transaction.category_source = "provider" if transaction.category_id else "unassigned"
+    transaction.category_reason = None
 
 
 def find_category(db, profile_id, category_id, *, assignable=False):
@@ -128,9 +174,28 @@ def save_accounts(db, item, entries):
     return accounts
 
 
-def persist_transactions(db, item, accounts, pages):
+def apply_plaid_category(row, entry):
+    category = entry.get("personal_finance_category") or {}
+    row.plaid_primary = (category.get("primary") or "")[:80] or None
+    row.plaid_detail = (category.get("detailed") or "")[:120] or None
+    row.transfer = row.plaid_primary in {"TRANSFER_IN", "TRANSFER_OUT", "LOAN_DISBURSEMENTS"} or (
+        row.plaid_detail == "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"
+    )
+
+
+def enrich_transactions(rows, entries, rules, provider_choices):
+    for entry in entries:
+        row = rows.get(entry["transaction_id"])
+        if row:
+            apply_plaid_category(row, entry)
+            classify(row, rules, provider_choices)
+
+
+def persist_transactions(db, item, accounts, pages, history=()):
     rows = {row.provider_id: row for row in db.scalars(select(Transaction).where(Transaction.item_id == item.id))}
     rules = profile_rules(db, item.profile_id)
+    provider_choices = provider_categories(db, item.profile_id)
+    enrich_transactions(rows, history, rules, provider_choices)
     removed = set()
     for page in pages:
         for entry in [*page.get("added", []), *page.get("modified", [])]:
@@ -150,16 +215,21 @@ def persist_transactions(db, item, accounts, pages):
             row.amount = -money_minor(entry["amount"])
             row.currency = entry.get("iso_currency_code") or entry.get("unofficial_currency_code") or account.currency
             row.pending = bool(entry.get("pending"))
-            primary = (entry.get("personal_finance_category") or {}).get("primary") or ""
-            row.transfer = primary in {"TRANSFER_IN", "TRANSFER_OUT"} or (
-                (entry.get("personal_finance_category") or {}).get("detailed") == "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"
-            )
+            apply_plaid_category(row, entry)
             pending = rows.get(entry.get("pending_transaction_id"))
             if pending and pending.category_source == "manual" and row.category_source != "manual":
                 row.category_id = pending.category_id
                 row.category_source = "manual"
                 row.category_reason = None
-            classify(row, rules)
+            if pending and pending.id:
+                if row.note is None:
+                    row.note = pending.note
+                db.flush()
+                for photo in db.scalars(select(TransactionPhoto).where(
+                    TransactionPhoto.profile_id == item.profile_id, TransactionPhoto.transaction_id == pending.id,
+                )):
+                    photo.transaction_id = row.id
+            classify(row, rules, provider_choices)
         removed.update(entry["transaction_id"] for entry in page.get("removed", []))
     db.flush()
     for key in removed:
@@ -182,12 +252,29 @@ def sync_item(factory, plaid, item_id):
         token = plaid.open(item.token_ciphertext)
         try:
             accounts_data = plaid.call("/accounts/get", access_token=token)
+            history = []
+            complete = item.categories_backfilled
+            if item.cursor and not complete:
+                try:
+                    history_pages, history_cursor = plaid.changes(token, None)
+                    complete = bool(history_cursor)
+                    history = [entry for page in history_pages for entry in [*page.get("added", []), *page.get("modified", [])]]
+                except PlaidError as error:
+                    if error.code != "TRANSACTIONS_SYNC_ITEM_LIMIT_EXCEEDED":
+                        raise
+                    dates = db.execute(select(func.min(Transaction.date), func.max(Transaction.date)).where(
+                        Transaction.item_id == item.id, Transaction.provider_id.not_like("monarch:%"),
+                    )).one()
+                    if dates[0]:
+                        history = plaid.transactions_between(token, *dates)
+                    complete = True
             pages, cursor = plaid.changes(token, item.cursor)
             source = plaid.call("/item/get", access_token=token)
             status = (source.get("status") or {}).get("transactions") or {}
             with db.begin_nested():
                 accounts = save_accounts(db, item, accounts_data["accounts"])
-                persist_transactions(db, item, accounts, pages)
+                persist_transactions(db, item, accounts, pages, history)
+                item.categories_backfilled = complete or (not item.cursor and bool(cursor))
                 item.cursor = cursor
                 item.last_import_at = now()
                 item.source_updated_at = time_value(status.get("last_successful_update"))
@@ -214,7 +301,7 @@ def rule_json(rule):
 
 
 def account_json(account, item):
-    return {"id": account.id, "name": account.name, "institution": item.institution,
+    return {"id": account.id, "name": account.nickname or account.name, "institution": item.institution,
             "mask": account.mask or "", "kind": account.kind,
             "balance": account.balance, "currency": account.currency}
 

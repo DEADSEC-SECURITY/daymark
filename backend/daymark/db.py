@@ -2,7 +2,7 @@ from datetime import date as DateValue
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, create_engine, event
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, String, Text, UniqueConstraint, create_engine, event, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -67,6 +67,7 @@ class BankItem(Base):
     token_ciphertext: Mapped[str] = mapped_column(Text)
     institution: Mapped[str] = mapped_column(String(200))
     cursor: Mapped[str | None] = mapped_column(Text)
+    categories_backfilled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     last_import_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     next_sync_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
@@ -92,6 +93,7 @@ class Account(Base):
     item_id: Mapped[str] = mapped_column(String(36))
     provider_id: Mapped[str] = mapped_column(String(180))
     name: Mapped[str] = mapped_column(String(200))
+    nickname: Mapped[str | None] = mapped_column(String(120))
     mask: Mapped[str | None] = mapped_column(String(16))
     kind: Mapped[str] = mapped_column(String(40))
     balance: Mapped[int | None] = mapped_column(BigInteger)
@@ -122,6 +124,7 @@ class Category(Base):
     profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
     parent_id: Mapped[str | None] = mapped_column(String(36))
     name: Mapped[str] = mapped_column(String(48))
+    automatic_key: Mapped[str | None] = mapped_column(String(48))
     kind: Mapped[str] = mapped_column(String(16))
     group: Mapped[bool] = mapped_column(Boolean, default=False)
     tone: Mapped[str] = mapped_column(String(16), default="stone")
@@ -167,13 +170,43 @@ class Transaction(Base):
     category_id: Mapped[str | None] = mapped_column(String(36))
     category_source: Mapped[str] = mapped_column(String(16), default="unassigned")
     category_reason: Mapped[str | None] = mapped_column(Text)
+    plaid_primary: Mapped[str | None] = mapped_column(String(80))
+    plaid_detail: Mapped[str | None] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(Text)
     monarch_details: Mapped[dict | None] = mapped_column(JSON)
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(["profile_id", "item_id"], ["bank_items.profile_id", "bank_items.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(["profile_id", "category_id"], ["categories.profile_id", "categories.id"]),
         UniqueConstraint("item_id", "provider_id"),
+        UniqueConstraint("profile_id", "id", name="uq_transactions_profile_id_id"),
         Index("ix_transactions_profile_date", "profile_id", "date", "id"),
+    )
+
+
+class TransactionPhoto(Base):
+    __tablename__ = "transaction_photos"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(String(36))
+    transaction_id: Mapped[str] = mapped_column(String(36))
+    image: Mapped[bytes] = mapped_column(LargeBinary)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "transaction_id"], ["transactions.profile_id", "transactions.id"],
+                             name="fk_transaction_photos_transaction", ondelete="CASCADE"),
+        Index("ix_transaction_photos_transaction", "profile_id", "transaction_id"),
+    )
+
+
+class BudgetLimit(Base):
+    __tablename__ = "budget_limits"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    category_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    month: Mapped[DateValue] = mapped_column(Date, primary_key=True)
+    currency: Mapped[str] = mapped_column(String(12), primary_key=True)
+    amount: Mapped[int] = mapped_column(BigInteger)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "category_id"], ["categories.profile_id", "categories.id"],
+                             name="fk_budget_limits_category", ondelete="CASCADE"),
     )
 
 

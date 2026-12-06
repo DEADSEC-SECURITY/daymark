@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from .db import Category, Rule, Transaction, now
-from .ledger import category_json, classify, find_category, normalize, profile_rules, rule_json
+from .ledger import category_json, classify, find_category, normalize, profile_rules, provider_categories, rule_json
 from .security import require_profile
 
 
@@ -157,11 +157,12 @@ def mount_settings_routes(app, Database, WriteUser):
     def apply_rules(profile_id: str, db: Database, user: WriteUser):
         require_profile(db, user, profile_id, owner=True, lock=True)
         rules = profile_rules(db, profile_id)
+        choices = provider_categories(db, profile_id)
         changed = 0
         for row in db.scalars(select(Transaction).where(Transaction.profile_id == profile_id,
                              Transaction.category_source != "manual").execution_options(yield_per=200)):
             previous = row.category_id
-            classify(row, rules)
+            classify(row, rules, choices)
             changed += previous != row.category_id
         db.commit()
         return {"changed": changed}
