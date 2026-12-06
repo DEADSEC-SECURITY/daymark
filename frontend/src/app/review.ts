@@ -127,6 +127,7 @@ export default class Review {
 
   async updated(): Promise<void> {
     this.selected.set(new Set());
-    await Promise.all([this.resource.load(), this.store.refresh()]);
+    await this.store.refresh();
+    await this.resource.load();
   }
 }

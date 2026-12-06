@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { categoryLabel, money, type Transaction } from './finance';
+import { FormsModule } from '@angular/forms';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { errorText, minor } from './workflow-tools';
@@ -9,7 +10,7 @@ interface Part { key: number; categoryId: string; amount: string }
 
 @Component({
   selector: 'daymark-transaction-editor',
-  imports: [Icon],
+  imports: [FormsModule, Icon],
   template: `
     <section class="receipt-editor">
       @if (row().tags?.length) {
@@ -48,7 +49,8 @@ interface Part { key: number; categoryId: string; amount: string }
             @for (part of parts(); track part.key; let i = $index) {
               <div class="split-part">
                 <label class="workflow-field">Category {{ i + 1 }}
-                  <select required [name]="'category-' + part.key" [attr.aria-label]="'Split category ' + (i + 1)" [value]="part.categoryId" (change)="adjust(part.key, {categoryId: $any($event.target).value})">
+                  <select required [name]="'category-' + part.key" [attr.aria-label]="'Split category ' + (i + 1)" [ngModel]="part.categoryId" [ngModelOptions]="{standalone: true}"
+                    (ngModelChange)="adjust(part.key, {categoryId: $event})">
                     <option value="">Choose category</option>
                     @for (category of store.categoryChoices(); track category.id) { <option [value]="category.id">{{ categoryName(category.id) }}</option> }
                   </select>
