@@ -31,14 +31,14 @@
         <header class="panel-heading"><h2>Income and spending</h2>
           <div class="flow-legend secondary" aria-hidden="true"><span>Income</span><span>Spending</span></div>
         </header>
-        <div class="flow-chart" aria-hidden="true">
+        <div class="flow-chart" aria-hidden="true" [style.--flow-zero.%]="chartRange().zero">
           @for (entry of data.trend; track entry.month) {
             <div class="flow-month">
               <div class="flow-bars">
-                <span class="flow-bar income" [style.height.%]="100 * (entry.income < 0 ? -entry.income : entry.income) / chartMax()"></span>
-                <span class="flow-bar spending" [style.height.%]="100 * (entry.spending < 0 ? -entry.spending : entry.spending) / chartMax()"></span>
+                <span class="flow-track"><span class="flow-bar income" [class.negative]="entry.income < 0" [style.height.%]="barHeight(entry.income)"></span></span>
+                <span class="flow-track"><span class="flow-bar spending" [class.negative]="entry.spending < 0" [style.height.%]="barHeight(entry.spending)"></span></span>
               </div>
-              <span>{{ monthLabel(entry.month, true) }}</span>
+              <span>{{ monthLabel(entry.month, 'short') }}</span>
             </div>
           }
         </div>
@@ -48,8 +48,9 @@
             <thead><tr><th scope="col">Month</th><th scope="col">Income</th><th scope="col">Spending</th><th scope="col">Net</th></tr></thead>
             <tbody>
               @for (entry of data.trend.slice().reverse(); track entry.month) {
-                <tr><th scope="row">{{ monthLabel(entry.month) }}</th><td>{{ money(entry.income) }}</td>
-                  <td>{{ money(entry.spending) }}</td><td>{{ money(entry.net) }}</td></tr>
+                <tr><th scope="row"><span class="wide-month">{{ monthLabel(entry.month) }}</span>
+                    <span class="short-month">{{ monthLabel(entry.month, 'compact') }}</span></th>
+                  <td>{{ money(entry.income) }}</td><td>{{ money(entry.spending) }}</td><td>{{ money(entry.net) }}</td></tr>
               }
             </tbody>
           </table>

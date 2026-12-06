@@ -53,8 +53,12 @@ export default class Planning {
     ...this.store.profile().accounts.flatMap(account => account.currency ?? []),
   ])].sort());
   readonly selectedFlow = computed(() => this.report()?.trend.at(-1) ?? zero());
-  readonly chartMax = computed(() => Math.max(1, ...(this.report()?.trend ?? []).flatMap(
-    entry => [Math.abs(entry.income), Math.abs(entry.spending)])));
+  readonly chartRange = computed(() => {
+    const points = (this.report()?.trend ?? []).flatMap(entry => [entry.income, entry.spending]);
+    const bottom = -Math.min(0, ...points);
+    const total = Math.max(1, Math.max(0, ...points) + bottom);
+    return { total, zero: 100 * bottom / total };
+  });
   readonly budgetRows = computed(() => {
     const report = this.report();
     if (!report) return [];
@@ -87,11 +91,13 @@ export default class Planning {
   }
 
   money(amount: number): string { return money(amount, false, this.currency()); }
+  barHeight(amount: number): number { return 100 * Math.abs(amount) / this.chartRange().total; }
   categoryName(id: string): string { return categoryLabel(this.store.profile().categories, id); }
   accountName(id: string): string { return this.store.profile().accounts.find(account => account.id === id)?.name ?? 'Account'; }
-  monthLabel(month: string, short = false): string {
-    return new Intl.DateTimeFormat('en-US', short ? { month: 'short', timeZone: 'UTC' } :
-      { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'));
+  monthLabel(month: string, style: 'long' | 'short' | 'compact' = 'long'): string {
+    return new Intl.DateTimeFormat('en-US', {
+      month: style === 'long' ? 'long' : 'short', ...(style === 'short' ? {} : {year: 'numeric'}), timeZone: 'UTC',
+    }).format(new Date(month + '-01T00:00:00Z'));
   }
 
   changeMonth(value: string): void { if (/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(value)) this.month.set(value); }

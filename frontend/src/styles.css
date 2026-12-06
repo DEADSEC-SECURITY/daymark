@@ -228,8 +228,11 @@ daymark-transaction-notes { display: block; }
 .flow-legend span + span::before { background: #a38a78; }
 .flow-chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: clamp(7px, 3vw, 34px); margin: 22px 0; }
 .flow-month { text-align: center; color: var(--muted); font-size: .86rem; }
-.flow-bars { display: flex; height: clamp(115px, 15vw, 215px); align-items: end; justify-content: center; gap: clamp(3px, 1vw, 10px); border-bottom: 1px solid var(--line); margin-bottom: 6px; }
-.flow-bar { display: block; width: min(26px, 40%); border-radius: 4px 4px 0 0; background: var(--teal); }
+.flow-bars { position: relative; display: flex; height: clamp(115px, 15vw, 215px); justify-content: center; gap: clamp(3px, 1vw, 10px); margin-bottom: 6px; }
+.flow-bars::before { position: absolute; content: ''; inset: auto 0 var(--flow-zero, 0%) 0; border-bottom: 1px solid var(--line); }
+.flow-track { position: relative; width: min(26px, 40%); }
+.flow-bar { position: absolute; inset: auto 0 var(--flow-zero, 0%) 0; border-radius: 4px 4px 0 0; background: var(--teal); }
+.flow-bar.negative { inset: calc(100% - var(--flow-zero, 0%)) 0 auto 0; border-radius: 0 0 4px 4px; }
 .flow-bar.spending { background: #a38a78; }
 .planning-table-wrap { overflow-x: auto; }
 .planning-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-variant-numeric: tabular-nums; font-size: .91rem; }
@@ -241,6 +244,7 @@ daymark-transaction-notes { display: block; }
 .planning-table thead th { color: var(--muted); font-weight: 540; font-size: .82rem; }
 .planning-table tbody th { font-weight: 550; }
 .planning-table tr:last-child :is(th, td) { border-bottom: 0; }
+.planning-table .short-month { display: none; }
 .budget-list { margin-top: 9px; }
 .budget-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .62fr) auto; align-items: center; gap: 8px 14px; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .budget-row:last-child { border-bottom: 0; }
@@ -402,7 +406,11 @@ daymark-transaction-notes { display: block; }
   .planning-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .planning-totals .metric + .metric { padding-inline-start: 0; border: 0; }
   .planning-totals .metric:last-child { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--line); }
-  .planning-table :is(td, th) { padding-inline: 4px; font-size: .82rem; }
+  .planning-totals .metric strong { white-space: normal; overflow-wrap: anywhere; }
+  .planning-table :is(td, th) { padding-inline: 4px; font-size: .8rem; }
+  .planning-table .wide-month { display: none; }
+  .planning-table .short-month { display: inline; }
+  .planning-table td { white-space: normal; overflow-wrap: anywhere; }
   .budget-row .icon-button { min-width: 44px; min-height: 44px; }
   .account-layout { grid-template-columns: minmax(0,1fr); }
   .worth-panel { padding: 16px; }
