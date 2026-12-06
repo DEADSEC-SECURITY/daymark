@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { Icon } from './icon';
 import type { BankStatus } from './live-api';
 import { PreviewStore } from './preview-store';
@@ -18,9 +18,13 @@ import { Modal } from './ui';
         @if (store.api.session()?.plaidEnvironment === 'sandbox') { <p class="preview-note">Plaid Sandbox uses test accounts.</p> }
         @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
         @if (link(); as connection) {
-          <p class="secondary">Finish in the Plaid tab, then check the connection here.</p>
+          @if (openedAutomatically()) {
+            <p class="secondary">Finish in the Plaid tab, then check the connection here.</p>
+          } @else {
+            <p class="secondary">Open Plaid in a new tab, then come back here to check the connection.</p>
+          }
           <div class="modal-actions">
-            <a class="button" [href]="connection.url" target="_blank" rel="noopener noreferrer">Open Plaid</a>
+            <a class="button" [href]="connection.url" target="_blank" rel="noopener noreferrer">{{ openedAutomatically() ? 'Reopen Plaid' : 'Open Plaid' }}</a>
             <button class="button primary" type="button" (click)="check()" [disabled]="busy()">Check connection</button>
           </div>
         } @else {
@@ -74,13 +78,57 @@ export class ConnectionDialog {
   readonly link = signal<{ id: string; url: string } | null>(null);
   readonly error = signal('');
   readonly busy = signal(false);
+  readonly openedAutomatically = signal(false);
+  private readonly lifecycle = inject(DestroyRef);
 
   async begin(): Promise<void> {
+    if (this.busy()) return;
+    // Open before awaiting the Link token so browsers recognize the click as the user gesture.
+    const pending = this.openPlaidTab();
+    const dispose = this.lifecycle.onDestroy(() => pending?.close());
     this.busy.set(true);
     this.error.set('');
-    try { this.link.set(await this.store.startLink(this.profile, this.reconnect()?.id)); }
-    catch (error) { this.error.set(error instanceof Error ? error.message : 'Unable to start Plaid.'); }
-    finally { this.busy.set(false); }
+    try {
+      const link = await this.store.startLink(this.profile, this.reconnect()?.id);
+      if (this.lifecycle.destroyed) return;
+      this.openedAutomatically.set(this.navigatePlaidTab(pending, link.url));
+      this.link.set(link);
+    } catch (error) {
+      pending?.close();
+      if (!this.lifecycle.destroyed) this.error.set(error instanceof Error ? error.message : 'Unable to start Plaid.');
+    } finally {
+      if (!this.lifecycle.destroyed) {
+        dispose();
+        this.busy.set(false);
+      }
+    }
+  }
+
+  private openPlaidTab(): Window | null {
+    let tab: Window | null = null;
+    try {
+      tab = window.open('about:blank', '_blank');
+      if (tab) {
+        tab.opener = null;
+        tab.document.title = 'Opening Plaid';
+        tab.document.body.textContent = 'Opening your secure Plaid session…';
+      }
+      return tab;
+    } catch {
+      tab?.close();
+      return null;
+    }
+  }
+
+  private navigatePlaidTab(tab: Window | null, url: string): boolean {
+    if (!tab || tab.closed) return false;
+    try {
+      tab.location.replace(url);
+      return true;
+    } catch {
+      tab.close();
+      return false;
+    }
   }
 
   async check(): Promise<void> {

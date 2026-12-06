@@ -5,7 +5,6 @@ import { BalanceHistory } from './balance-history';
 import { Icon } from './icon';
 import { accountIcon } from './fixtures';
 import { dateLabel, money } from './finance';
-import { MonarchImport } from './monarch-import';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
@@ -13,22 +12,13 @@ import { viewportMatches } from './viewport';
 
 @Component({
   selector: 'daymark-accounts',
-  imports: [BalanceHistory, Modal, MonarchImport, NgTemplateOutlet, PageTitle, RouterLink, Icon],
+  imports: [BalanceHistory, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
   template: `
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
-        <div class="account-actions">
-          @if (store.live) {
-            <button class="button" type="button" [disabled]="!store.profile().accounts.length" (click)="importProfile.set(store.activeId())">Import from Monarch</button>
-          }
-          <button class="button" type="button" (click)="shell.openConnection()"><svg lucideIcon="plus"></svg>Add account</button>
-        </div>
+        <button class="button" type="button" (click)="shell.openConnection()"><svg lucideIcon="plus"></svg>Add account</button>
       }
     </daymark-page-title>
-    @if (importProfile() === store.activeId() && store.isOwner()) {
-      <daymark-monarch-import (closed)="importProfile.set(null)" (imported)="imported($event)" />
-    }
-    @if (importNote()?.profile === store.activeId()) { <p class="change-status" role="status">{{ importNote()?.message }}</p> }
     <div class="account-layout">
       <section class="panel account-picker">
         <h2>{{ store.isOwner() ? 'Your accounts' : 'Shared accounts' }}</h2>
@@ -80,7 +70,7 @@ import { viewportMatches } from './viewport';
         } @else {
           <p class="empty">{{ account.balance === null ? 'Awaiting the first sync.' : 'No transactions yet.' }}</p>
         }
-        @if (store.live) { <daymark-balance-history [accountId]="account.id" [revision]="historyRevision()" /> }
+        @if (store.live) { <daymark-balance-history [accountId]="account.id" /> }
       }
     </ng-template>
     @if (store.live && store.bankStatus().length) {
@@ -122,20 +112,11 @@ export default class Accounts {
   readonly activity = computed(() => this.store.profile().transactions.filter((row) => row.accountId === this.selected()?.id).slice(0, 3));
   readonly syncing = signal(false);
   readonly note = signal('');
-  readonly importProfile = signal<string | null>(null);
-  readonly importNote = signal<{ profile: string; message: string } | null>(null);
-  readonly historyRevision = signal(0);
   readonly context = computed(() => (this.store.isOwner() ? '' : 'Shared · View only · ') +
     (this.store.live ? (this.store.profile().updated ? 'Last import ' + this.store.profile().updated : 'Waiting for bank data') :
       'Updated today at ' + this.store.profile().updated));
 
   timestamp(value: string): string { return new Date(value).toLocaleString(); }
-
-  imported(result: { imported: number; skipped: number }): void {
-    this.importProfile.set(null);
-    this.historyRevision.update(revision => revision + 1);
-    this.importNote.set({ profile: this.store.activeId(), message: `Imported ${result.imported} · Skipped ${result.skipped}` });
-  }
 
   async sync(): Promise<void> {
     this.syncing.set(true);
