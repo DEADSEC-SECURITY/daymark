@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
-from .db import Account, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, now
+from .db import Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, now
 from .plaid import PlaidError
 
 
@@ -94,19 +94,40 @@ def provider_categories(db, profile_id):
     return matches
 
 
+def needs_review(row):
+    return row.review_status == "needs_review" or (
+        row.review_status is None and not row.pending and row.category_id is None and not row.splits
+    )
+
+
+def rule_matches(rule, transaction):
+    filters = rule.filters or {}
+    if filters.get("account_id") and filters["account_id"] != transaction.account_id:
+        return False
+    amount = abs(transaction.amount)
+    if filters.get("minimum") is not None and amount < filters["minimum"]:
+        return False
+    if filters.get("maximum") is not None and amount > filters["maximum"]:
+        return False
+    if rule.match == "any":
+        return True
+    phrase = normalize(rule.phrase)
+    merchant = normalize(transaction.merchant)
+    if rule.match == "merchant":
+        return phrase == merchant
+    return any(f" {phrase} " in f" {field} " for field in (merchant, normalize(transaction.description)))
+
+
 def classify(transaction, rules, provider_choices=None):
     if transaction.category_source == "manual":
         return
-    merchant = normalize(transaction.merchant)
-    description = normalize(transaction.description)
     selected = next((rule for rule in sorted(rules, key=lambda rule: (
-        rule.match != "merchant", -rule.priority, -len(rule.normalized), rule.id,
-    )) if rule.normalized and (
-        rule.normalized == merchant if rule.match == "merchant" else
-        any(f" {rule.normalized} " in f" {field} " for field in (merchant, description))
-    )), None)
+        rule.match == "any", rule.match != "merchant", -rule.priority, -len(rule.phrase), rule.id,
+    )) if rule_matches(rule, transaction)), None)
     if selected:
-        transaction.category_id, transaction.category_source, transaction.category_reason = selected.category_id, "rule", selected.phrase
+        transaction.category_id, transaction.category_source, transaction.category_reason = selected.category_id, "rule", selected.phrase or "Account or amount"
+        if (selected.filters or {}).get("flag_review") and transaction.review_status is None:
+            transaction.review_status = "needs_review"
         return
     name = PLAID_DETAIL_CATEGORIES.get(transaction.plaid_detail) or PLAID_PRIMARY_CATEGORIES.get(transaction.plaid_primary)
     transaction.category_id = provider_choices.get(name) if provider_choices else None
@@ -171,6 +192,17 @@ def save_accounts(db, item, entries):
         account.balance = money_minor(balances.get("current"))
         account.currency = balances.get("iso_currency_code") or balances.get("unofficial_currency_code") or "unknown"
     db.flush()
+    today = now().date()
+    for data in entries:
+        account = accounts[data["account_id"]]
+        if account.balance is None:
+            continue
+        snapshot = db.get(BalanceSnapshot, (item.profile_id, account.id, today))
+        if snapshot is None:
+            db.add(BalanceSnapshot(profile_id=item.profile_id, account_id=account.id, date=today,
+                                   balance=account.balance, currency=account.currency, source="plaid"))
+        elif snapshot.source == "plaid":
+            snapshot.balance, snapshot.currency = account.balance, account.currency
     return accounts
 
 
@@ -224,11 +256,20 @@ def persist_transactions(db, item, accounts, pages, history=()):
             if pending and pending.id:
                 if row.note is None:
                     row.note = pending.note
+                row.merchant_override = row.merchant_override or pending.merchant_override
+                row.review_status = row.review_status or pending.review_status
+                if row.tags is None:
+                    row.tags = pending.tags
+                if not row.splits:
+                    row.splits = [TransactionSplit(position=part.position, amount=part.amount,
+                                                   category_id=part.category_id) for part in pending.splits]
                 db.flush()
                 for photo in db.scalars(select(TransactionPhoto).where(
                     TransactionPhoto.profile_id == item.profile_id, TransactionPhoto.transaction_id == pending.id,
                 )):
                     photo.transaction_id = row.id
+            if row.splits and sum(part.amount for part in row.splits) != row.amount:
+                row.review_status = "needs_review"
             classify(row, rules, provider_choices)
         removed.update(entry["transaction_id"] for entry in page.get("removed", []))
     db.flush()
@@ -297,7 +338,7 @@ def category_json(category):
 def rule_json(rule):
     return {"id": rule.id, "categoryId": rule.category_id, "phrase": rule.phrase,
             "match": rule.match, "priority": rule.priority, "enabled": rule.enabled,
-            "fromCorrection": rule.from_correction}
+            "fromCorrection": rule.from_correction, "filters": rule.filters or {}}
 
 
 def account_json(account, item):
@@ -307,10 +348,15 @@ def account_json(account, item):
 
 
 def transaction_json(row, *, include_import_details=False):
-    data = {"id": row.id, "accountId": row.account_id, "merchant": row.merchant, "description": row.description,
+    data = {"id": row.id, "accountId": row.account_id, "merchant": row.merchant_override or row.merchant, "description": row.description,
             "amount": row.amount, "currency": row.currency, "date": row.date.isoformat(),
             "categoryId": row.category_id, "categorySource": row.category_source, "categoryReason": row.category_reason,
             "pending": row.pending, "transfer": row.transfer}
-    if include_import_details and row.monarch_details is not None:
-        data["monarchDetails"] = row.monarch_details
+    data["splits"] = [{"categoryId": part.category_id, "amount": part.amount} for part in row.splits]
+    if include_import_details:
+        data.update({"originalMerchant": row.merchant, "merchantOverride": row.merchant_override,
+                     "reviewStatus": "needs_review" if needs_review(row) else row.review_status,
+                     "tags": row.tags or []})
+        if row.monarch_details is not None:
+            data["monarchDetails"] = row.monarch_details
     return data

@@ -9,15 +9,16 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Req
 from fastapi.responses import JSONResponse, RedirectResponse
 from kombu.exceptions import OperationalError as BrokerError
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select, text
+from sqlalchemy import Text, and_, cast, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Settings, get_settings
-from .db import Account, BankItem, BrowserSession, Category, LinkSession, McpCredential, Profile, Rule, Transaction, User, Viewer, now, session_factory
+from .db import Account, BankItem, BrowserSession, Category, LinkSession, McpCredential, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
 from .ledger import account_json, category_json, find_category, remember, rule_json, sync_item, time_value, transaction_json
 from .mcp_server import create_mcp, item_json
 from .plaid import Plaid, PlaidError
+from .reporting_ledger import effective_ledger, valid_split_ids
 from .security import COOKIE_NAME, SESSION_HOURS, create_oauth, create_session, csrf_token, digest, oidc_claims, require_csrf, require_profile, signed_in
 
 
@@ -178,31 +179,53 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 account: str = Query("", max_length=36), category: str = Query("", max_length=36),
                 query: str = Query("", max_length=250), month: str = Query("", pattern=r"^(?:[0-9]{4}-(?:0[1-9]|1[0-2]))?$"),
                 currency: str = Query("", max_length=12), posted_only: bool = False,
+                start: date | None = None, end: date | None = None,
+                merchant: str = Query("", max_length=250), exact_merchant: str = Query("", max_length=250),
                 after: str = Query("", max_length=47)):
         profile = require_profile(db, user, profile_id)
         conditions = [Transaction.profile_id == profile_id]
+        if start and end and end < start:
+            raise HTTPException(422, "Choose an end date after the start date")
+        if start:
+            conditions.append(Transaction.date >= start)
+        if end:
+            conditions.append(Transaction.date <= end)
         if account:
             conditions.append(Transaction.account_id == account)
         if currency:
             conditions.append(Transaction.currency == currency)
+        merchant_name = func.coalesce(Transaction.merchant_override, Transaction.merchant)
+        if merchant:
+            conditions.append(merchant_name.icontains(merchant.strip(), autoescape=True))
+        if exact_merchant:
+            conditions.append(merchant_name == exact_merchant)
+        choices = select(Category.id).where(Category.profile_id == profile_id,
+                                           or_(Category.id == category, Category.parent_id == category))
         if posted_only:
-            conditions.append(Transaction.pending.is_(False))
-            conditions.append(or_(
-                Transaction.category_id.in_(select(Category.id).where(Category.profile_id == profile_id, Category.kind != "transfer")),
-                Transaction.category_id.is_(None) & Transaction.transfer.is_(False),
-            ))
-        if category == "uncategorized":
-            conditions.append(Transaction.category_id.is_(None))
+            ledger = effective_ledger(profile_id, start or date.min, end or date.max, currency or None)
+            parts = (select(ledger.c.transaction_id).outerjoin(Category, and_(
+                Category.profile_id == ledger.c.profile_id, Category.id == ledger.c.category_id,
+            )).where(or_(Category.kind != "transfer", Category.id.is_(None) & ledger.c.transfer.is_(False))))
+            if category:
+                parts = parts.where(ledger.c.category_id.is_(None) if category == "uncategorized"
+                                    else ledger.c.category_id.in_(choices))
+            conditions.append(Transaction.id.in_(parts))
         elif category:
-            choices = select(Category.id).where(Category.profile_id == profile_id,
-                                               or_(Category.id == category, Category.parent_id == category))
-            conditions.append(Transaction.category_id.in_(choices))
+            split_ids = valid_split_ids(profile_id)
+            primary = Transaction.category_id.is_(None) if category == "uncategorized" else Transaction.category_id.in_(choices)
+            split = select(TransactionSplit.transaction_id).where(
+                TransactionSplit.profile_id == profile_id, TransactionSplit.category_id.in_(choices),
+                TransactionSplit.transaction_id.in_(split_ids),
+            )
+            conditions.append(or_(primary & Transaction.id.not_in(split_ids), Transaction.id.in_(split)))
         if query.strip():
             query = query.strip()
-            common = [Transaction.merchant.icontains(query, autoescape=True), Transaction.description.icontains(query, autoescape=True),
+            common = [Transaction.merchant.icontains(query, autoescape=True), Transaction.merchant_override.icontains(query, autoescape=True), Transaction.description.icontains(query, autoescape=True),
                 Transaction.account_id.in_(select(Account.id).where(Account.profile_id == profile_id, or_(
                     Account.nickname.icontains(query, autoescape=True), Account.name.icontains(query, autoescape=True)))),
                 Transaction.category_id.in_(select(Category.id).where(Category.profile_id == profile_id, Category.name.icontains(query, autoescape=True)))]
+            if profile.owner_id == user.id:
+                common.append(cast(Transaction.tags, Text).icontains(query, autoescape=True))
             if query.lower() in "uncategorized":
                 common.append(Transaction.category_id.is_(None))
             conditions.append(or_(*common))
@@ -400,11 +423,24 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         db.commit()
 
     from .settings_routes import mount_settings_routes
-    mount_settings_routes(app, Database, WriteUser)
+    mount_settings_routes(app, Database, ReadUser, WriteUser)
     from .monarch_import import mount_monarch_routes
     mount_monarch_routes(app, settings, Database, ReadUser, WriteUser)
     from .planning import mount_planning_routes
     mount_planning_routes(app, Database, ReadUser, WriteUser)
     from .transaction_details import mount_transaction_details
     mount_transaction_details(app, Database, ReadUser, WriteUser)
+    from .budget_settings import mount_budget_settings
+    from .goals import mount_goals_routes
+    from .overview import mount_overview_routes
+    from .recurring import mount_recurring_routes
+    from .reports import mount_reports_routes
+    from .review import mount_review_routes
+
+    mount_budget_settings(app, Database, WriteUser)
+    mount_goals_routes(app, Database, ReadUser, WriteUser)
+    mount_overview_routes(app, Database, ReadUser)
+    mount_recurring_routes(app, Database, ReadUser, WriteUser)
+    mount_reports_routes(app, Database, ReadUser, WriteUser)
+    mount_review_routes(app, Database, ReadUser, WriteUser)
     return app

@@ -26,16 +26,19 @@ export class Shell {
   readonly message = signal('');
   readonly drawerOpen = computed(() => this.compact() && this.mobileOpen());
   readonly collapsed = computed(() => this.compact() ? !this.drawerOpen() : this.desktopCollapsed());
-  readonly items = [
+  readonly items = computed(() => ([
     { route: '/overview', label: 'Overview', icon: 'house' },
     { route: '/accounts', label: 'Accounts', icon: 'accounts' },
     { route: '/transactions', label: 'Transactions', icon: 'arrow-left-right' },
-    { route: '/cash-flow', label: 'Cash flow', icon: 'cash-flow' },
+    { route: '/review', label: 'Review', icon: 'review' },
+    { route: '/recurring', label: 'Recurring', icon: 'calendar' },
     { route: '/budget', label: 'Budget', icon: 'piggy-bank' },
+    { route: '/cash-flow', label: 'Cash flow', icon: 'cash-flow' },
     { route: '/reports', label: 'Reports', icon: 'reports' },
+    { route: '/goals', label: 'Goals', icon: 'goal' },
     { route: '/sharing', label: 'Sharing', icon: 'sharing' },
     { route: '/settings', label: 'Settings', icon: 'settings' },
-  ] as const;
+  ] as const).filter(item => this.store.isOwner() || item.route !== '/review'));
 
   constructor() {
     effect(() => {
