@@ -1,4 +1,4 @@
-<daymark-page-title [title]="titles[mode]" [context]="monthLabel(month())" />
+<daymark-page-title [title]="titles[mode]" />
 
 <div class="planning-filters">
   <label class="form-stack"><span>Month</span>
@@ -50,7 +50,7 @@
               @for (entry of data.trend.slice().reverse(); track entry.month) {
                 <tr><th scope="row"><span class="wide-month">{{ monthLabel(entry.month) }}</span>
                     <span class="short-month">{{ monthLabel(entry.month, 'compact') }}</span></th>
-                  <td>{{ money(entry.income) }}</td><td>{{ money(entry.spending) }}</td><td>{{ money(entry.net) }}</td></tr>
+                  <td>{{ tableMoney(entry.income) }}</td><td>{{ tableMoney(entry.spending) }}</td><td>{{ tableMoney(entry.net) }}</td></tr>
               }
             </tbody>
           </table>
@@ -121,7 +121,7 @@
                   <tr><th scope="row"><a class="text-action" routerLink="/transactions"
                       [queryParams]="{month: month(), currency: currency(), category: row.categoryId || 'uncategorized'}">
                       {{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}</a></th>
-                    <td>{{ money(row.income) }}</td><td>{{ money(row.spending) }}</td>
+                    <td>{{ tableMoney(row.income) }}</td><td>{{ tableMoney(row.spending) }}</td>
                   </tr>
                 }
               </tbody>
@@ -139,7 +139,7 @@
                 @for (row of accountRows(); track row.accountId) {
                   <tr><th scope="row"><a class="text-action" routerLink="/transactions"
                       [queryParams]="{month: month(), currency: currency(), account: row.accountId}">{{ accountName(row.accountId) }}</a></th>
-                    <td>{{ money(row.income) }}</td><td>{{ money(row.spending) }}</td>
+                    <td>{{ tableMoney(row.income) }}</td><td>{{ tableMoney(row.spending) }}</td>
                   </tr>
                 }
               </tbody>
@@ -149,5 +149,5 @@
       </section>
     </div>
   }
-  <p class="planning-caption secondary">Totals use posted transactions and exclude transfers and credit card payments.</p>
+  <p class="planning-caption secondary">{{ currency() }} totals use posted transactions and exclude transfers and credit card payments.</p>
 }

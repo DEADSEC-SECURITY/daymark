@@ -410,7 +410,6 @@ daymark-transaction-notes { display: block; }
   .planning-table :is(td, th) { padding-inline: 4px; font-size: .8rem; }
   .planning-table .wide-month { display: none; }
   .planning-table .short-month { display: inline; }
-  .planning-table td { white-space: normal; overflow-wrap: anywhere; }
   .budget-row .icon-button { min-width: 44px; min-height: 44px; }
   .account-layout { grid-template-columns: minmax(0,1fr); }
   .worth-panel { padding: 16px; }
