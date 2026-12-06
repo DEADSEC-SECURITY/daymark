@@ -1,0 +1,42 @@
+# Contributing to Daymark
+
+Use the [README](README.md) to choose between the sample dashboard and a connected Sandbox setup. The sample dashboard is enough for most UI changes. Use Plaid Sandbox and a separate development PostgreSQL database for integration work.
+
+## Development workflow
+
+1. Fork or clone the repository and create a branch for your change.
+2. Keep the change focused. Extend the existing tests when behavior changes, especially around profile access, Plaid sync, and the read-only MCP.
+3. Run the relevant checks below. For a UI change, include screenshots from phone and tablet widths when they help explain the result.
+4. Open a pull request against `main`. Explain the change, describe how you tested it, and include any migration or configuration steps reviewers need.
+
+The Angular app is in [frontend/](frontend/). FastAPI, Plaid, Celery, and MCP code is in [backend/daymark/](backend/daymark/), with migrations in [backend/migrations/](backend/migrations/).
+
+## Local checks
+
+From the repository root, run the frontend tests and production build.
+
+```sh
+npm ci
+npm test
+npm run build
+```
+
+From `backend/`, install the locked dependencies and run the backend tests.
+
+```sh
+uv sync --locked
+uv run --locked pytest -q
+```
+
+The local backend test suite uses temporary SQLite databases by default. Set `DAYMARK_TEST_DATABASE_URL` to a disposable PostgreSQL database to exercise the same database engine as CI. For schema changes, point `DAYMARK_DATABASE_URL` at a development database, apply the migration, and check that it matches the models.
+
+```sh
+uv run --locked alembic upgrade head
+uv run --locked alembic check
+```
+
+Pull requests run frontend and PostgreSQL-backed backend CI, CodeQL, dependency review, and secret scanning. Use synthetic fixtures and keep populated environment files, provider credentials, and real financial records out of commits, issues, and screenshots.
+
+## Security reports
+
+Follow [SECURITY.md](SECURITY.md) for private vulnerability reporting.
