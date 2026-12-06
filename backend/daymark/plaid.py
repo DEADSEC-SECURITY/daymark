@@ -43,14 +43,22 @@ class Plaid:
                              and len(code) <= 100 else "PLAID_ERROR")
         return body
 
-    def start_link(self, profile_id, completion_url=None):
+    def start_link(self, profile_id, completion_url=None, *, access_token=None):
         hosted = {"url_lifetime_seconds": 1800}
         if completion_url:
             hosted["completion_redirect_uri"] = completion_url
+        mode = {"access_token": access_token} if access_token else {
+            "products": ["transactions"], "transactions": {"days_requested": 730},
+        }
         return self.call("/link/token/create", client_name="Daymark", language="en",
-                         country_codes=["US", "CA"], products=["transactions"],
-                         user={"client_user_id": profile_id},
-                         transactions={"days_requested": 730}, hosted_link=hosted)
+                         country_codes=["US", "CA"], user={"client_user_id": profile_id},
+                         hosted_link=hosted, **mode)
+
+    def restored(self, token, item_id):
+        item = self.call("/item/get", access_token=token).get("item")
+        if not isinstance(item, dict) or item.get("item_id") != item_id:
+            raise PlaidError("PLAID_BAD_RESPONSE")
+        return "error" in item and item["error"] is None
 
     def link_result(self, token):
         result = self.call("/link/token/get", link_token=token)

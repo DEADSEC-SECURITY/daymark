@@ -60,6 +60,6 @@
     <router-outlet />
   </main>
   @if (showConnection()) {
-    <daymark-connection-dialog (closed)="showConnection.set(false)" (added)="accountAdded()" />
+    <daymark-connection-dialog [reconnect]="reconnectTarget()" (closed)="showConnection.set(false)" (added)="accountAdded()" />
   }
 </div>

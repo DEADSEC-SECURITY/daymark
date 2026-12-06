@@ -2,7 +2,7 @@ from datetime import date as DateValue
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, create_engine, event
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -82,6 +82,7 @@ class LinkSession(Base):
     token_ciphertext: Mapped[str | None] = mapped_column(Text)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     item_id: Mapped[str | None] = mapped_column(ForeignKey("bank_items.id", ondelete="SET NULL"))
+    reconnect_item_id: Mapped[str | None] = mapped_column(ForeignKey("bank_items.id", ondelete="CASCADE"))
 
 
 class Account(Base):
@@ -99,6 +100,19 @@ class Account(Base):
         ForeignKeyConstraint(["profile_id", "item_id"], ["bank_items.profile_id", "bank_items.id"], ondelete="CASCADE"),
         UniqueConstraint("item_id", "provider_id"),
         UniqueConstraint("profile_id", "id"),
+    )
+
+
+class BalanceSnapshot(Base):
+    __tablename__ = "balance_snapshots"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    date: Mapped[DateValue] = mapped_column(Date, primary_key=True)
+    balance: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(12))
+    source: Mapped[str] = mapped_column(String(16))
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
     )
 
 
@@ -153,6 +167,7 @@ class Transaction(Base):
     category_id: Mapped[str | None] = mapped_column(String(36))
     category_source: Mapped[str] = mapped_column(String(16), default="unassigned")
     category_reason: Mapped[str | None] = mapped_column(Text)
+    monarch_details: Mapped[dict | None] = mapped_column(JSON)
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(["profile_id", "item_id"], ["bank_items.profile_id", "bank_items.id"], ondelete="CASCADE"),

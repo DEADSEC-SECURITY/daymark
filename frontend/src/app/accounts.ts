@@ -1,9 +1,11 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { BalanceHistory } from './balance-history';
 import { Icon } from './icon';
 import { accountIcon } from './fixtures';
 import { dateLabel, money } from './finance';
+import { MonarchImport } from './monarch-import';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
@@ -11,13 +13,22 @@ import { viewportMatches } from './viewport';
 
 @Component({
   selector: 'daymark-accounts',
-  imports: [Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
+  imports: [BalanceHistory, Modal, MonarchImport, NgTemplateOutlet, PageTitle, RouterLink, Icon],
   template: `
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
-        <button class="button" type="button" (click)="shell.openConnection()"><svg lucideIcon="plus"></svg>Add account</button>
+        <div class="account-actions">
+          @if (store.live) {
+            <button class="button" type="button" [disabled]="!store.profile().accounts.length" (click)="importProfile.set(store.activeId())">Import from Monarch</button>
+          }
+          <button class="button" type="button" (click)="shell.openConnection()"><svg lucideIcon="plus"></svg>Add account</button>
+        </div>
       }
     </daymark-page-title>
+    @if (importProfile() === store.activeId() && store.isOwner()) {
+      <daymark-monarch-import (closed)="importProfile.set(null)" (imported)="imported($event)" />
+    }
+    @if (importNote()?.profile === store.activeId()) { <p class="change-status" role="status">{{ importNote()?.message }}</p> }
     <div class="account-layout">
       <section class="panel account-picker">
         <h2>{{ store.isOwner() ? 'Your accounts' : 'Shared accounts' }}</h2>
@@ -69,17 +80,24 @@ import { viewportMatches } from './viewport';
         } @else {
           <p class="empty">{{ account.balance === null ? 'Awaiting the first sync.' : 'No transactions yet.' }}</p>
         }
+        @if (store.live) { <daymark-balance-history [accountId]="account.id" [revision]="historyRevision()" /> }
       }
     </ng-template>
     @if (store.live && store.bankStatus().length) {
       <section class="panel settings-panel">
         <header class="panel-heading"><h2>Bank connections</h2>
-          @if (store.isOwner()) { <button type="button" class="button" (click)="sync()" [disabled]="syncing()">Sync now</button> }
-          <button type="button" class="button" (click)="store.refresh()">Refresh status</button>
+          <div class="account-actions">
+            @if (store.isOwner()) { <button type="button" class="button" (click)="sync()" [disabled]="syncing()">Sync now</button> }
+            <button type="button" class="button" (click)="store.refresh()">Refresh status</button>
+          </div>
         </header>
         <ul class="rule-list">
-          @for (item of store.bankStatus(); track $index) {
-            <li><strong>{{ item.institution }}</strong><p class="secondary">{{ item.status === 'ready' ? 'Synced' : item.status === 'reconnect' ? 'Reconnect required' : item.status === 'retry' ? 'Sync will retry' : 'Sync queued' }}</p>
+          @for (item of store.bankStatus(); track item.id) {
+            <li><div class="panel-heading"><strong>{{ item.institution }}</strong>
+              @if (item.status === 'reconnect' && store.isOwner() && item.environment === store.api.session()?.plaidEnvironment) {
+                <button type="button" class="button" [attr.aria-label]="'Reconnect ' + item.institution" (click)="shell.openConnection(item)">Reconnect</button>
+              }
+              </div><p class="secondary">{{ item.status === 'ready' ? 'Synced' : item.status === 'reconnect' ? 'Reconnect required' : item.status === 'retry' ? 'Sync will retry' : 'Sync queued' }}</p>
               <p class="secondary">Last import {{ item.lastImportAt ? timestamp(item.lastImportAt) : 'pending' }} · Bank updated {{ item.sourceUpdatedAt ? timestamp(item.sourceUpdatedAt) : 'unavailable' }}</p></li>
           }
         </ul>
@@ -104,11 +122,20 @@ export default class Accounts {
   readonly activity = computed(() => this.store.profile().transactions.filter((row) => row.accountId === this.selected()?.id).slice(0, 3));
   readonly syncing = signal(false);
   readonly note = signal('');
+  readonly importProfile = signal<string | null>(null);
+  readonly importNote = signal<{ profile: string; message: string } | null>(null);
+  readonly historyRevision = signal(0);
   readonly context = computed(() => (this.store.isOwner() ? '' : 'Shared · View only · ') +
     (this.store.live ? (this.store.profile().updated ? 'Last import ' + this.store.profile().updated : 'Waiting for bank data') :
       'Updated today at ' + this.store.profile().updated));
 
   timestamp(value: string): string { return new Date(value).toLocaleString(); }
+
+  imported(result: { imported: number; skipped: number }): void {
+    this.importProfile.set(null);
+    this.historyRevision.update(revision => revision + 1);
+    this.importNote.set({ profile: this.store.activeId(), message: `Imported ${result.imported} · Skipped ${result.skipped}` });
+  }
 
   async sync(): Promise<void> {
     this.syncing.set(true);

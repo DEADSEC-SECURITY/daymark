@@ -1,7 +1,7 @@
 import json
 from contextlib import asynccontextmanager
 import os
-from datetime import timedelta
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -14,7 +14,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from daymark.app import create_app
 from daymark.config import Settings
-from daymark.db import Base, BankItem, Profile, User, now, session_factory
+from daymark.db import Account, Base, BankItem, Profile, Transaction, User, now, session_factory
 from daymark.ledger import sync_item
 from daymark.plaid import Plaid
 from daymark.security import COOKIE_NAME, create_oauth, create_session, csrf_token
@@ -234,3 +234,150 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime):
         assert len(session["profiles"]) == 1 and session["profiles"][0]["owner"] is True
         replay = await client.get("/api/auth/callback", params={"code": "test-auth-code", "state": auth_params["state"][0]})
         assert replay.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_reconnect_keeps_existing_item_accounts_and_cursor(runtime):
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    finished = False
+    restored = False
+    syncs = 0
+
+    def provider(request):
+        nonlocal syncs
+        data = json.loads(request.content)
+        match request.url.path:
+            case "/link/token/create":
+                assert data["access_token"] == "sandbox-fixture-access"
+                assert "products" not in data and "transactions" not in data
+                result = {"link_token": "fixture-update-link", "hosted_link_url": "https://secure.plaid.com/hl/test",
+                          "expiration": (now() + timedelta(minutes=30)).isoformat()}
+            case "/link/token/get":
+                result = {"link_sessions": [{"finished_at": now().isoformat(), "results": {}}] if finished else []}
+            case "/item/get":
+                result = {"item": {"item_id": "reconnect-test", "error": None if restored else {"error_code": "ITEM_LOGIN_REQUIRED"}}}
+            case "/accounts/get":
+                result = {"accounts": [{"account_id": "existing", "type": "depository", "name": "Checking",
+                                        "balances": {"current": 40, "iso_currency_code": "USD"}}]}
+            case "/transactions/sync":
+                syncs += 1
+                assert data["cursor"] == "existing-cursor"
+                result = {"added": [], "modified": [], "removed": [], "has_more": False, "next_cursor": "next-cursor"}
+            case _:
+                raise AssertionError(f"Unexpected Plaid request {request.url.path}")
+        return httpx.Response(200, json=result)
+
+    plaid = Plaid(settings, transport=httpx.MockTransport(provider))
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="reconnect-test",
+                        token_ciphertext=plaid.seal("sandbox-fixture-access"), institution="Sandbox Bank",
+                        status="reconnect", cursor="existing-cursor", error_code="ITEM_LOGIN_REQUIRED")
+        db.add(item)
+        db.flush()
+        account = Account(profile_id=owner[2], item_id=item.id, provider_id="existing", name="Checking",
+                          kind="checking", currency="USD", balance=4000)
+        db.add(account)
+        db.flush()
+        item_id, account_id, ciphertext = item.id, account.id, item.token_ciphertext
+    url = "/api/profiles/" + owner[2]
+    async with api_client(create_app(settings, factory=factory, plaid=plaid), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.post(url + "/viewers", headers=owner[1], json={"email": "viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        body = {"reconnect_item_id": item_id}
+        assert (await client.post(url + "/links", headers=viewer[1], json=body)).status_code == 403
+        assert (await client.post("/api/profiles/" + viewer[2] + "/links", headers=viewer[1], json=body)).status_code == 404
+        use_identity(client, owner)
+        launch = await client.post(url + "/links", headers=owner[1], json=body)
+        assert launch.status_code == 201
+        finish = url + "/links/" + launch.json()["id"] + "/complete"
+        assert (await client.post(finish, headers=owner[1])).json() == {"state": "pending"}
+        finished = True
+        assert (await client.post(finish, headers=owner[1])).json() == {"state": "closed"}
+        assert syncs == 0
+        restored = True
+        assert (await client.post(finish, headers=owner[1])).json() == {"state": "reconnected"}
+        assert (await client.post(finish, headers=owner[1])).json() == {"state": "reconnected"}
+        assert syncs == 1
+        with factory() as db:
+            item = db.scalars(select(BankItem)).one()
+            assert (item.id, item.cursor, item.token_ciphertext, item.status) == (item_id, "next-cursor", ciphertext, "ready")
+            assert db.scalars(select(Account)).one().id == account_id
+
+
+@pytest.mark.asyncio
+async def test_monarch_preview_commit_replay_and_history(runtime):
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="csv-item",
+                        token_ciphertext="fixture-placeholder", institution="Sandbox Bank", status="ready")
+        db.add(item)
+        db.flush()
+        account = Account(profile_id=owner[2], item_id=item.id, provider_id="bank-checking", name="Checking",
+                          kind="checking", currency="USD", balance=4000)
+        db.add(account)
+        db.flush()
+        db.add(Transaction(profile_id=owner[2], account_id=account.id, item_id=item.id, provider_id="bank-charge",
+                           date=date(2025, 5, 1), amount=-500, currency="USD", merchant="Cafe",
+                           description="Bank statement", pending=False))
+        account_id = account.id
+    url = "/api/profiles/" + owner[2]
+    route = url + "/imports/monarch/"
+    transactions = {
+        "kind": "transactions",
+        "csv": '\ufeffDate,Account,Merchant,Original Statement,Category,Amount,Notes,Tags,Id\r\n'
+               '2025-05-01,Checking,Cafe,CAFE 1,Coffee Shops,-5.00,existing,food,coffee-1\r\n'
+               '2025-05-01,Checking,Cafe,CAFE 2,Coffee Shops,-5.00,separate,food,coffee-2\r\n'
+               '2024-01-01,Checking,Market,Store #20,Groceries,-12.50,"line one\nline two",food,grocery-1\r\n'
+               '2024-01-01,Checking,Market,Store #20,Groceries,-12.50,"line one\nline two",food,grocery-1\r\n'
+               '2024-01-02,Checking,Transit,CITY,Transport,-2.25,,,\r\n'
+               '2024-01-02,Checking,Transit,CITY,Transport,-2.25,,,\r\n'
+               '2024-02-30,Checking,Invalid,,Other,-0.25,,,bad-date\r\n',
+        "accounts": {"Checking": account_id},
+    }
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.post(url + "/viewers", headers=owner[1], json={"email": "viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        assert (await client.post(route + "preview", headers=viewer[1], json=transactions)).status_code == 403
+        use_identity(client, owner)
+        assert (await client.post(route + "preview", json=transactions)).status_code == 403
+        unmapped = (await client.post(route + "preview", headers=owner[1], json={**transactions, "accounts": {}})).json()
+        assert unmapped["accounts"] == ["Checking"] and unmapped["counts"]["unmapped"] == 6
+        preview = (await client.post(route + "preview", headers=owner[1], json=transactions)).json()
+        assert preview["counts"] == {"ready": 3, "possible": 2, "duplicate": 1, "conflict": 0, "invalid": 1, "unmapped": 0}
+        assert len((await client.get(url + "/snapshot")).json()["transactions"]) == 1
+        selected = {**transactions, "preview_token": preview["previewToken"], "include_possible": [3]}
+        changed = {**selected, "csv": selected["csv"].replace("grocery-1", "grocery-2")}
+        assert (await client.post(route + "commit", headers=owner[1], json=changed)).status_code == 409
+        assert (await client.post(route + "commit", headers=owner[1], json=selected)).json() == {"imported": 4, "skipped": 3}
+        assert (await client.post(route + "commit", headers=owner[1], json=selected)).status_code == 409
+        replay = (await client.post(route + "preview", headers=owner[1], json=transactions)).json()
+        assert replay["counts"]["ready"] == 0 and replay["counts"]["duplicate"] == 5
+        split_file = {**transactions, "csv": "Date,Account,Merchant,Amount\n2024-01-02,Checking,Transit,-2.25\n"}
+        overlap = (await client.post(route + "preview", headers=owner[1], json=split_file)).json()["rows"][0]
+        assert overlap["status"] == "possible" and [match["source"] for match in overlap["matches"]] == ["monarch", "monarch"]
+        results = (await client.get(url + "/transactions", params={"month": "2024-01", "limit": 2})).json()
+        assert [row["merchant"] for row in results["rows"]] == ["Transit", "Transit"]
+        older = (await client.get(url + "/transactions", params={"month": "2024-01", "after": results["nextAfter"]})).json()
+        assert older["rows"][0]["monarchDetails"]["notes"] == "line one\nline two"
+        assert older["rows"][0]["categorySource"] == "manual"
+        assert (await client.get(url + "/transactions", params={"query": "Store #20"})).json()["rows"][0]["merchant"] == "Market"
+
+        balances = {"kind": "balances", "accounts": {"": account_id}, "csv":
+                    'Date,Balance\n2024-01-01,"1,020.45"\n2024-01-01,"1,020.45"\n2024-01-02,20\n2024-01-02,30\n'}
+        preview = (await client.post(route + "preview", headers=owner[1], json=balances)).json()
+        assert [row["status"] for row in preview["rows"]] == ["ready", "duplicate", "conflict", "conflict"]
+        assert (await client.post(route + "commit", headers=owner[1], json={
+            **balances, "preview_token": preview["previewToken"]})).json() == {"imported": 1, "skipped": 3}
+        revision = {**balances, "csv": "Date,Balance\n2024-01-01,999\n"}
+        preview = (await client.post(route + "preview", headers=owner[1], json=revision)).json()
+        assert (preview["rows"][0]["status"], preview["rows"][0]["existingBalance"]) == ("conflict", 102045)
+        use_identity(client, viewer)
+        history = url + f"/accounts/{account_id}/balance-history"
+        assert (await client.get(history)).json()["rows"] == [
+            {"date": "2024-01-01", "balance": 102045, "currency": "USD", "source": "monarch"}]
+        assert (await client.get("/api/profiles/" + viewer[2] + f"/accounts/{account_id}/balance-history")).status_code == 404
+        assert "monarchDetails" not in (await client.get(url + "/transactions", params={"query": "Store #20"})).json()["rows"][0]

@@ -2,6 +2,7 @@ import { Component, ElementRef, HostListener, Injector, afterNextRender, compute
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Icon } from './icon';
 import { ConnectionDialog } from './connection-dialog';
+import type { BankStatus } from './live-api';
 import { PreviewStore } from './preview-store';
 import { Brand } from './ui';
 import { viewportMatches } from './viewport';
@@ -21,6 +22,7 @@ export class Shell {
   readonly desktopCollapsed = signal(false);
   readonly mobileOpen = signal(false);
   readonly showConnection = signal(false);
+  readonly reconnectTarget = signal<BankStatus | null>(null);
   readonly message = signal('');
   readonly drawerOpen = computed(() => this.compact() && this.mobileOpen());
   readonly collapsed = computed(() => this.compact() ? !this.drawerOpen() : this.desktopCollapsed());
@@ -63,19 +65,24 @@ export class Shell {
   }
 
   profileChanged(event: Event): void {
+    this.showConnection.set(false);
     void this.store.selectProfile((event.target as HTMLSelectElement).value);
     this.message.set('');
     this.closeSidebar();
   }
 
   // Child pages can open the same connection workflow from their page header.
-  openConnection(): void {
-    if (this.store.isOwner()) this.showConnection.set(true);
+  openConnection(target: BankStatus | null = null): void {
+    if (!this.store.isOwner()) return;
+    this.reconnectTarget.set(target);
+    this.showConnection.set(true);
   }
 
   accountAdded(): void {
     this.showConnection.set(false);
-    this.message.set(this.store.live ? 'Bank connected. The first sync may take a few minutes.' : 'Sample accounts added.');
+    const message = this.reconnectTarget() ? 'Bank reconnected. A new sync was requested.'
+      : this.store.live ? 'Bank connected. The first sync may take a few minutes.' : 'Sample accounts added.';
+    this.message.set(message);
     void this.router.navigate(['/accounts']);
   }
 
