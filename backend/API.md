@@ -9,8 +9,9 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | GET /api/session | Get the signed-in identity, owned and shared profiles, and CSRF token |
 | POST /api/logout | Revoke the session |
 | GET /api/profiles/{profile}/snapshot | Read accounts, categories, rules and up to 500 recent transactions |
-| GET /api/profiles/{profile}/transactions | Read paginated ledger history with optional query, account, category, and month filters |
+| GET /api/profiles/{profile}/transactions | Read paginated ledger history with optional query, account, category, month, currency, and posted cash-flow filters |
 | GET /api/profiles/{profile}/accounts/{account}/balance-history | Read dated account balances with an optional `before` cursor |
+| PATCH /api/profiles/{profile}/accounts/{account} | Set a Daymark account nickname or restore the bank name with `{"nickname": null}` |
 | POST /api/profiles/{profile}/links | Start owner-only Plaid Hosted Link |
 | POST /api/profiles/{profile}/links/{link}/complete | Check an owner-bound Hosted Link and queue its first import |
 | POST /api/profiles/{profile}/imports/monarch/preview | Validate CSV rows and check overlap without writing ledger data |
@@ -19,6 +20,12 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | POST /api/profiles/{profile}/viewers | Give an existing verified user view access |
 | DELETE /api/profiles/{profile}/viewers/{viewer} | Revoke view access |
 | PATCH /api/profiles/{profile}/transactions/{transaction} | Set or clear a category and optionally remember the merchant |
+| GET /api/profiles/{profile}/transactions/{transaction}/details | List the owner's note and photo IDs |
+| PUT /api/profiles/{profile}/transactions/{transaction}/note | Set or clear the owner's note |
+| POST /api/profiles/{profile}/transactions/{transaction}/photos | Attach a JPEG, PNG, or WebP image as a raw request body |
+| GET or DELETE /api/profiles/{profile}/transactions/{transaction}/photos/{photo} | Read or remove an owner's receipt photo |
+| GET /api/profiles/{profile}/monthly-report | Read posted cash flow, six-month totals, category and account reports, and budget targets by `month` and `currency` |
+| PUT /api/profiles/{profile}/budgets/{category} | Set a monthly category limit in minor units or remove it with `amount: 0` |
 | POST /api/profiles/{profile}/mcp-tokens | Issue a scoped credential, returned once |
 | GET /api/profiles/{profile}/mcp-tokens | List the owner's credentials without their secrets |
 | DELETE /api/profiles/{profile}/mcp-tokens/{token} | Revoke a credential |
@@ -33,3 +40,7 @@ Category management uses POST /categories, PATCH or DELETE /categories/{category
 For CSV import, send `kind` (`transactions` or `balances`), UTF-8 `csv`, and `accounts` (source name to destination account ID). Use the empty string as the source name for a file with no account column. Commit by resending that payload with `preview_token` from the response's `previewToken` and any `include_possible` row numbers the owner explicitly chose to keep. The API returns 409 if a change to the input or ledger invalidates the preview. Existing imported rows are preserved and exact re-imports are skipped. The write is atomic and serialized with a Plaid sync for the same profile.
 
 Use `nextAfter` as the `after` query parameter for transaction history and `nextBefore` as the `before` parameter for balance history. Both cursors advance toward older dates. Imported notes and tags are returned only to profile owners through the browser API.
+
+The owner can save a `note` of up to 4,000 characters and attach up to five photos per transaction. Send each image as a raw request body no larger than 1 MiB. Daymark validates the image, converts it to JPEG, and strips embedded metadata. Notes and photos are accessible only to the profile owner.
+
+Use a `YYYY-MM` month and one ledger currency per report. Reports count posted transactions and exclude transfers and credit-card payments. Positive amounts assigned to expense categories reduce spending, such as for refunds. Pass `posted_only=true` alongside the report's filters to browse the matching ledger rows. Budget writes also take `month` and `currency` and are limited to assignable expense categories.

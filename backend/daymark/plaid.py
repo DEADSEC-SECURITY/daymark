@@ -95,3 +95,14 @@ class Plaid:
                 if error.code != "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION" or attempt == 2:
                     raise
         raise AssertionError("Unreachable")
+
+    def transactions_between(self, token, start, end):
+        records = []
+        while True:
+            page = self.call("/transactions/get", access_token=token, start_date=start.isoformat(),
+                             end_date=end.isoformat(), options={"count": 500, "offset": len(records)})
+            records.extend(page["transactions"])
+            if len(records) >= page["total_transactions"]:
+                return records
+            if not page["transactions"]:
+                raise PlaidError("PLAID_BAD_RESPONSE")

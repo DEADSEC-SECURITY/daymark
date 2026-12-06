@@ -30,6 +30,10 @@ class CategoryAssignment(BaseModel):
     remember: bool = False
 
 
+class AccountNickname(BaseModel):
+    nickname: str | None = Field(max_length=120)
+
+
 class TokenRequest(BaseModel):
     label: str = Field(min_length=1, max_length=80)
     days: int = Field(default=30, ge=1, le=90)
@@ -173,11 +177,20 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     def history(profile_id: str, db: Database, user: ReadUser, limit: int = Query(100, ge=1, le=100),
                 account: str = Query("", max_length=36), category: str = Query("", max_length=36),
                 query: str = Query("", max_length=250), month: str = Query("", pattern=r"^(?:[0-9]{4}-(?:0[1-9]|1[0-2]))?$"),
+                currency: str = Query("", max_length=12), posted_only: bool = False,
                 after: str = Query("", max_length=47)):
         profile = require_profile(db, user, profile_id)
         conditions = [Transaction.profile_id == profile_id]
         if account:
             conditions.append(Transaction.account_id == account)
+        if currency:
+            conditions.append(Transaction.currency == currency)
+        if posted_only:
+            conditions.append(Transaction.pending.is_(False))
+            conditions.append(or_(
+                Transaction.category_id.in_(select(Category.id).where(Category.profile_id == profile_id, Category.kind != "transfer")),
+                Transaction.category_id.is_(None) & Transaction.transfer.is_(False),
+            ))
         if category == "uncategorized":
             conditions.append(Transaction.category_id.is_(None))
         elif category:
@@ -187,7 +200,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         if query.strip():
             query = query.strip()
             common = [Transaction.merchant.icontains(query, autoescape=True), Transaction.description.icontains(query, autoescape=True),
-                Transaction.account_id.in_(select(Account.id).where(Account.profile_id == profile_id, Account.name.icontains(query, autoescape=True))),
+                Transaction.account_id.in_(select(Account.id).where(Account.profile_id == profile_id, or_(
+                    Account.nickname.icontains(query, autoescape=True), Account.name.icontains(query, autoescape=True)))),
                 Transaction.category_id.in_(select(Category.id).where(Category.profile_id == profile_id, Category.name.icontains(query, autoescape=True)))]
             if query.lower() in "uncategorized":
                 common.append(Transaction.category_id.is_(None))
@@ -211,6 +225,17 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         rows = list(db.scalars(select(Transaction).where(*conditions).order_by(Transaction.date.desc(), Transaction.id).limit(limit + 1)))
         return {"rows": [transaction_json(row, include_import_details=profile.owner_id == user.id) for row in rows[:limit]],
                 "nextAfter": f"{rows[limit - 1].date}/{rows[limit - 1].id}" if len(rows) > limit else None}
+
+    @app.patch("/api/profiles/{profile_id}/accounts/{account_id}")
+    def rename_account(profile_id: str, account_id: str, body: AccountNickname, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        account = db.scalar(select(Account).where(Account.profile_id == profile_id, Account.id == account_id))
+        if not account:
+            raise HTTPException(404, "Account not found")
+        account.nickname = (body.nickname or "").strip() or None
+        item = db.get(BankItem, account.item_id)
+        db.commit()
+        return account_json(account, item)
 
     def dispatch(background, item_id):
         if settings.broker_url:
@@ -378,4 +403,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_settings_routes(app, Database, WriteUser)
     from .monarch_import import mount_monarch_routes
     mount_monarch_routes(app, settings, Database, ReadUser, WriteUser)
+    from .planning import mount_planning_routes
+    mount_planning_routes(app, Database, ReadUser, WriteUser)
+    from .transaction_details import mount_transaction_details
+    mount_transaction_details(app, Database, ReadUser, WriteUser)
     return app

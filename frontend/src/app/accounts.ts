@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { BalanceHistory } from './balance-history';
 import { Icon } from './icon';
 import { accountIcon } from './fixtures';
-import { dateLabel, money } from './finance';
+import { dateLabel, money, type Account } from './finance';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
@@ -48,7 +48,24 @@ import { viewportMatches } from './viewport';
     </div>
     <ng-template #accountContent>
       @if (selected(); as account) {
-        <p class="secondary account-meta">{{ account.institution }} · ••{{ account.mask }}</p>
+        <div class="panel-heading account-meta">
+          <p class="secondary">{{ account.institution }} @if (account.mask) { · ••{{ account.mask }} }</p>
+          @if (store.isOwner() && nameEdit()?.id !== account.id) {
+            <button class="text-action" type="button" (click)="editName(account)"><svg lucideIcon="edit"></svg>Edit name</button>
+          }
+        </div>
+        @if (store.isOwner() && nameEdit()?.id === account.id) {
+          <form class="form-stack account-rename" (submit)="$event.preventDefault(); saveName(account.id, name.value)">
+            <label for="account-nickname">Account name</label>
+            <input id="account-nickname" #name type="text" maxlength="120" [value]="account.name" autocomplete="off">
+            <div class="inline-actions">
+              <button type="submit" class="button primary" [disabled]="nameSaving()">Save name</button>
+              <button type="button" class="button" [disabled]="nameSaving()" (click)="nameEdit.set(null)">Cancel</button>
+              <button type="button" class="text-action" [disabled]="nameSaving()" (click)="saveName(account.id, null)">Use bank name</button>
+            </div>
+            @if (nameError()) { <p class="form-error" role="alert">{{ nameError() }}</p> }
+          </form>
+        }
         <div class="account-facts">
           <div class="metric"><span>Current balance</span><strong>{{ account.balance === null ? 'Sync pending' : money(account.balance, false, account.currency) }}</strong></div>
           @if (account.kind === 'credit' && !store.live) {
@@ -111,12 +128,38 @@ export default class Accounts {
   });
   readonly activity = computed(() => this.store.profile().transactions.filter((row) => row.accountId === this.selected()?.id).slice(0, 3));
   readonly syncing = signal(false);
+  readonly nameEdit = signal<{id: string} | null>(null);
+  readonly nameSaving = signal(false);
+  readonly nameError = signal('');
   readonly note = signal('');
   readonly context = computed(() => (this.store.isOwner() ? '' : 'Shared · View only · ') +
     (this.store.live ? (this.store.profile().updated ? 'Last import ' + this.store.profile().updated : 'Waiting for bank data') :
       'Updated today at ' + this.store.profile().updated));
 
   timestamp(value: string): string { return new Date(value).toLocaleString(); }
+
+  editName(account: Account): void {
+    this.nameError.set('');
+    this.nameEdit.set({ id: account.id });
+  }
+
+  async saveName(id: string, value: string | null): Promise<void> {
+    if (this.nameSaving()) return;
+    if (value !== null && !value.trim()) {
+      this.nameError.set('Enter a name or choose Use bank name.');
+      return;
+    }
+    this.nameSaving.set(true);
+    this.nameError.set('');
+    try {
+      await this.store.renameAccount(id, value?.trim() ?? null);
+      if (this.nameEdit()?.id === id) this.nameEdit.set(null);
+    } catch (error) {
+      if (this.nameEdit()?.id === id) this.nameError.set(error instanceof Error ? error.message : 'Unable to save the account name.');
+    } finally {
+      this.nameSaving.set(false);
+    }
+  }
 
   async sync(): Promise<void> {
     this.syncing.set(true);

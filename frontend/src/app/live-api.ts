@@ -56,11 +56,12 @@ export class LiveApi {
 
   async request<T>(method: string, url: string, body?: unknown, allowAnonymous = false): Promise<T> {
     if (!this.online()) throw new Error('Connect to the internet to access your financial data.');
+    const contentType = body instanceof Blob ? body.type : 'application/json';
     const response = await fetch(url, {
       method, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-      headers: { Accept: 'application/json', 'ngsw-bypass': 'true', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      headers: { Accept: 'application/json', 'ngsw-bypass': 'true', ...(body === undefined ? {} : { 'Content-Type': contentType }),
         ...(method === 'GET' ? {} : { 'X-Daymark-CSRF': this.csrf }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : { body: body instanceof Blob ? body : JSON.stringify(body) }),
     });
     if (response.status === 401 && allowAnonymous) return null as T;
     if (response.status === 401) {
