@@ -8,6 +8,7 @@ coverage/
 __pycache__/
 .venv/
 !.env.example
+!.env.compose.example
 .pytest_cache/
 *.sqlite3
 celerybeat-schedule*

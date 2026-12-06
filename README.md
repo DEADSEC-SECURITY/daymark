@@ -2,50 +2,127 @@
 
 Daymark is an MIT-licensed, self-hosted personal finance dashboard. It connects bank accounts and cards through Plaid, stores a ledger in PostgreSQL, and gives Hermes scoped, read-only MCP access. Authentik OIDC provides separate sign-ins. Profile owners can share balances and transactions with other Daymark users.
 
+[Try the sample dashboard](#try-the-sample-dashboard) · [Run with connected data](#run-with-connected-data) · [Environment variables](#environment-variables) · [Contribute](CONTRIBUTING.md)
+
 ## Try the sample dashboard
 
-Requires a [supported Node version for Angular 22](https://angular.dev/reference/versions).
+Install a [supported Node version for Angular 22](https://angular.dev/reference/versions). From the repository root, run:
 
 ```sh
 npm ci
 npm start
 ```
 
-Open [the sample dashboard](http://127.0.0.1:4200). The sample session resets on reload.
+Open [http://127.0.0.1:4200](http://127.0.0.1:4200). The sample session resets on reload and runs without a database, Authentik, or Plaid keys.
 
 ## Run with connected data
 
-1. Start PostgreSQL and Redis or create a dedicated Daymark database and broker. The included Compose file runs both dependencies on loopback. Supply a private `DAYMARK_POSTGRES_PASSWORD` when starting it.
-2. Copy [.env.example](.env.example) to `backend/.env` and fill in the server-side settings. Generate a session secret with `openssl rand -hex 32`. After installing Python dependencies, generate an encryption key with `uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Store both separately from your database backups.
-3. Register a confidential OIDC application in Authentik. Set its strict redirect URI to `http://127.0.0.1:4200/api/auth/callback` for local development, or the matching HTTPS URL for a hosted instance. Copy its discovery issuer and client settings into the backend environment.
-4. Copy your Plaid **Sandbox** client ID and secret into the backend environment. Open **Accounts → Add account**, open Plaid in its own tab, finish with Sandbox credentials, and check the connection back in Daymark.
+Install Python 3.12 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/), and the Node version above. You also need an Authentik instance and a Plaid developer account. Use Docker Compose for PostgreSQL and Redis, or supply your own services.
 
-Run the API from `backend/` with Python 3.12+ and uv.
+### 1. Start PostgreSQL and Redis
+
+Copy [.env.compose.example](.env.compose.example) to `.env` **at the repository root**. Replace `DAYMARK_POSTGRES_PASSWORD` with a local password, such as the output of `openssl rand -hex 24`.
 
 ```sh
-uv sync --locked
-uv run alembic upgrade head
-uv run uvicorn daymark.app:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log
+cp .env.compose.example .env
+# Edit .env before starting the services.
+docker compose up -d --wait
+docker compose ps
 ```
 
-Run the connected Angular app from the repository root.
+[compose.yaml](compose.yaml) runs the two dependencies. PostgreSQL listens on `127.0.0.1:5432` with database and user `daymark`. Redis listens on `127.0.0.1:6379`. Named volumes preserve both services' data across restarts. The PostgreSQL container uses the configured password when it first initializes its volume. To change an existing database password, rotate it in PostgreSQL and update the application URL. [Docker Compose environment files](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/) · [PostgreSQL image](https://hub.docker.com/_/postgres)
+
+### 2. Create the backend configuration
+
+Copy [.env.example](.env.example) to **`backend/.env`** and run API, migration, and Celery commands from `backend/`. Use the same PostgreSQL password from the Compose file in `DAYMARK_DATABASE_URL`. URL-encode any reserved characters in the username or password.
+
+```sh
+cp .env.example backend/.env
+cd backend
+uv sync --locked
+
+# Copy each generated value into its corresponding backend/.env variable.
+openssl rand -hex 32
+uv run --locked python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+`openssl rand -hex 32` generates `DAYMARK_SESSION_SECRET`. The Python command generates `DAYMARK_ENCRYPTION_KEY`. Keep both private and preserve the encryption key separately from database backups so Daymark can reopen stored Plaid credentials. For existing PostgreSQL or Redis services, set their connection URLs in `backend/.env`. To start just one bundled dependency, add `postgres` or `redis` to the Compose command. Compose still reads the root `.env` when parsing the file.
+
+### 3. Configure Authentik sign-in
+
+Register a confidential OAuth2/OIDC provider and application in Authentik with authorization code and PKCE. Register the strict local redirect URI `http://127.0.0.1:4200/api/auth/callback`. Set `DAYMARK_OIDC_ISSUER` to the issuer reported by Authentik's discovery document, including the trailing slash if present, then set the client ID and secret in `backend/.env`. Use the same origin in your browser and `DAYMARK_ORIGIN`. [Authentik OAuth2 provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/)
+
+Daymark requests `openid profile email`. Sharing by email requires the recipient to sign in first and Authentik to provide a verified email claim. [Backend guide](backend/README.md#authentik)
+
+### 4. Configure Plaid Sandbox
+
+In the [Plaid Dashboard](https://dashboard.plaid.com/developers/keys), open **Build → Keys** for your team. Copy the **Client ID** and **Sandbox secret** into `DAYMARK_PLAID_CLIENT_ID` and `DAYMARK_PLAID_SECRET` in `backend/.env`. Keep `DAYMARK_PLAID_ENVIRONMENT=sandbox` for testing. The UI uses Plaid Hosted Link and imports synthetic balances and transactions in this mode. [Plaid Sandbox](https://plaid.com/docs/sandbox/)
+
+For a production deployment, use a separate PostgreSQL database and Daymark secrets. Configure your production Plaid credentials and set `DAYMARK_PLAID_ENVIRONMENT=production` once your Plaid team has access to Transactions in production. Connect real institutions using that deployment. [Plaid Hosted Link](https://plaid.com/docs/link/hosted-link/)
+
+### 5. Run the API, worker, and frontend
+
+Run the database migration and start the API from `backend/`.
+
+```sh
+uv run --locked alembic upgrade head
+uv run --locked uvicorn daymark.app:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+From another terminal, check `curl -fsS http://127.0.0.1:8000/api/health`. A healthy response is `{"status":"ok"}`.
+
+The example enables Redis as the Celery broker. If that URL is configured, start the worker before linking your first account. Start one Beat scheduler for periodic syncs. Run each command in a separate terminal from `backend/`.
+
+```sh
+uv run --locked celery -A daymark.worker:celery worker --loglevel=INFO
+```
+
+```sh
+uv run --locked celery -A daymark.worker:celery beat --loglevel=INFO
+```
+
+For a local setup with initial and manual sync only, omit `DAYMARK_BROKER_URL` from `backend/.env`. The API runs those syncs in process. [Background sync guide](backend/README.md#plaid-and-background-sync)
+
+In a separate terminal at the repository root, run:
 
 ```sh
 npm ci
 npm run start:live
 ```
 
-OAuth needs the same external origin the browser sees. For a hosted install, serve the production Angular build and proxy `/api/*` and `/mcp` to FastAPI on that HTTPS origin. Keep the database and broker private. See the [backend guide](backend/README.md) for Celery, Authentik sharing configuration, and Hermes.
+Open [http://127.0.0.1:4200](http://127.0.0.1:4200) and sign in. To connect a Sandbox bank:
 
-### Install as an app
+1. Go to **Accounts → Add account → Connect with Plaid**.
+2. Select **Open Plaid** and choose a test institution, such as First Platypus Bank. Use the Sandbox username `user_good` and password `pass_good` if prompted. [Plaid test credentials](https://plaid.com/docs/sandbox/test-credentials/)
+3. Return to Daymark and select **Check connection**. The first sync may take a few minutes. In **Accounts**, select **Refresh status** to see when the import finishes.
 
-The production build includes a web app manifest and service worker. Serve the build over HTTPS and use your browser’s Install or Add to Home Screen option. Serve `ngsw.json` and `ngsw-worker.js` with revalidation so installed clients can check for updates.
+## Environment variables
 
-The offline cache contains the interface and static assets. Signing in, reading the latest balances, and syncing banks require a connection. Auth callbacks, API responses, and MCP requests go directly to the server.
+Compose reads the repository-root `.env`. The API, Alembic, and Celery read `backend/.env` when run from `backend/`. You can also supply these values through the corresponding process environment. Keep populated files out of Git and store API secrets on the backend host.
 
-## Verify
+| Variable | Where | Default or example | Purpose |
+| --- | --- | --- | --- |
+| `DAYMARK_POSTGRES_PASSWORD` | Root `.env` | Required for Compose | Initializes the local PostgreSQL password. |
+| `DAYMARK_DATABASE_URL` | `backend/.env` | `postgresql+psycopg://daymark:<password>@127.0.0.1:5432/daymark` | PostgreSQL connection used by the API, migrations, and worker. The code default uses the same host and database without a password. Set the full URL when using Compose. |
+| `DAYMARK_BROKER_URL` | `backend/.env` | Unset by default. The example uses `redis://127.0.0.1:6379/0`. | Celery broker. Leave unset for in-process initial and manual syncs during local development. |
+| `DAYMARK_ORIGIN` | `backend/.env` | `http://127.0.0.1:4200` | Browser-facing origin without a trailing slash. Use HTTPS outside loopback. |
+| `DAYMARK_SESSION_SECRET` | `backend/.env` | Required, at least 32 characters | Random secret for sign-in state and CSRF protection. |
+| `DAYMARK_ENCRYPTION_KEY` | `backend/.env` | Required, generated Fernet key | Encrypts stored Plaid access credentials. |
+| `DAYMARK_OIDC_ISSUER` | `backend/.env` | Required | Exact issuer value from Authentik discovery. |
+| `DAYMARK_OIDC_CLIENT_ID` | `backend/.env` | Required | Authentik OAuth client ID. |
+| `DAYMARK_OIDC_CLIENT_SECRET` | `backend/.env` | Required | Authentik confidential-client secret. |
+| `DAYMARK_PLAID_ENVIRONMENT` | `backend/.env` | `sandbox`, or `production` | Selects the Plaid environment. |
+| `DAYMARK_PLAID_CLIENT_ID` | `backend/.env` | Required for bank linking | Client ID from the Plaid Dashboard. |
+| `DAYMARK_PLAID_SECRET` | `backend/.env` | Required for bank linking | Plaid secret that matches the selected environment. |
 
-- Frontend tests and build use `npm test` and `npm run build`.
-- Backend integration tests use `uv run pytest -q` in `backend/`. Set `DAYMARK_TEST_DATABASE_URL` to an isolated PostgreSQL database to test that dialect.
-- The [API contract](backend/API.md) documents profile permissions, mutations, and MCP access.
-- Report security issues through [private vulnerability reporting](SECURITY.md).
+## Host Daymark and install the PWA
+
+Run `npm run build` and serve `frontend/dist/daymark/browser/` over HTTPS. Route app pages to `index.html` and proxy `/api/*` and `/mcp` to FastAPI on the same origin. Update `DAYMARK_ORIGIN` and the Authentik redirect URI to match. Keep PostgreSQL and the broker private.
+
+Use your browser’s **Install** or **Add to Home Screen** option. Serve `ngsw.json` and `ngsw-worker.js` with revalidation so installed clients can check for updates. The offline cache contains the interface and static assets. Signing in, reading the latest balances, and syncing banks require a connection.
+
+For read-only agent access, see [Hermes setup](backend/README.md#hermes) and the [API contract](backend/API.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow, frontend and backend checks, and pull request guidelines. Report vulnerabilities through the [security policy](SECURITY.md).
