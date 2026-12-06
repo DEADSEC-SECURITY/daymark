@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Icon } from './icon';
@@ -5,11 +6,12 @@ import { accountIcon } from './fixtures';
 import { dateLabel, money } from './finance';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
-import { PageTitle } from './ui';
+import { Modal, PageTitle } from './ui';
+import { viewportMatches } from './viewport';
 
 @Component({
   selector: 'daymark-accounts',
-  imports: [PageTitle, RouterLink, Icon],
+  imports: [Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
   template: `
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
@@ -31,8 +33,21 @@ import { PageTitle } from './ui';
         </ul>
       </section>
       @if (selected(); as account) {
-      <section class="panel account-detail" aria-live="polite">
-        <h2>{{ account.name }}</h2><p class="secondary account-meta">{{ account.institution }} · ••{{ account.mask }}</p>
+        @if (phoneLayout()) {
+          <daymark-modal [title]="account.name" [sheet]="true" (dismissed)="selection.set(null)">
+            <ng-container [ngTemplateOutlet]="accountContent" />
+          </daymark-modal>
+        } @else {
+          <section class="panel account-detail" aria-live="polite">
+            <h2>{{ account.name }}</h2>
+            <ng-container [ngTemplateOutlet]="accountContent" />
+          </section>
+        }
+      }
+    </div>
+    <ng-template #accountContent>
+      @if (selected(); as account) {
+        <p class="secondary account-meta">{{ account.institution }} · ••{{ account.mask }}</p>
         <div class="account-facts">
           <div class="metric"><span>Current balance</span><strong>{{ account.balance === null ? 'Sync pending' : money(account.balance, false, account.currency) }}</strong></div>
           @if (account.kind === 'credit' && !store.live) {
@@ -54,9 +69,8 @@ import { PageTitle } from './ui';
         } @else {
           <p class="empty">{{ account.balance === null ? 'Awaiting the first sync.' : 'No transactions yet.' }}</p>
         }
-      </section>
       }
-    </div>
+    </ng-template>
     @if (store.live && store.bankStatus().length) {
       <section class="panel settings-panel">
         <header class="panel-heading"><h2>Bank connections</h2>
@@ -81,10 +95,11 @@ export default class Accounts {
   readonly dateLabel = dateLabel;
   readonly accountIcon = accountIcon;
   readonly selection = signal<string | null>(null);
+  readonly phoneLayout = viewportMatches('(max-width: 640px)');
   readonly selected = computed(() => {
     const entries = this.store.profile().accounts;
-    return entries.find((account) => account.id === this.selection()) ??
-      entries.find((account) => account.kind === 'credit') ?? entries[0] ?? null;
+    const selected = entries.find((account) => account.id === this.selection());
+    return selected ?? (this.phoneLayout() ? null : entries.find((account) => account.kind === 'credit') ?? entries[0] ?? null);
   });
   readonly activity = computed(() => this.store.profile().transactions.filter((row) => row.accountId === this.selected()?.id).slice(0, 3));
   readonly syncing = signal(false);

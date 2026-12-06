@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, input, output, viewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, OnDestroy, input, output, viewChild } from '@angular/core';
 import { Icon } from './icon';
 
 @Component({
@@ -28,7 +28,7 @@ export class PageTitle {
   selector: 'daymark-modal',
   imports: [Icon],
   template: `
-    <dialog #box class="modal" [attr.aria-label]="title()" (cancel)="cancel($event)"
+    <dialog #box class="modal" [class.modal-sheet]="sheet()" [attr.aria-label]="title()" (cancel)="cancel($event)"
       (click)="dismissBackdrop($event)">
       <div class="modal-body">
         <header class="panel-heading">
@@ -42,13 +42,20 @@ export class PageTitle {
     </dialog>
   `,
 })
-export class Modal implements AfterViewInit {
+export class Modal implements AfterViewInit, OnDestroy {
   readonly title = input.required<string>();
+  readonly sheet = input(false);
   readonly dismissed = output<void>();
   private readonly box = viewChild.required<ElementRef<HTMLDialogElement>>('box');
+  private activeDialog?: HTMLDialogElement;
 
   ngAfterViewInit(): void {
-    this.box().nativeElement.showModal();
+    this.activeDialog = this.box().nativeElement;
+    this.activeDialog.showModal();
+  }
+
+  ngOnDestroy(): void {
+    if (this.activeDialog?.open) this.activeDialog.close();
   }
 
   cancel(event: Event): void {

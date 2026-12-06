@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { liveMode } from './environment';
 import type { Account, Category, Rule, Transaction } from './finance';
 
@@ -27,7 +27,20 @@ export class LiveApi {
   readonly enabled = liveMode;
   readonly session = signal<Session | null>(null);
   readonly unavailable = signal(false);
+  readonly online = signal(navigator.onLine);
   private csrf = '';
+
+  constructor() {
+    if (!this.enabled) return;
+    const connected = () => this.online.set(true);
+    const disconnected = () => this.online.set(false);
+    window.addEventListener('online', connected);
+    window.addEventListener('offline', disconnected);
+    inject(DestroyRef).onDestroy(() => {
+      window.removeEventListener('online', connected);
+      window.removeEventListener('offline', disconnected);
+    });
+  }
 
   async initialize(): Promise<void> {
     if (!this.enabled) return;
@@ -41,9 +54,10 @@ export class LiveApi {
   }
 
   async request<T>(method: string, url: string, body?: unknown, allowAnonymous = false): Promise<T> {
+    if (!this.online()) throw new Error('Connect to the internet to access your financial data.');
     const response = await fetch(url, {
       method, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-      headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      headers: { Accept: 'application/json', 'ngsw-bypass': 'true', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(method === 'GET' ? {} : { 'X-Daymark-CSRF': this.csrf }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });

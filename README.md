@@ -37,6 +37,12 @@ npm run start:live
 
 OAuth needs the same external origin the browser sees. For a hosted install, serve the production Angular build and proxy `/api/*` and `/mcp` to FastAPI on that HTTPS origin. Keep the database and broker private. See the [backend guide](backend/README.md) for Celery, Authentik sharing configuration, and Hermes.
 
+### Install as an app
+
+The production build includes a web app manifest and service worker. Serve the build over HTTPS and use your browser’s Install or Add to Home Screen option. Serve `ngsw.json` and `ngsw-worker.js` with revalidation so installed clients can check for updates.
+
+The offline cache contains the interface and static assets. Signing in, reading the latest balances, and syncing banks require a connection. Auth callbacks, API responses, and MCP requests go directly to the server.
+
 ## Verify
 
 - Frontend tests and build use `npm test` and `npm run build`.

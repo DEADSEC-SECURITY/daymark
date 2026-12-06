@@ -1,14 +1,16 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { Icon } from './icon';
 import { categoryLabel, categoryMatches, dateLabel, money } from './finance';
 import { PreviewStore } from './preview-store';
 import { TransactionTable } from './transaction-table';
-import { PageTitle } from './ui';
+import { Modal, PageTitle } from './ui';
+import { viewportMatches } from './viewport';
 
 @Component({
   selector: 'daymark-transactions',
-  imports: [PageTitle, TransactionTable, Icon],
+  imports: [Modal, NgTemplateOutlet, PageTitle, TransactionTable, Icon],
   template: `
     <daymark-page-title title="Transactions" [context]="context()" />
     <div class="filters" aria-label="Transaction filters">
@@ -40,15 +42,27 @@ import { PageTitle } from './ui';
       </label>
     </div>
     @let row = detail();
-    <div class="transaction-layout" [class.with-detail]="row">
+    <div class="transaction-layout" [class.with-detail]="row && !sheetLayout()">
       <section class="panel ledger-panel">
         <daymark-transaction-table [profile]="store.profile()" [rows]="filtered()" [selected]="row?.id ?? null"
           (picked)="pick($event)" />
       </section>
-      @if (row) {
+      @if (row && !sheetLayout()) {
         <section class="panel transaction-detail" aria-label="Transaction details" aria-live="polite">
           <header class="panel-heading"><h2>Transaction details</h2>
             <button class="icon-button" type="button" aria-label="Close transaction details" (click)="pick(null)"><svg lucideIcon="x"></svg></button></header>
+          <ng-container [ngTemplateOutlet]="detailContent" />
+        </section>
+      }
+    </div>
+    @if (row && sheetLayout()) {
+      <daymark-modal title="Transaction details" [sheet]="true" (dismissed)="pick(null)">
+        <ng-container [ngTemplateOutlet]="detailContent" />
+      </daymark-modal>
+    }
+    @if (!row && status()) { <p class="change-status" role="status">{{ status() }}</p> }
+    <ng-template #detailContent>
+      @if (detail(); as row) {
           <p class="detail-merchant"><svg [lucideIcon]="row.icon"></svg><strong>{{ row.merchant }}</strong></p>
           <p class="transaction-amount amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</p>
           <p class="secondary">{{ row.pending ? 'Pending' : 'Posted' }}</p>
@@ -93,10 +107,9 @@ import { PageTitle } from './ui';
               <button type="button" class="text-action" (click)="startCategoryEdit(row.categoryId)">Change category</button>
             }
           }
-        </section>
+          <p class="change-status" role="status">{{ status() }}</p>
       }
-    </div>
-    <p class="change-status" role="status">{{ status() }}</p>
+    </ng-template>
   `,
 })
 export default class Transactions {
@@ -108,8 +121,9 @@ export default class Transactions {
   readonly account = signal(this.route.snapshot.queryParamMap.get('account') ?? '');
   readonly category = signal('');
   readonly period = signal(this.account() || this.store.live ? '' : '2026-12');
+  readonly sheetLayout = viewportMatches('(max-width: 860px)');
   readonly selection = signal<string | null>(this.route.snapshot.queryParamMap.get('selected') ??
-    (this.account() ? null : this.store.profile().transactions[1]?.id ?? null));
+    (this.account() || this.sheetLayout() ? null : this.store.profile().transactions[1]?.id ?? null));
   readonly editing = signal(false);
   readonly categoryChoice = signal('');
   readonly remember = signal(false);

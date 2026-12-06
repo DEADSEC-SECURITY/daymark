@@ -1,6 +1,7 @@
-import { Component, inject, provideAppInitializer } from '@angular/core';
+import { Component, inject, isDevMode, provideAppInitializer } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
+import { provideServiceWorker } from '@angular/service-worker';
 import { iconProviders } from './app/icon';
 import { PreviewStore } from './app/preview-store';
 import { Shell } from './app/shell';
@@ -11,6 +12,10 @@ class Daymark {}
 bootstrapApplication(Daymark, {
   providers: [
     ...iconProviders,
+    provideServiceWorker('ngsw-worker.js', {
+      enabled: !isDevMode(),
+      registrationStrategy: 'registerWhenStable:10000',
+    }),
     provideAppInitializer(() => inject(PreviewStore).initialize()),
     provideRouter([
       { path: 'sign-in', title: 'Sign in · Daymark', loadComponent: () => import('./app/sign-in') },
