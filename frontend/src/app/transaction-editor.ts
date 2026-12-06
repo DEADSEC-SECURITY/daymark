@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
-import { categoryLabel, money, type Transaction } from './finance';
+import { categoryLabel, money, type Category, type Transaction } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { errorText, minor } from './workflow-tools';
@@ -48,20 +48,21 @@ interface Part { key: number; categoryId: string; amount: string }
             @for (part of parts(); track part.key; let i = $index) {
               <div class="split-part">
                 <label class="workflow-field">Category {{ i + 1 }}
-                  <select required [name]="'category-' + part.key" [attr.aria-label]="'Split category ' + (i + 1)" [value]="part.categoryId" (change)="adjust(part.key, {categoryId: $any($event.target).value})">
-                    <option value="">Choose category</option>
-                    @for (category of store.categoryChoices(); track category.id) { <option [value]="category.id">{{ categoryName(category.id) }}</option> }
+                  <select required [attr.name]="'category-' + part.key" [attr.aria-label]="'Split category ' + (i + 1)">
+                    <option value="" [attr.selected]="part.categoryId ? null : ''">Choose category</option>
+                    @for (category of splitCategories(); track category.id) {
+                      <option [value]="category.id" [attr.selected]="category.id === part.categoryId ? '' : null">{{ categoryName(category.id) }}</option>
+                    }
                   </select>
                 </label>
-                <label class="workflow-field">Amount <input required inputmode="decimal" [name]="'amount-' + part.key" [attr.aria-label]="'Split amount ' + (i + 1)" [value]="part.amount"
-                  (input)="adjust(part.key, {amount: $any($event.target).value})"></label>
+                <label class="workflow-field">Amount <input required inputmode="decimal" [attr.name]="'amount-' + part.key" [attr.aria-label]="'Split amount ' + (i + 1)" [value]="part.amount"></label>
                 @if (parts().length > 2) {
-                  <button class="icon-button" type="button" [attr.aria-label]="'Remove part ' + (i + 1)" (click)="drop(part.key)"><svg lucideIcon="x"></svg></button>
+                  <button class="icon-button" type="button" [attr.aria-label]="'Remove part ' + (i + 1)" (click)="drop(part.key, splitForm)"><svg lucideIcon="x"></svg></button>
                 }
               </div>
             }
             <div class="inline-actions">
-              <button class="text-action" type="button" [disabled]="parts().length >= 20" (click)="add()">Add part</button>
+              <button class="text-action" type="button" [disabled]="parts().length >= 20" (click)="add(splitForm)">Add part</button>
               <button class="button primary" type="submit" [disabled]="saving()">Save split</button>
               @if (row().splits?.length) {
                 <button class="text-action" type="button" [disabled]="saving()" (click)="unsplit()">Remove split</button>
@@ -82,6 +83,7 @@ export class TransactionEditor {
   readonly saving = signal(false);
   readonly error = signal('');
   readonly parts = signal<Part[]>([]);
+  readonly splitCategories = signal<Category[]>([]);
   readonly money = money;
   private readonly identity = computed(() => this.store.activeId() + '/' + this.row().id);
   private nextKey = 0;
@@ -100,6 +102,7 @@ export class TransactionEditor {
     this.error.set('');
     if (this.editing() === mode) { this.editing.set(null); return; }
     if (mode === 'splits') {
+      this.splitCategories.set(this.store.categoryChoices());
       this.parts.set(this.row().splits?.map(part => ({key: this.nextKey++, categoryId: part.categoryId,
         amount: (Math.abs(part.amount) / 100).toFixed(2)})) ?? []);
       while (this.parts().length < 2) this.add();
@@ -107,10 +110,19 @@ export class TransactionEditor {
     this.editing.set(mode);
   }
 
-  add(): void { this.parts.update(parts => [...parts, {key: this.nextKey++, categoryId: '', amount: ''}]); }
-  drop(key: number): void { this.parts.update(parts => parts.filter(part => part.key !== key)); }
-  adjust(key: number, patch: Partial<Part>): void {
-    this.parts.update(parts => parts.map(part => part.key === key ? {...part, ...patch} : part));
+  private values(form: HTMLFormElement): Part[] {
+    const values = new FormData(form);
+    return this.parts().map(part => ({key: part.key, categoryId: String(values.get('category-' + part.key) ?? ''),
+      amount: String(values.get('amount-' + part.key) ?? '')}));
+  }
+
+  add(form?: HTMLFormElement): void {
+    const parts = form ? this.values(form) : this.parts();
+    this.parts.set([...parts, {key: this.nextKey++, categoryId: '', amount: ''}]);
+  }
+
+  drop(key: number, form: HTMLFormElement): void {
+    this.parts.set(this.values(form).filter(part => part.key !== key));
   }
 
   private async write<T>(method: string, path: string, body: unknown, result: (value: T) => LedgerRow): Promise<void> {
@@ -150,11 +162,8 @@ export class TransactionEditor {
     event.preventDefault();
     try {
       const sign = Math.sign(this.row().amount);
-      const values = new FormData(form);
-      const parts = this.parts().map(part => ({
-        category_id: String(values.get('category-' + part.key) ?? ''),
-        amount: sign * minor(String(values.get('amount-' + part.key) ?? '')),
-      }));
+      const parts = this.values(form).map(part => ({category_id: part.categoryId, amount: sign * minor(part.amount)}));
+      if (parts.some(part => !part.category_id)) throw new Error('Choose a category for each part.');
       if (parts.some(part => part.amount === 0 || Math.sign(part.amount) !== sign) ||
           parts.reduce((sum, part) => sum + part.amount, 0) !== this.row().amount) {
         throw new Error('Split amounts must be positive portions that add up to the transaction total.');
