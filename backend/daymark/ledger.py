@@ -17,6 +17,8 @@ STARTER_GROUPS = {
     "Auto & Transport": ("expense", ["Public Transit", "Gas", "Auto Maintenance"]),
     "Housing": ("expense", ["Rent", "Mortgage", "Home Improvement"]),
     "Shopping": ("expense", ["General Shopping", "Clothing", "Electronics"]),
+    "Health & Wellness": ("expense", ["Medical Visits", "Pharmacy", "Other Medical"]),
+    "Travel": ("expense", ["Flights", "Hotels", "Car Rentals", "Other Travel"]),
     "Other": ("expense", ["Miscellaneous"]),
     "Transfers": ("transfer", ["Transfer", "Credit Card Payment", "Balance Adjustments"]),
 }
@@ -41,6 +43,14 @@ PLAID_DETAIL_CATEGORIES = {
     "GENERAL_SERVICES_AUTOMOTIVE": "Auto Maintenance",
     "GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES": "Clothing",
     "GENERAL_MERCHANDISE_ELECTRONICS": "Electronics",
+    "MEDICAL_PRIMARY_CARE": "Medical Visits",
+    "MEDICAL_DENTAL_CARE": "Medical Visits",
+    "MEDICAL_EYE_CARE": "Medical Visits",
+    "MEDICAL_PHARMACIES_AND_SUPPLEMENTS": "Pharmacy",
+    "MEDICAL_VETERINARY_SERVICES": "Miscellaneous",
+    "TRAVEL_FLIGHTS": "Flights",
+    "TRAVEL_LODGING": "Hotels",
+    "TRAVEL_RENTAL_CARS": "Car Rentals",
 }
 PLAID_PRIMARY_CATEGORIES = {
     "INCOME": "Other Income",
@@ -50,9 +60,11 @@ PLAID_PRIMARY_CATEGORIES = {
     "FOOD_AND_DRINK": "Restaurants & Bars",
     "GENERAL_MERCHANDISE": "General Shopping",
     "HOME_IMPROVEMENT": "Home Improvement",
+    "MEDICAL": "Other Medical",
+    "TRAVEL": "Other Travel",
     **dict.fromkeys((
-        "BANK_FEES", "ENTERTAINMENT", "GENERAL_SERVICES", "GOVERNMENT_AND_NON_PROFIT", "LOAN_PAYMENTS", "MEDICAL",
-        "OTHER", "PERSONAL_CARE", "RENT_AND_UTILITIES", "TRANSPORTATION", "TRAVEL",
+        "BANK_FEES", "ENTERTAINMENT", "GENERAL_SERVICES", "GOVERNMENT_AND_NON_PROFIT", "LOAN_PAYMENTS",
+        "OTHER", "PERSONAL_CARE", "RENT_AND_UTILITIES", "TRANSPORTATION",
     ), "Miscellaneous"),
 }
 
