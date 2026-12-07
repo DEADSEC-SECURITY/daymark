@@ -44,7 +44,10 @@
             <tbody>
               @for (row of budgetRows(); track row.id) {
                 <tr>
-                  <th scope="row">{{ row.name }} @if (row.flexible) { <small>Flexible</small> }</th>
+                    <th scope="row">
+                      <span class="category-with-icon"><daymark-category-symbol [category]="row.category" />{{ row.name }}</span>
+                      @if (row.flexible) { <small>Flexible</small> }
+                    </th>
                   <td data-label="Planned">{{ row.flexible || !row.target ? '—' : tableMoney(row.target) }}</td>
                   <td data-label="Spent">{{ tableMoney(row.spending) }}</td>
                   <td data-label="Carried">{{ row.rollover && !row.flexible ? tableMoney(row.carried) : '—' }}</td>
@@ -114,7 +117,9 @@
       <fieldset class="workflow-fieldset">
         <legend>Included categories</legend>
         @for (item of expenseCategories(); track item.id) {
-          <label class="check-line"><input type="checkbox" [checked]="flexSelection().has(item.id)" (change)="selectFlex(item.id, $any($event.target).checked)">{{ categoryName(item.id) }}</label>
+          <label class="check-line"><input type="checkbox" [checked]="flexSelection().has(item.id)" (change)="selectFlex(item.id, $any($event.target).checked)">
+            <span class="category-with-icon"><daymark-category-symbol [category]="item" />{{ categoryName(item.id) }}</span>
+          </label>
         }
       </fieldset>
       @if (status()) { <p class="form-error" role="alert">{{ status() }}</p> }

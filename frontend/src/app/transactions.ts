@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { CategorySymbol } from './category-symbol';
 import { Icon } from './icon';
 import { categoryLabel, categoryMatches, dateLabel, money, type Profile, type Transaction } from './finance';
 import { PreviewStore } from './preview-store';
@@ -18,7 +19,7 @@ function validMonth(value: string): boolean {
 
 @Component({
   selector: 'daymark-transactions',
-  imports: [Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, TransactionEditor, RouterLink, Icon],
+  imports: [CategorySymbol, Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, TransactionEditor, RouterLink, Icon],
   template: `
     <daymark-page-title title="Transactions" [context]="context()">
       @if (store.live && store.isOwner()) { <a class="button" routerLink="/review"><svg lucideIcon="review"></svg>Review inbox</a> }
@@ -99,7 +100,10 @@ function validMonth(value: string): boolean {
           <dl class="detail-facts">
             <div><dt>Date</dt><dd>{{ dateLabel(row.date, true) }}</dd></div>
             <div><dt>Account</dt><dd>{{ accountName(row.accountId) }}</dd></div>
-            <div><dt>Category</dt><dd>{{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}</dd></div>
+            <div><dt>Category</dt><dd><span class="category-with-icon">
+              <daymark-category-symbol [category]="categoryEntry(row.categoryId)" />
+              {{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}
+            </span></dd></div>
             @if (row.description && row.description !== row.merchant) {
               <div><dt>Original statement</dt><dd class="import-text">{{ row.description }}</dd></div>
             }
@@ -286,6 +290,10 @@ export default class Transactions {
 
   categoryName(id: string): string {
     return categoryLabel(this.store.profile().categories, id);
+  }
+
+  categoryEntry(id: string | null) {
+    return this.store.profile().categories.find(entry => entry.id === id);
   }
 
   pick(id: string | null): void {

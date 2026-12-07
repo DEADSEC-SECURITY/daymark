@@ -192,9 +192,9 @@ export class PreviewStore {
     return rules === profile.rules ? 'Category updated.' : `Category updated. Rule saved for ${row.merchant}.`;
   }
 
-  async saveCategory(name: string, parentId: string | null, kind: CategoryKind, group: boolean, id?: string): Promise<string> {
+  async saveCategory(name: string, parentId: string | null, kind: CategoryKind, group: boolean, icon: string | null, id?: string): Promise<string> {
     if (this.live) return this.write(id ? 'PATCH' : 'POST', '/categories' + (id ? '/' + encodeURIComponent(id) : ''),
-      { name, parent_id: parentId, kind, group });
+      { name, parent_id: parentId, kind, group, icon });
     if (!this.isOwner()) return 'This profile is view-only.';
     const value = name.trim().replace(/\s+/g, ' ');
     if (!value || value.length > 48) return 'Enter a name of 1 to 48 characters.';
@@ -205,9 +205,9 @@ export class PreviewStore {
     if (this.categoryNameTaken(value, parentId, type, id)) {
       return 'A category with that name already exists at this level.';
     }
-    const category: Category = { id: crypto.randomUUID(), name: value, parentId, kind: type, group, tone: parent?.tone ?? 'stone' };
+    const category: Category = { id: crypto.randomUUID(), name: value, parentId, kind: type, group, icon, tone: parent?.tone ?? 'stone' };
     this.changeOwner((profile) => ({ ...profile, categories: id
-      ? profile.categories.map((entry) => entry.id === id ? { ...entry, name: value } : entry)
+      ? profile.categories.map((entry) => entry.id === id ? { ...entry, name: value, icon } : entry)
       : [...profile.categories, category] }));
     return '';
   }

@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { CategorySymbol } from './category-symbol';
 import { categoryLabel, money, type Profile } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
@@ -28,7 +29,7 @@ function currentMonth(): string {
 
 @Component({
   selector: 'daymark-planning',
-  imports: [Icon, Modal, PageTitle],
+  imports: [CategorySymbol, Icon, Modal, PageTitle],
   templateUrl: './planning.html',
 })
 export default class Planning {
@@ -69,12 +70,12 @@ export default class Planning {
     const choices = this.expenseCategories().map(category => {
       const rollover = report.rollovers?.[category.id];
       const explicit = budgets.get(category.id);
-      return {id: category.id, name: this.categoryName(category.id), target: explicit?.amount ?? rollover?.reserve ?? 0,
+      return {id: category.id, category, name: this.categoryName(category.id), target: explicit?.amount ?? rollover?.reserve ?? 0,
         spending: actuals.get(category.id) ?? 0, archived: false, custom: !!explicit,
         carried: rollover?.carried ?? 0, rollover: rollover ?? null, flexible: flex.has(category.id)};
     });
     const archived = report.budgets.filter(entry => entry.archived).map(entry => ({
-      id: entry.categoryId, name: entry.name + ' (archived)', target: entry.amount,
+      id: entry.categoryId, category: null, name: entry.name + ' (archived)', target: entry.amount,
       spending: actuals.get(entry.categoryId) ?? 0, archived: true, custom: true, carried: 0, rollover: null, flexible: false,
     }));
     return [...choices, ...archived];

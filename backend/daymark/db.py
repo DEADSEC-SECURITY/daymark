@@ -156,6 +156,7 @@ class Category(Base):
     kind: Mapped[str] = mapped_column(String(16))
     group: Mapped[bool] = mapped_column(Boolean, default=False)
     tone: Mapped[str] = mapped_column(String(16), default="stone")
+    icon: Mapped[str | None] = mapped_column(String(40))
     position: Mapped[int] = mapped_column(default=0)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (

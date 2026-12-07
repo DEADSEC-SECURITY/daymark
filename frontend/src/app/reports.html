@@ -121,8 +121,10 @@
             <tbody>
               @for (row of detailRows(); track row.key) {
                 <tr>
-                  <th scope="row"><a class="text-action" routerLink="/transactions"
-                    [queryParams]="drill(row.key, selectedFlow())">{{ rowLabel(row.key) }}</a></th>
+                  <th scope="row"><a class="text-action" routerLink="/transactions" [queryParams]="drill(row.key, selectedFlow())">
+                    @if (categoryGrouping()) { <daymark-category-symbol [category]="categoryEntry(row.key)" /> }
+                    {{ rowLabel(row.key) }}
+                  </a></th>
                   @if (mode() !== 'spending') {
                     <td>
                       @if (row.income) { <a routerLink="/transactions" [queryParams]="drill(row.key, 'income')"
