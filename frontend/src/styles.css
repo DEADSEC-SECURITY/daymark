@@ -593,6 +593,39 @@ daymark-transaction-notes { display: block; }
 .flex-summary { margin-top: 10px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 16px; }
 .budget-table .budget-actions { white-space: nowrap; }
 .budget-table :is(.budget-edit, .budget-edit label) { text-align: left; }
+.card-guide { padding: clamp(15px, 1.85vw, 26px); }
+.card-guide > :is(.secondary, .text-action) { margin-top: 8px; }
+.card-guide-search { margin-top: 12px; }
+.card-guide-search input { min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--strong-line);
+  border-radius: 8px; padding-block: 7px; background: var(--panel); }
+.card-guide-context, .card-guide-note { font-size: .82rem; }
+.card-guide-results { margin-top: 9px; }
+.card-guide-results > li { display: grid; gap: 4px; padding: 9px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.card-guide-results > li > strong { overflow-wrap: anywhere; }
+.card-guide-match { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; gap: 8px; }
+.card-guide-match a { min-width: 0; display: inline; padding: 0; overflow-wrap: anywhere; }
+.card-reward-rate { color: var(--teal-dark); white-space: nowrap; font-weight: 630; font-variant-numeric: tabular-nums; }
+.card-guide-more { min-height: 38px; }
+.card-reward-editor { display: grid; gap: 9px; margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.card-reward-editor .form-stack { min-width: 0; }
+.card-reward-editor textarea { width: 100%; min-height: 66px; padding: 8px 10px; border: 1px solid var(--strong-line);
+  border-radius: 8px; background: var(--panel); resize: vertical; }
+.reward-rates { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.reward-rates legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.reward-rates .text-action { justify-self: start; }
+.reward-rule { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, .8fr) auto; align-items: end; gap: 8px; }
+.reward-rule .icon-button { min-height: 44px; }
+.reward-summary { display: grid; gap: 6px; }
+.reward-summary div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 8px; }
+.reward-summary dt, .reward-terms { overflow-wrap: anywhere; }
+.reward-summary small { display: block; }
+.reward-summary dd { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+
+@media (min-width: 721px) {
+  .overview-with-card-guide > .overview-upcoming { grid-column: 2; grid-row: 2; }
+  .overview-with-card-guide > .overview-transactions { grid-column: 1; grid-row: 2; }
+  .overview-with-card-guide > .overview-review { grid-column: 1 / -1; }
+}
 
 @media (max-width: 985px) {
   .overview-grid { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
@@ -605,10 +638,15 @@ daymark-transaction-notes { display: block; }
 @media (max-width: 720px) {
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
   .overview-review { grid-row: 3; }
+  .overview-with-card-guide > .overview-review { grid-row: auto; }
+  .card-guide-more { min-height: 44px; }
   .report-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .budget-table .budget-actions .icon-button { min-height: 37px; min-width: 37px; }
 }
 @media (max-width: 450px) {
+  .reward-pair { grid-template-columns: minmax(0, 1fr); }
+  .reward-rule { grid-template-columns: minmax(0, 1fr) auto; }
+  .reward-rule .workflow-field { grid-column: 1 / -1; }
   .calendar-cell { padding: 3px; min-height: 59px; }
   .calendar-event { padding: 2px; font-size: .7rem; }
   .calendar-event small { display: none; }

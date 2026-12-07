@@ -186,9 +186,13 @@ def save_accounts(db, item, entries):
         balances = data.get("balances") or {}
         account.name = data["name"][:200]
         account.mask = data.get("mask")
+        previous_kind = account.kind
         account.kind = data["type"] if data["type"] in {"credit", "loan", "investment"} else (
             "savings" if data.get("subtype") == "savings" else "checking" if data["type"] == "depository" else "other"
         )
+        subtype = data.get("subtype")
+        if subtype or previous_kind != account.kind:
+            account.provider_subtype = subtype[:48] if subtype else None
         account.balance = money_minor(balances.get("current"))
         account.currency = balances.get("iso_currency_code") or balances.get("unofficial_currency_code") or "unknown"
     db.flush()
@@ -341,10 +345,14 @@ def rule_json(rule):
             "fromCorrection": rule.from_correction, "filters": rule.filters or {}}
 
 
+def is_credit_card(account):
+    return account.kind == "credit" and account.provider_subtype in {None, "credit card"}
+
+
 def account_json(account, item):
     return {"id": account.id, "name": account.nickname or account.name, "institution": item.institution,
             "mask": account.mask or "", "kind": account.kind,
-            "balance": account.balance, "currency": account.currency}
+            "balance": account.balance, "currency": account.currency, "isCreditCard": is_credit_card(account)}
 
 
 def transaction_json(row, *, include_import_details=False):

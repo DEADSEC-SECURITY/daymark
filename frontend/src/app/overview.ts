@@ -1,5 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { isCreditCard } from './card-rewards';
+import { CardRewardsGuide } from './card-rewards-guide';
 import { Icon } from './icon';
 import { NetWorthChart } from './net-worth-chart';
 import { PreviewStore } from './preview-store';
@@ -16,7 +18,7 @@ interface OverviewData { history: Record<string, Point[]>; events: RecurringEven
 
 @Component({
   selector: 'daymark-overview',
-  imports: [Icon, NetWorthChart, PageTitle, RouterLink, TransactionTable],
+  imports: [CardRewardsGuide, Icon, NetWorthChart, PageTitle, RouterLink, TransactionTable],
   template: `
     <daymark-page-title title="Overview" [context]="context()">
       @if (store.isOwner()) {
@@ -24,7 +26,7 @@ interface OverviewData { history: Record<string, Point[]>; events: RecurringEven
       }
     </daymark-page-title>
     @if (insights.error()) { <p class="form-error" role="alert">{{ insights.error() }} <button class="text-action" type="button" (click)="insights.load()">Retry</button></p> }
-    <div class="overview-grid">
+    <div class="overview-grid" [class.overview-with-card-guide]="showCardGuide()">
       <section class="panel overview-worth" aria-labelledby="worth-title">
         <header class="panel-heading">
           <h2 id="worth-title">Net worth</h2>
@@ -61,6 +63,7 @@ interface OverviewData { history: Record<string, Point[]>; events: RecurringEven
           }
         } @else { <p class="empty">Balances will appear after the first bank sync.</p> }
       </section>
+      @if (showCardGuide()) { <daymark-card-rewards-guide class="overview-card-guide" [currency]="selectedCurrency()" /> }
       <section class="panel overview-upcoming" aria-labelledby="upcoming-title">
         <header class="panel-heading"><h2 id="upcoming-title">Upcoming</h2><span class="secondary">Next 30 days</span></header>
         <ul class="workflow-list compact-ledger">
@@ -118,6 +121,7 @@ export default class Overview {
   });
   readonly balance = computed(() => this.balances().find(row => row.currency === this.currency()) ?? this.balances()[0]);
   readonly selectedCurrency = computed(() => this.balance()?.currency ?? 'USD');
+  readonly showCardGuide = computed(() => this.store.isOwner() && this.store.profile().accounts.some(isCreditCard));
   readonly points = computed(() => {
     const all = this.insights.data()?.history[this.selectedCurrency()] ?? [];
     const range = this.range();

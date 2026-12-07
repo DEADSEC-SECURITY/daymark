@@ -407,6 +407,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .transaction_details import mount_transaction_details
     mount_transaction_details(app, Database, ReadUser, WriteUser, factory, receipt_storage)
     from .budget_settings import mount_budget_settings
+    from .card_rewards import mount_card_rewards
     from .goals import mount_goals_routes
     from .overview import mount_overview_routes
     from .recurring import mount_recurring_routes
@@ -414,6 +415,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .review import mount_review_routes
 
     mount_budget_settings(app, Database, WriteUser)
+    mount_card_rewards(app, Database, ReadUser, WriteUser)
     mount_goals_routes(app, Database, ReadUser, WriteUser)
     mount_overview_routes(app, Database, ReadUser)
     mount_recurring_routes(app, Database, ReadUser, WriteUser)
