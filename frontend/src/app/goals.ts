@@ -1,125 +1,143 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { type Account, money } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
 import { dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
 
+type FundingMode = 'none' | 'balance' | 'allocation';
+interface Funding { id: string; name: string; institution: string | null; mode: Exclude<FundingMode, 'none'>;
+  amount: number; balance: number | null }
 interface Goal { id: string; name: string; currency: string; target: number; deadline: string | null;
-  allocations: Record<string, number>; saved: number }
+  allocations: Record<string, number>; linkedAccounts: string[]; funding: Funding[]; fundingGap: boolean; saved: number }
+interface HistoryMonth { month: string; amount: number | null; complete: boolean }
+interface Forecast {
+  status: 'funded' | 'insufficient' | 'flat' | 'far' | 'estimated' | 'funding-gap';
+  monthlyRate: number | null; monthsObserved: number; monthsRemaining: number | null; expectedOn: string | null;
+}
+interface GoalDetail extends Goal { asOf: string; source: 'recorded' | 'accounts' | null; history: HistoryMonth[]; forecast: Forecast }
+interface FundingDraft { mode: FundingMode; amount: string }
 
 @Component({
   selector: 'daymark-goals',
-  imports: [Icon, Modal, PageTitle],
-  template: `
-    <daymark-page-title title="Savings goals">
-      @if (store.live && store.isOwner()) {
-        <button class="button primary" type="button" (click)="open()"><svg lucideIcon="plus"></svg>Add goal</button>
-      }
-    </daymark-page-title>
-    @if (resource.error()) { <p class="form-error" role="alert">{{ resource.error() }}</p> }
-    @if (resource.status()) { <p role="status" class="status-note">{{ resource.status() }}</p> }
-    <section class="panel workflow-panel">
-      @if (resource.loading()) { <p class="empty" role="status">Loading goals…</p> }
-      @if (!resource.loading() || resource.data()) {
-        <ul class="workflow-list goal-list">
-          @for (goal of resource.data() ?? []; track goal.id) {
-            <li>
-              <div class="goal-copy">
-                <div class="panel-heading"><h2>{{ goal.name }}</h2>
-                  <strong class="amount">{{ money(goal.saved, false, goal.currency) }} <small>of {{ money(goal.target, false, goal.currency) }}</small></strong>
-                </div>
-                <progress [value]="goal.saved < goal.target ? goal.saved : goal.target" [max]="goal.target" [attr.aria-label]="goal.name + ' progress'"></progress>
-                <p class="secondary">{{ goal.saved >= goal.target ? 'Target funded' : money(goal.target - goal.saved, false, goal.currency) + ' remaining' }}
-                  @if (goal.deadline) { · Target {{ date(goal.deadline) }} }
-                </p>
-                @if (fundingGap(goal)) { <p class="secondary">One or more funding accounts have fallen below their allocations.</p> }
-              </div>
-              @if (store.isOwner()) {
-                <button class="icon-button" type="button" [attr.aria-label]="'Edit ' + goal.name" (click)="open(goal)"><svg lucideIcon="edit"></svg></button>
-              }
-            </li>
-          } @empty { <li class="empty">{{ store.live ? 'Create a goal and set aside part of a linked account’s balance.' : 'Sign in to create savings goals with linked accounts.' }}</li> }
-        </ul>
-      }
-    </section>
-    @if (editor(); as goal) {
-      <daymark-modal [title]="goal.id ? 'Edit savings goal' : 'Add savings goal'" (dismissed)="editor.set(null)">
-        <form #formElement class="form-stack workflow-form" (submit)="save($event, formElement, goal)">
-          <label class="workflow-field">Goal name<input name="name" required maxlength="100" [value]="goal.name"></label>
-          <div class="form-pair">
-            <label class="workflow-field">Target amount<input name="target" required inputmode="decimal" [value]="goal.target ? (goal.target / 100).toFixed(2) : ''"></label>
-            <label class="workflow-field">Target date<input name="deadline" type="date" [value]="goal.deadline ?? ''"></label>
-          </div>
-          <label class="workflow-field">Currency <select [value]="currency()" (change)="currency.set($any($event.target).value)">
-            @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
-          </select></label>
-          <fieldset class="workflow-fieldset"><legend>Account allocations</legend>
-            <p class="secondary">Set aside part of a balance for this goal. The money stays in the account.</p>
-            @for (account of accounts(); track account.id) {
-              <label class="allocation-row">
-                <span>{{ account.name }}<small>{{ money(available(account, goal.id), false, currency()) }} available</small></span>
-                <input inputmode="decimal" [name]="'allocation-' + account.id" [value]="goal.allocations[account.id] ? (goal.allocations[account.id] / 100).toFixed(2) : ''">
-              </label>
-            } @empty { <p class="secondary">No funding accounts in this currency.</p> }
-          </fieldset>
-          @if (editorError() || resource.error()) { <p class="form-error" role="alert">{{ editorError() || resource.error() }}</p> }
-          <div class="modal-actions">
-            @if (goal.id) {
-              @if (confirmRemove()) { <button class="button danger" type="button" [disabled]="resource.saving()" (click)="remove(goal)">Confirm removal</button> }
-              @else { <button class="text-action" type="button" (click)="confirmRemove.set(true)">Remove goal</button> }
-            }
-            <button class="button primary" type="submit" [disabled]="resource.saving()">Save goal</button>
-          </div>
-        </form>
-      </daymark-modal>
-    }
-  `,
+  imports: [Icon, Modal, PageTitle, RouterLink],
+  templateUrl: './goals.html',
+  styleUrl: './goals.css',
 })
 export default class Goals {
   readonly store = inject(PreviewStore);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly params = toSignal(this.route.paramMap, { initialValue: this.route.snapshot.paramMap });
+  readonly id = computed(() => this.params().get('goalId') ?? '');
   readonly resource = new WorkflowResource<Goal[]>(this.store, () => '/goals');
+  readonly details = new WorkflowResource<GoalDetail>(this.store, () => '/goals/' + encodeURIComponent(this.id()));
   readonly editor = signal<Goal | null>(null);
   readonly editorError = signal('');
   readonly currency = signal('USD');
+  readonly draft = signal<Record<string, FundingDraft>>({});
   readonly confirmRemove = signal(false);
   readonly money = money;
-  readonly date = dayLabel;
+  readonly date = (value: string) => dayLabel(value, {month: 'short', day: 'numeric', year: 'numeric'});
+  readonly month = (value: string) => dayLabel(value, {month: 'short', year: 'numeric'});
+  readonly shortMonth = (value: string) => dayLabel(value, {month: 'short'});
   private readonly assets = computed(() => this.store.profile().accounts.filter(account => !['credit', 'loan'].includes(account.kind)));
-  readonly currencies = computed(() => [...new Set([this.currency(), ...this.assets().map(account => account.currency ?? 'USD')])].sort());
-  readonly accounts = computed(() => this.assets().filter(account => (account.currency ?? 'USD') === this.currency()));
+  readonly currencies = computed(() => [...new Set([this.currency(), ...this.assets()
+    .map(account => account.currency ?? 'USD').filter(code => /^[A-Z]{3}$/.test(code))])].sort());
+  readonly accountChoices = computed(() => {
+    const goal = this.editor();
+    const otherGoals = (this.resource.data() ?? []).filter(row => row.id !== goal?.id);
+    return this.assets().filter(account => account.currency === this.currency()).map(account => {
+      const dedicated = otherGoals.find(row => row.linkedAccounts.includes(account.id));
+      const reserved = otherGoals.reduce((sum, row) => sum + (row.allocations[account.id] ?? 0), 0);
+      return {account, dedicated, reserved, available: Math.max(0, (account.balance ?? 0) - reserved)};
+    });
+  });
+  readonly unavailable = computed(() => {
+    const goal = this.editor();
+    if (goal?.currency !== this.currency()) return [];
+    const ids = new Set(this.accountChoices().map(row => row.account.id));
+    return goal.funding.filter(row => !ids.has(row.id));
+  });
+  readonly chart = computed(() => {
+    const rows = this.details.data()?.history ?? [];
+    const values = rows.map(row => row.amount).filter((amount): amount is number => amount !== null);
+    if (!values.length) return null;
+    const top = Math.max(...values, 0);
+    const bottom = Math.min(...values, 0);
+    const span = Math.max(top - bottom, 1);
+    const zero = -100 * bottom / span;
+    return {top, bottom, zero, rows: rows.map(row => ({
+      ...row, bottom: (Math.min(0, row.amount ?? 0) - bottom) * 100 / span,
+      height: Math.abs(row.amount ?? 0) * 100 / span,
+    }))};
+  });
 
   constructor() {
     effect(() => {
       this.store.activeId();
-      this.editor.set(null);
-      this.resource.status.set('');
-      untracked(() => void this.resource.load());
+      const id = this.id();
+      untracked(() => {
+        this.editor.set(null);
+        this.resource.status.set('');
+        void this.resource.load();
+        if (id) void this.details.load();
+      });
     });
   }
 
-  private reserved(id: string, exclude = ''): number {
-    return (this.resource.data() ?? []).reduce((sum, goal) => sum + (goal.id === exclude ? 0 : goal.allocations[id] ?? 0), 0);
+  percent(goal: Goal): number {
+    return goal.target ? Math.min(100, Math.floor(goal.saved * 100 / goal.target)) : 0;
   }
 
-  available(account: Account, goalId: string): number {
-    return Math.max(0, (account.balance ?? 0) - this.reserved(account.id, goalId));
+  remaining(goal: Goal): number {
+    return Math.max(0, goal.target - goal.saved);
   }
 
-  fundingGap(goal: Goal): boolean {
-    return Object.keys(goal.allocations).some(id => {
-      const account = this.assets().find(entry => entry.id === id);
-      return !account || (account.balance ?? 0) < this.reserved(id);
-    });
+  forecastLabel(forecast: Forecast): string {
+    if (forecast.expectedOn) return this.month(forecast.expectedOn);
+    switch (forecast.status) {
+      case 'funded': return 'Goal reached';
+      case 'flat': return 'No positive pace';
+      case 'far': return 'Beyond 50 years';
+      case 'funding-gap': return 'Check funding accounts';
+      default: return 'More history needed';
+    }
+  }
+
+  historyCaption(goal: GoalDetail): string {
+    if (goal.source === 'recorded') return 'Actual contributions recorded in Budget.';
+    if (goal.source === 'accounts') return 'Posted deposits minus withdrawals in accounts linked by full balance.';
+    return 'Link an account balance or record contributions in Budget to see your history.';
+  }
+
+  compactAmount(amount: number, currency: string): string {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency, notation: 'compact',
+      currencyDisplay: 'narrowSymbol', maximumFractionDigits: 1 }).format(amount / 100);
   }
 
   open(goal?: Goal): void {
-    const currency = goal?.currency ?? this.assets()[0]?.currency ?? 'USD';
-    this.currency.set(currency);
+    const preferred = this.assets().find(account => account.kind === 'savings' && /^[A-Z]{3}$/.test(account.currency ?? ''));
+    this.currency.set(goal?.currency ?? preferred?.currency ?? 'USD');
     this.editorError.set('');
     this.resource.error.set('');
     this.confirmRemove.set(false);
-    this.editor.set(goal ?? {id: '', name: '', currency, target: 0, deadline: null, allocations: {}, saved: 0});
+    this.draft.set(Object.fromEntries((goal?.funding ?? []).map(row => [
+      row.id, {mode: row.mode, amount: row.mode === 'allocation' ? (row.amount / 100).toFixed(2) : ''},
+    ])));
+    this.editor.set(goal ?? {id: '', name: '', currency: this.currency(), target: 0, deadline: null,
+      allocations: {}, linkedAccounts: [], funding: [], fundingGap: false, saved: 0});
+  }
+
+  setMode(id: string, mode: string): void {
+    if (mode !== 'none' && mode !== 'balance' && mode !== 'allocation') return;
+    this.draft.update(rows => ({...rows, [id]: {mode, amount: rows[id]?.amount ?? ''}}));
+  }
+
+  setAmount(id: string, amount: string): void {
+    this.draft.update(rows => ({...rows, [id]: {mode: 'allocation', amount}}));
   }
 
   async save(event: Event, form: HTMLFormElement, goal: Goal): Promise<void> {
@@ -127,22 +145,34 @@ export default class Goals {
     this.editorError.set('');
     const data = new FormData(form);
     try {
-      const allocations: Record<string, number> = {};
-      for (const account of this.accounts()) {
-        const value = String(data.get('allocation-' + account.id) ?? '').trim();
-        if (value) allocations[account.id] = minor(value);
-      }
       const target = minor(String(data.get('target')));
-      if (target <= 0 || Object.values(allocations).some(amount => amount < 0)) {
-        throw new Error('Use a positive target and nonnegative allocations.');
+      if (target <= 0) throw new Error('Enter a target greater than zero.');
+      const allocations: Record<string, number> = {};
+      const linkedAccounts: string[] = [];
+      const choices = [...this.accountChoices().map(row => row.account.id), ...this.unavailable().map(row => row.id)];
+      for (const id of choices) {
+        const row = this.draft()[id];
+        if (row?.mode === 'balance') linkedAccounts.push(id);
+        if (row?.mode === 'allocation') {
+          const amount = minor(row.amount);
+          if (amount <= 0) throw new Error('Enter a fixed amount greater than zero, or unlink the account.');
+          allocations[id] = amount;
+        }
       }
       const ok = await this.resource.save(goal.id ? 'PUT' : 'POST', '/goals' + (goal.id ? '/' + goal.id : ''),
-        { name: data.get('name'), target, deadline: data.get('deadline') || null, currency: this.currency(), allocations }, 'Goal saved.');
-      if (ok) this.editor.set(null);
+        {name: data.get('name'), target, deadline: data.get('deadline') || null, currency: this.currency(),
+          allocations, linked_accounts: linkedAccounts}, 'Goal saved.');
+      if (ok) {
+        this.editor.set(null);
+        if (this.id()) await this.details.load();
+      }
     } catch (error) { this.editorError.set(errorText(error)); }
   }
 
   async remove(goal: Goal): Promise<void> {
-    if (await this.resource.save('DELETE', '/goals/' + goal.id, undefined, 'Goal removed.')) this.editor.set(null);
+    if (await this.resource.save('DELETE', '/goals/' + goal.id, undefined, 'Goal removed.')) {
+      this.editor.set(null);
+      if (this.id()) await this.router.navigate(['/goals']);
+    }
   }
 }

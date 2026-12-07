@@ -302,6 +302,7 @@ class Goal(Base):
     target: Mapped[int] = mapped_column(BigInteger)
     deadline: Mapped[DateValue | None] = mapped_column(Date)
     allocations: Mapped[dict] = mapped_column(JSON)
+    linked_accounts: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
 
 
 class SavingsContribution(Base):

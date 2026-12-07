@@ -963,6 +963,84 @@ async def test_payoff_uses_liabilities_and_borrowed_debt_without_recording_payme
 
 
 @pytest.mark.asyncio
+async def test_goal_follows_multiple_balances_and_projects_from_completed_months(runtime):
+    from daymark.planning import month_offset
+
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    profile = f"/api/profiles/{owner[2]}"
+    path = profile + "/goals"
+    today = now().date()
+    start = month_offset(today, -2)
+    last = month_offset(today, -1)
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="goal-fixture",
+                        token_ciphertext="fixture", institution="Example Bank", status="ready")
+        db.add(item)
+        db.flush()
+        accounts = [Account(profile_id=owner[2], item_id=item.id, provider_id=name, kind=kind,
+                            name=name, balance=balance, currency=currency)
+                    for name, kind, balance, currency in (("Savings", "savings", 200_000, "USD"),
+                        ("Emergency cash", "savings", 50_000, "USD"), ("Reserve", "checking", 100_000, "USD"),
+                        ("Different currency", "savings", 50_000, "CAD"), ("Credit", "credit", 50_000, "USD"))]
+        db.add_all(accounts)
+        db.flush()
+        savings, cash, reserve, cad, card = [row.id for row in accounts]
+        deposit_events = [(savings, start, 30_000), (cash, start, 10_000), (savings, last, 30_000), (cash, last, 10_000),
+                          (cash, last, -7_000), (savings, last, 7_000), (cash, today, 100_000)]
+        for i, (account, day, amount) in enumerate(deposit_events):
+            db.add(Transaction(profile_id=owner[2], item_id=item.id, account_id=account, provider_id=f"goal-txn-{i}",
+                               date=day, merchant="Fixture", description="Fixture", amount=amount, currency="USD", pending=False))
+        db.add(Transaction(profile_id=owner[2], item_id=item.id, account_id=savings, provider_id="goal-pending",
+                           date=last, merchant="Pending", description="Pending", amount=80_000, currency="USD", pending=True))
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        headers = owner[1]
+        body = {"name": "Emergency fund", "currency": "USD", "target": 500_000, "allocations": {reserve: 10_000},
+                "linked_accounts": [savings, cash]}
+        answer = await client.post(path, json=body, headers=headers)
+        assert answer.status_code == 201
+        goal = answer.json()
+        assert goal["saved"] == 260_000 and goal["linkedAccounts"] == [savings, cash]
+        detail_path = path + "/" + goal["id"]
+        detail = (await client.get(detail_path)).json()
+        assert detail["source"] == "accounts"
+        assert [row["amount"] for row in detail["history"][-3:]] == [40_000, 40_000, 100_000]
+        assert detail["forecast"] == {"status": "estimated", "monthlyRate": 40_000, "monthsObserved": 2,
+                                      "monthsRemaining": 6, "expectedOn": month_offset(today, 6).isoformat()}
+        assert (await client.post(path, json={**body, "allocations": {}}, headers=headers)).status_code == 409
+        assert (await client.post(path, json={**body, "allocations": {savings: 50}, "linked_accounts": []},
+                                  headers=headers)).status_code == 409
+        assert (await client.post(path, json={**body, "allocations": {}, "linked_accounts": [reserve]},
+                                  headers=headers)).status_code == 409
+        for key in (cad, card):
+            assert (await client.put(detail_path, json={**body, "linked_accounts": [key]}, headers=headers)).status_code == 422
+
+        with factory.begin() as db:
+            db.get(Account, savings).balance += 20_000
+        rerendered = (await client.get(path)).json()[0]
+        assert rerendered["saved"] == 280_000
+        old_payload = {key: value for key, value in body.items() if key != "linked_accounts"}
+        assert (await client.put(detail_path, json=old_payload, headers=headers)).json()["linkedAccounts"] == [savings, cash]
+
+        budget = profile + "/budget-contributions/" + goal["id"]
+        for day, amount in [(start, 12_000), (last, 18_000)]:
+            assert (await client.put(budget, json={"month": day.isoformat()[:7], "currency": "USD",
+                                                  "contributed": amount, "planned": 999_999}, headers=headers)).status_code == 204
+        detail = (await client.get(detail_path)).json()
+        assert detail["source"] == "recorded" and detail["forecast"]["monthlyRate"] == 15_000
+        assert detail["forecast"]["monthsRemaining"] == 15 and detail["saved"] == 280_000
+
+        use_identity(client, viewer)
+        assert (await client.get(detail_path)).status_code == 404
+        use_identity(client, owner)
+        assert (await client.post(profile + "/viewers", headers=headers, json={"email": "viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        assert (await client.get(detail_path)).status_code == 200
+        assert (await client.put(detail_path, json={**body, "linked_accounts": []}, headers=viewer[1])).status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_monthly_income_flex_adjustments_and_repeating_savings(runtime):
     settings, factory = runtime
     owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
