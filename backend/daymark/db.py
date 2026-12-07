@@ -48,14 +48,21 @@ class BrowserSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
-class McpCredential(Base):
-    __tablename__ = "mcp_credentials"
+class ProfileCredentialFields:
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
     digest: Mapped[str] = mapped_column(String(64), unique=True)
     label: Mapped[str] = mapped_column(String(80))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class McpCredential(ProfileCredentialFields, Base):
+    __tablename__ = "mcp_credentials"
+
+
+class ApiCredential(ProfileCredentialFields, Base):
+    __tablename__ = "api_credentials"
 
 
 class BankItem(Base):

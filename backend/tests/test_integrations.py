@@ -16,12 +16,12 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from daymark.app import create_app
 from daymark.config import Settings
-from daymark.db import Account, Base, BankItem, Category, Profile, ReceiptObject, Transaction, TransactionPhoto, User, now, session_factory
+from daymark.db import Account, ApiCredential, Base, BankItem, Category, Profile, ReceiptObject, Transaction, TransactionPhoto, User, now, session_factory
 from daymark.ledger import sync_item
 from daymark.plaid import Plaid
 from daymark.receipt_storage import ReceiptStorage, ReceiptStorageError, clean_receipt_objects
 from daymark.receipts import backfill
-from daymark.security import COOKIE_NAME, create_oauth, create_session, csrf_token
+from daymark.security import COOKIE_NAME, create_oauth, create_session, csrf_token, digest
 from daymark.transaction_details import receipt_image
 
 
@@ -155,6 +155,77 @@ async def test_sharing_revocation_and_read_only_mcp(runtime):
         assert (await request_mcp(client, "tools/list", {}, token["token"])).status_code == 401
         use_identity(client, viewer)
         assert (await client.get(url + "/snapshot")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_rest_api_keys_are_read_only_scoped_and_distinct_from_mcp(runtime):
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    with factory.begin() as db:
+        for identity, name in ((owner, "Owner checking"), (viewer, "Viewer checking")):
+            item = BankItem(profile_id=identity[2], environment="sandbox", provider_id=identity[2],
+                            token_ciphertext="demo", institution=name, last_import_at=now())
+            db.add(item)
+            db.flush()
+            account = Account(profile_id=identity[2], item_id=item.id, provider_id="checking", name=name,
+                              kind="checking", currency="USD", balance=100_00)
+            db.add(account)
+            db.flush()
+            db.add(Transaction(profile_id=identity[2], item_id=item.id, account_id=account.id, provider_id="sample",
+                               date=date(2026, 11, 4), merchant=name, description=name, currency="USD", amount=-1200,
+                               pending=False, note="Owner-only receipt note", monarch_details={"notes": "Private"}))
+
+    profile = "/api/profiles/" + owner[2]
+    keys = profile + "/api-keys"
+    accounts = "/api/v1/accounts"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        assert (await client.get(accounts)).status_code == 401
+        use_identity(client, owner)
+        assert (await client.get(accounts)).status_code == 401
+        assert (await client.post(keys, json={"label": "Script"})).status_code == 403
+        assert (await client.post(profile + "/viewers", headers=owner[1], json={"email": "viewer@example.test"})).status_code == 201
+        created = await client.post(keys, headers=owner[1], json={"label": "Script"})
+        assert created.status_code == 201
+        assert created.headers["cache-control"] == "no-store"
+        key = created.json()
+        with factory() as db:
+            assert db.get(ApiCredential, key["id"]).digest == digest(key["key"])
+        headers = {"Authorization": "Bearer " + key["key"]}
+        token = (await client.post(profile + "/mcp-tokens", headers=owner[1], json={"label": "Hermes"})).json()
+        assert (await client.get(accounts, headers={"Authorization": "Bearer " + token["token"]})).status_code == 401
+        assert (await request_mcp(client, "tools/list", {}, key["key"])).status_code == 401
+        assert (await request_mcp(client, "tools/list", {}, token["token"])).status_code == 200
+        assert (await client.get(keys)).json() == [{"id": key["id"], "label": "Script", "expiresAt": key["expiresAt"]}]
+
+        use_identity(client, viewer)
+        assert (await client.get(keys)).status_code == 403
+        assert (await client.post(keys, headers=viewer[1], json={"label": "Forbidden"})).status_code == 403
+        assert (await client.delete(keys + "/" + key["id"], headers=viewer[1])).status_code == 403
+        client.cookies.clear()
+        discovery = (await client.get("/api/v1", headers=headers)).json()
+        assert discovery["accounts"] == accounts
+        result = await client.get(accounts, headers=headers, params={"profile_id": viewer[2]})
+        assert [row["name"] for row in result.json()] == ["Owner checking"]
+        assert result.headers["cache-control"] == "no-store"
+        assert (await client.post(accounts, headers=headers)).status_code == 405
+        assert (await client.get(profile + "/snapshot", headers=headers)).status_code == 401
+        bounds = {"start": "2026-11-01", "end": "2026-11-30"}
+        history = (await client.get(discovery["transactions"], params=bounds, headers=headers)).json()
+        assert len(history) == 1 and history[0]["merchant"] == "Owner checking"
+        assert {"note", "monarchDetails", "tags", "photos"}.isdisjoint(history[0])
+        assert (await client.get(discovery["transactions"], params={"limit": 101}, headers=headers)).status_code == 422
+        assert (await client.get(discovery["spending"], params=bounds, headers=headers)).json() == [
+            {"currency": "USD", "category": "Uncategorized", "spending": 1200}]
+        assert (await client.get(discovery["syncStatus"], headers=headers)).json()[0]["lastImportAt"]
+
+        use_identity(client, owner)
+        expired = (await client.post(keys, headers=owner[1], json={"label": "Expired"})).json()
+        with factory.begin() as db:
+            db.get(ApiCredential, expired["id"]).expires_at = now() - timedelta(days=1)
+        assert (await client.get(accounts, headers={"Authorization": "Bearer " + expired["key"]})).status_code == 401
+        assert (await client.delete(keys + "/" + key["id"], headers=owner[1])).status_code == 204
+        assert (await client.get(accounts, headers=headers)).status_code == 401
+        assert (await client.get(keys)).json() == []
 
 
 @pytest.mark.asyncio

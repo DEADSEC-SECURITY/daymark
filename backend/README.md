@@ -37,7 +37,7 @@ The worker removes unreferenced objects during the scheduled sweep. For an insta
 
 ## Hermes
 
-In **Settings → Hermes access**, create a read-only credential. Daymark shows the secret once, stores its digest, and binds it to one profile. The owner can revoke it at any time. Add the deployed HTTPS MCP URL and secret to Hermes as a Streamable HTTP server.
+In **Settings → MCP**, create an MCP bearer token and copy the MCP URL. Daymark shows the token once, stores its digest, and binds it to one profile. The owner can revoke it at any time. Add the deployed HTTPS MCP URL and token to Hermes as a Streamable HTTP server. Use **Settings → API** for script integrations. See the [read-only API contract](API.md#read-only-api).
 
 ```yaml
 mcp_servers:

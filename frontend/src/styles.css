@@ -256,9 +256,30 @@ daymark-transaction-notes { display: block; }
 
 .settings-panel { padding: 28px 29px; }
 .settings-panel > h2 { margin-bottom: 20px; }
+.settings-nav { display: flex; flex-wrap: wrap; gap: 0 4px; margin-bottom: var(--panel-gap); border-bottom: 1px solid var(--line); }
+.settings-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 clamp(11px, 1.65vw, 23px);
+  border-bottom: 2px solid transparent; color: var(--muted); font-size: .93rem; font-weight: 555; }
+.settings-nav a:hover { color: var(--ink); background: var(--sidebar); }
+.settings-nav a.active { color: var(--teal-dark); border-bottom-color: var(--teal); font-weight: 650; }
 .settings-layout { display: grid; grid-template-columns: minmax(235px, .8fr) minmax(0, 1.35fr); gap: var(--panel-gap); align-items: start; }
-.settings-layout > .settings-panel { margin-top: 0; }
-.settings-layout + .settings-panel, .settings-layout + daymark-mcp-settings { display: block; margin-top: var(--panel-gap); }
+.integration-panel { max-width: 860px; }
+.integration-intro { display: grid; gap: 6px; }
+.integration-endpoint, .integration-issued { display: grid; gap: 8px; padding: clamp(12px, 2vw, 20px); margin-block: 20px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--background); }
+.integration-endpoint a, .integration-issued button.text-action { justify-self: start; }
+.integration-endpoint code { overflow-wrap: anywhere; }
+.copy-field-label { display: inline-block; font-weight: 600; margin-bottom: 6px; }
+.copy-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; }
+.copy-field input { min-width: 0; width: 100%; min-height: 44px; padding: 7px 10px; border: 1px solid var(--strong-line);
+  border-radius: 8px; background: var(--panel); font-family: ui-monospace, monospace; font-size: .86rem; }
+.copy-field .button, .integration-form .button, .integration-credentials button { min-height: 44px; }
+.copy-field .button { gap: 6px; padding-inline: 10px; }
+.copy-field .button svg { width: 16px; height: 16px; }
+.integration-form { display: flex; align-items: flex-end; gap: 8px 12px; flex-wrap: wrap; margin-block: 12px; }
+.integration-form label { flex: 1 1 200px; }
+.integration-form .button { flex: 0 0 auto; }
+.integration-credentials strong { overflow-wrap: anywhere; }
+.integration-issued { background: var(--teal-soft); }
 .settings-heading { margin-bottom: 15px; }
 .settings-heading .button { min-height: 36px; padding: 6px 12px; font-size: .87rem; }
 .settings-caption { margin-top: 19px; color: var(--muted); }

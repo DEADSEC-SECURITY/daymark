@@ -39,12 +39,31 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | POST /api/profiles/{profile}/reports/query | Run a filtered posted-transaction report and compare the preceding period |
 | GET or POST /api/profiles/{profile}/saved-reports | List or create named report filters |
 | PUT or DELETE /api/profiles/{profile}/saved-reports/{report} | Update or remove a named report |
+| POST /api/profiles/{profile}/api-keys | Issue a profile-scoped API key, returned once |
+| GET /api/profiles/{profile}/api-keys | List the owner's active API keys without their secrets |
+| DELETE /api/profiles/{profile}/api-keys/{key} | Revoke an API key |
 | POST /api/profiles/{profile}/mcp-tokens | Issue a scoped credential, returned once |
 | GET /api/profiles/{profile}/mcp-tokens | List the owner's credentials without their secrets |
 | DELETE /api/profiles/{profile}/mcp-tokens/{token} | Revoke a credential |
 | POST /mcp | Run the read-only MCP over Streamable HTTP using a Daymark bearer token |
 
 Anonymous requests receive HTTP 401. A nonexistent or inaccessible profile receives HTTP 404. Viewers get HTTP 403 from owner operations on a profile they can view. External provider failures return a safe error. Auth responses and financial data use no-store.
+
+## Read-only API
+
+In **Settings → API**, create an API key and copy the API base URL. Send `Authorization: Bearer <API key>` with each request. The key determines the profile. API keys are accepted under `/api/v1` and MCP bearer tokens are accepted at `/mcp`. Browser routes use the signed-in session.
+
+| GET route | Result |
+| --- | --- |
+| `/api/v1` | Relative paths to the available read endpoints |
+| `/api/v1/accounts` | Accounts and last recorded balances |
+| `/api/v1/transactions` | Ledger entries with optional inclusive `start`, `end`, `limit` (1–100), and `offset` |
+| `/api/v1/spending` | Posted outflows by currency and category. Requires inclusive `start` and `end`. |
+| `/api/v1/sync-status` | Last successful import and upstream update per institution |
+
+Use `YYYY-MM-DD` dates. Amounts are in minor currency units. Read endpoints do not return attached photos or private notes.
+
+## Browser workflows
 
 Category management uses POST /categories, PATCH or DELETE /categories/{category}, and POST /categories/{category}/move under the profile route. Rule management uses POST /rules, PUT or DELETE /rules/{rule}, and POST /rules/apply. Every mutation is owner-only. Invalid or cross-profile category and rule references are rejected. GET /rules/{rule}/preview returns a fingerprint and the matches for that rule. POST /rules/{rule}/apply accepts the fingerprint as `preview` and returns 409 if the matches or rule changed. Manual category choices and splits are preserved.
 
