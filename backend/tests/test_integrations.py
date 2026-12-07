@@ -304,6 +304,42 @@ async def test_health_and_travel_rewards_catalog_migrates_existing_profiles(runt
 
 
 @pytest.mark.asyncio
+async def test_category_icons_are_persistent_and_restricted_to_profile_owner(runtime):
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    profile = f"/api/profiles/{owner[2]}"
+    categories = profile + "/categories"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        current = (await client.get(profile + "/snapshot")).json()["categories"]
+        groceries = next(category for category in current if category["name"] == "Groceries")
+        assert groceries["icon"] is None
+        endpoint = f"{categories}/{groceries['id']}"
+        icon = {"name": "Groceries", "icon": "shopping-cart"}
+        assert (await client.patch(endpoint, headers=owner[1], json=icon)).json()["icon"] == "shopping-cart"
+        renamed = await client.patch(endpoint, headers=owner[1], json={"name": "Weekly groceries"})
+        assert renamed.json()["icon"] == "shopping-cart"
+        assert (await client.patch(endpoint, headers=owner[1], json={**icon, "icon": "<svg>"})).status_code == 422
+
+        created = await client.post(categories, headers=owner[1], json={
+            "name": "Office", "group": True, "icon": "briefcase-business",
+        })
+        assert created.status_code == 201
+        group = created.json()
+        assert group["icon"] == "briefcase-business"
+        assert (await client.post(profile + "/viewers", headers=owner[1], json={"email": "viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        shared = (await client.get(profile + "/snapshot")).json()["categories"]
+        assert {c["id"]: c["icon"] for c in shared if c["icon"]} == {
+            groceries["id"]: "shopping-cart", group["id"]: "briefcase-business",
+        }
+        assert (await client.patch(endpoint, headers=viewer[1], json=icon)).status_code == 403
+        use_identity(client, owner)
+        cleared = await client.patch(endpoint, headers=owner[1], json={"name": "Weekly groceries", "icon": None})
+        assert cleared.json()["icon"] is None
+
+
+@pytest.mark.asyncio
 async def test_account_snapshot_identifies_crypto_by_provider_subtype(runtime):
     settings, factory = runtime
     owner = login(runtime, "owner")

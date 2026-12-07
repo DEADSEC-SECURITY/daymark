@@ -348,7 +348,7 @@ def sync_item(factory, plaid, item_id):
 
 def category_json(category):
     return {"id": category.id, "name": category.name, "parentId": category.parent_id, "kind": category.kind,
-            "group": category.group, "tone": category.tone}
+            "group": category.group, "tone": category.tone, "icon": category.icon}
 
 
 def rule_json(rule):

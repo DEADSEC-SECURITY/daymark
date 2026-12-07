@@ -16,6 +16,7 @@ class CategoryInput(BaseModel):
     parent_id: str | None = None
     kind: Literal["income", "expense", "transfer"] = "expense"
     group: bool = False
+    icon: str | None = Field(default=None, max_length=40, pattern=r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 
 
 class CategoryMove(BaseModel):
@@ -68,7 +69,7 @@ def mount_settings_routes(app, Database, ReadUser, WriteUser):
         name = body.name.strip()
         check_name(name, rows)
         row = Category(profile_id=profile_id, name=name, parent_id=body.parent_id,
-                       kind=kind, group=body.group, position=(rows[-1].position + 1 if rows else 0))
+                       kind=kind, group=body.group, icon=body.icon, position=(rows[-1].position + 1 if rows else 0))
         db.add(row)
         db.commit()
         return category_json(row)
@@ -80,6 +81,8 @@ def mount_settings_routes(app, Database, ReadUser, WriteUser):
         name = body.name.strip()
         check_name(name, siblings(db, profile_id, row.parent_id, row.kind, row.id))
         row.name = name
+        if "icon" in body.model_fields_set:
+            row.icon = body.icon
         db.commit()
         return category_json(row)
 

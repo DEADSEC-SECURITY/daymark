@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { CategorySymbol } from './category-symbol';
 import { categoryLabel, money } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
@@ -17,7 +18,7 @@ const allModes = [
 
 @Component({
   selector: 'daymark-reports',
-  imports: [Icon, Modal, PageTitle, ReportChart, RouterLink],
+  imports: [CategorySymbol, Icon, Modal, PageTitle, ReportChart, RouterLink],
   templateUrl: './reports.html',
   styleUrl: './reports.css',
 })
@@ -52,6 +53,10 @@ export default class Reports {
   });
   readonly report = computed(() => this.active()?.value ?? null);
   readonly applied = computed(() => this.active()?.filters ?? null);
+  readonly categoryGrouping = computed(() => {
+    const group = this.applied()?.group;
+    return group === 'category' || group === 'category_group';
+  });
   readonly changedFilters = computed(() => JSON.stringify(this.filters()) !== JSON.stringify(this.applied()));
   readonly loading = signal(false);
   readonly error = signal('');
@@ -135,8 +140,12 @@ export default class Reports {
   }
 
   categoryName(id: string): string {
-    const category = this.store.profile().categories.find(entry => entry.id === id);
+    const category = this.categoryEntry(id);
     return category?.group ? category.name : categoryLabel(this.store.profile().categories, id);
+  }
+
+  categoryEntry(id: string | null) {
+    return this.store.profile().categories.find(entry => entry.id === id);
   }
 
   groupLabel(): string {

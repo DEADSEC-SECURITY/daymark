@@ -1,10 +1,10 @@
 import { Component, input, output } from '@angular/core';
-import { Icon } from './icon';
+import { CategorySymbol } from './category-symbol';
 import { dateLabel, money, type Profile, type Transaction } from './finance';
 
 @Component({
   selector: 'daymark-transaction-table',
-  imports: [Icon],
+  imports: [CategorySymbol],
   template: `
     @if (rows().length) {
       <table class="transaction-table" [class.detail-open]="!!selected()" [attr.aria-label]="label()">
@@ -17,10 +17,10 @@ import { dateLabel, money, type Profile, type Transaction } from './finance';
                 <button type="button" class="merchant-button" [attr.aria-label]="'View ' + row.merchant + ' transaction details'"
                   [attr.aria-pressed]="selected() ? selected() === row.id : null"
                   (click)="$event.stopPropagation(); picked.emit(row.id)">
-                  <svg [lucideIcon]="row.icon"></svg>
+                  @let entry = category(row);
+                  <daymark-category-symbol [category]="entry" [size]="20" />
                   <span><strong>{{ row.merchant }}</strong>
-                    <small><i class="category-dot" [attr.data-tone]="category(row)?.tone ?? 'stone'" aria-hidden="true"></i>
-                      {{ category(row)?.name ?? 'Uncategorized' }}@if (row.pending && showPending()) { · Pending }
+                    <small>{{ entry?.name ?? 'Uncategorized' }}@if (row.pending && showPending()) { · Pending }
                     </small>
                     <small class="transaction-compact-date">{{ dateLabel(row.date) }}</small>
                   </span>

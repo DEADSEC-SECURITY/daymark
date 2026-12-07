@@ -10,6 +10,7 @@ export interface Category {
   name: string;
   parentId: string | null;
   tone: string;
+  icon?: string | null;
   kind: CategoryKind;
   group?: boolean;
 }

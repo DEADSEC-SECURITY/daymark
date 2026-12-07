@@ -145,16 +145,11 @@ small { font-size: .85em; color: var(--muted); }
 .transaction-table tbody tr.selected-row td:first-child { border-radius: 7px 0 0 7px; }
 .transaction-table tbody tr.selected-row td:last-child { border-radius: 0 7px 7px 0; }
 .merchant-button { display: flex; align-items: center; width: 100%; gap: clamp(8px,1.65vw,25px); min-width: 0; padding: 0 5px; text-align: left; border: 0; background: transparent; }
-.merchant-button > svg { width: clamp(19px,2vw,28px); height: clamp(19px,2vw,28px); color: var(--muted); }
+.merchant-button > daymark-category-symbol { width: clamp(19px,2vw,28px); }
 .merchant-button > span { min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
 .merchant-button small { display: flex; align-items: center; gap: 7px; }
 .merchant-button .transaction-compact-date { display: none; }
-.category-dot { display: inline-block; flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: #a5a8ab; }
-.category-dot[data-tone="clay"] { background: #bd7865; }
-.category-dot[data-tone="teal"] { background: #479a84; }
-.category-dot[data-tone="lavender"] { background: #8f9fca; }
-.category-dot[data-tone="aqua"] { background: #69a5a7; }
-.category-dot[data-tone="blue"] { background: #779ac2; }
+.category-with-icon { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 
 .account-layout { display: grid; grid-template-columns: minmax(0,.42fr) minmax(0,.58fr); gap: var(--panel-gap); align-items: start; }
 .account-detail { position: sticky; top: 20px; }
@@ -285,8 +280,8 @@ daymark-transaction-notes { display: block; }
 .category-tree ul li { min-height: 34px; font-size: .88rem; }
 .category-kind { font-size: .78rem; color: var(--muted); margin: 20px 0 3px; }
 .category-disclosure { display: flex; align-items: center; gap: 7px; padding: 4px 0; background: transparent; border: 0; color: inherit; cursor: pointer; text-align: left; }
-.category-disclosure svg { width: 15px; height: 15px; padding: 2px; flex-shrink: 0; transform: rotate(-90deg); }
-.category-disclosure[aria-expanded="true"] svg { transform: rotate(0); }
+.category-disclosure > svg { width: 15px; height: 15px; padding: 2px; flex-shrink: 0; transform: rotate(-90deg); }
+.category-disclosure[aria-expanded="true"] > svg { transform: rotate(0); }
 .category-disclosure .secondary { font-size: .76rem; }
 .category-line, .rule-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .category-line > :first-child, .rule-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
@@ -464,9 +459,8 @@ daymark-transaction-notes { display: block; }
   .account-activity li { grid-template-columns: minmax(0,1fr) auto; }
   .account-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .merchant-button { gap: 5px; padding-left: 0; }
-  .merchant-button > svg { width: 16px; height: 16px; }
+  .merchant-button > daymark-category-symbol svg { width: 16px; height: 16px; }
   .merchant-button small { gap: 3px; }
-  .category-dot { width: 7px; height: 7px; }
   .text-action svg { width: 15px; height: 15px; }
   .sharing-table { font-size: .82rem; }
   .sharing-table .person .avatar { display: none; }

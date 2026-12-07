@@ -1,5 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
+import { CategoryIconPicker } from './category-icon-picker';
+import { CategorySymbol } from './category-symbol';
 import { Icon } from './icon';
 import { categoryLabel, type Category, type CategoryKind } from './finance';
 import { PreviewStore } from './preview-store';
@@ -9,7 +11,7 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
 
 @Component({
   selector: 'daymark-categories',
-  imports: [Modal, Icon, NgTemplateOutlet],
+  imports: [Modal, Icon, CategoryIconPicker, CategorySymbol, NgTemplateOutlet],
   template: `
     <section class="panel settings-panel" aria-labelledby="settings-categories">
       <header class="panel-heading settings-heading">
@@ -28,20 +30,23 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
                 @if (entry.group) {
                   <button type="button" class="category-disclosure" [attr.aria-expanded]="expanded().has(entry.id)"
                     [attr.aria-label]="entry.name + ' categories'" (click)="toggle(entry.id)">
-                    <svg lucideIcon="chevron-down"></svg><strong>{{ entry.name }}</strong>
+                    <svg lucideIcon="chevron-down"></svg>
+                    <strong><daymark-category-symbol [category]="entry" />{{ entry.name }}</strong>
                     <span class="secondary">{{ children(entry.id).length + (entry.id === 'other' ? 1 : 0) }}</span>
                   </button>
                 } @else {
-                  <strong>{{ entry.name }}</strong>
+                  <strong><daymark-category-symbol [category]="entry" />{{ entry.name }}</strong>
                 }
                 <ng-container [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ $implicit: entry }" />
               </div>
               @if (entry.group && expanded().has(entry.id)) {
                 <ul>
-                  @if (entry.id === 'other') { <li class="category-line">Uncategorized</li> }
+                  @if (entry.id === 'other') {
+                    <li class="category-line"><span class="category-with-icon"><daymark-category-symbol />Uncategorized</span></li>
+                  }
                   @for (child of children(entry.id); track child.id) {
                     <li class="category-line">
-                      <span>{{ child.name }}</span>
+                      <span class="category-with-icon"><daymark-category-symbol [category]="child" />{{ child.name }}</span>
                       <ng-container [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ $implicit: child }" />
                     </li>
                   }
@@ -49,7 +54,9 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
               }
             </li>
           }
-          @if (type.id === 'expense' && !hasOther()) { <li class="category-line">Uncategorized</li> }
+          @if (type.id === 'expense' && !hasOther()) {
+            <li class="category-line"><span class="category-with-icon"><daymark-category-symbol />Uncategorized</span></li>
+          }
         </ul>
       }
       <p class="change-status" role="status">{{ status() }}</p>
@@ -124,7 +131,7 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
           @default {
             <form class="form-stack" (submit)="save($event, name.value, type.value)">
               <label>{{ creatingGroup() || entry?.group ? 'Group name' : 'Category name' }}
-                <input #name type="text" [value]="entry?.name ?? ''" maxlength="48" required autocomplete="off" autofocus>
+                <input #name type="text" [value]="draftName()" (input)="draftName.set(name.value)" maxlength="48" required autocomplete="off" autofocus>
               </label>
               @if (!entry && !creatingGroup()) {
                 <label>Group<span class="select-wrap"><select (change)="selectDestination($event)">
@@ -134,13 +141,14 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
                   }
                 </select><svg lucideIcon="chevron-down"></svg></span></label>
               }
-              <label [hidden]="entry || destination()">Type<span class="select-wrap"><select #type>
+              <label [hidden]="entry || destination()">Type<span class="select-wrap"><select #type (change)="setDraftKind(type.value)">
                 @for (kind of kinds; track kind.id) { <option [value]="kind.id" [selected]="kind.id === 'expense'">{{ kind.label }}</option> }
               </select><svg lucideIcon="chevron-down"></svg></span></label>
+              <daymark-category-icon-picker [category]="iconDraft()" (picked)="draftIcon.set($event)" />
               @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
               <div class="modal-actions">
                 <button class="button" type="button" (click)="close()">Cancel</button>
-                <button class="button primary" type="submit">{{ entry ? 'Save name' : title() }}</button>
+                <button class="button primary" type="submit">{{ entry ? 'Save changes' : title() }}</button>
               </div>
             </form>
           }
@@ -158,10 +166,17 @@ export class Categories {
   readonly action = signal<CategoryAction | null>(null);
   readonly selected = signal<Category | null>(null);
   readonly creatingGroup = signal(false);
+  readonly draftName = signal('');
+  readonly draftKind = signal<CategoryKind>('expense');
+  readonly draftIcon = signal<string | null>(null);
   readonly destination = signal('');
   readonly position = signal('');
   readonly error = signal('');
   readonly status = signal('');
+  readonly iconDraft = computed(() => ({
+    name: this.draftName(), icon: this.draftIcon(), group: this.selected()?.group ?? this.creatingGroup(),
+    kind: this.selected()?.kind ?? this.store.groups().find(group => group.id === this.destination())?.kind ?? this.draftKind(),
+  }));
   readonly title = computed(() => {
     const label = this.selected()?.group || this.creatingGroup() ? 'group' : 'category';
     const action = this.action();
@@ -214,6 +229,9 @@ export class Categories {
     this.status.set('');
     this.selected.set(entry);
     this.creatingGroup.set(group);
+    this.draftName.set(entry?.name ?? '');
+    this.draftKind.set(entry?.kind ?? 'expense');
+    this.draftIcon.set(entry?.icon ?? null);
     this.destination.set(entry?.parentId ?? '');
     const current = entry?.parentId ? this.children(entry.parentId) : entry ? this.roots(entry.kind) : [];
     this.position.set(entry ? current[current.findIndex((sibling) => sibling.id === entry.id) + 1]?.id ?? '' : '');
@@ -233,14 +251,18 @@ export class Categories {
     this.position.set((event.target as HTMLSelectElement).value);
   }
 
+  setDraftKind(type: string): void {
+    this.draftKind.set(this.kinds.find(choice => choice.id === type)?.id ?? 'expense');
+  }
+
   async save(event: Event, name: string, type: string): Promise<void> {
     event.preventDefault();
     const entry = this.selected();
     const kind = entry?.kind ?? this.kinds.find((choice) => choice.id === type)?.id ?? 'expense';
     const group = entry?.group ?? this.creatingGroup();
     const parent = this.destination();
-    const error = await this.store.saveCategory(name, parent || null, kind, group, entry?.id);
-    this.finish(error, entry ? 'Name saved.' : group ? 'Group added.' : 'Category added.', parent);
+    const error = await this.store.saveCategory(name, parent || null, kind, group, this.draftIcon(), entry?.id);
+    this.finish(error, entry ? (entry.group ? 'Group updated.' : 'Category updated.') : group ? 'Group added.' : 'Category added.', parent);
   }
 
   async move(event: Event, entry: Category): Promise<void> {
