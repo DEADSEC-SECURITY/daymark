@@ -12,6 +12,15 @@ import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
 import { viewportMatches } from './viewport';
 
+const accountSections = [
+  { kind: 'credit', title: 'Credit cards' },
+  { kind: 'checking', title: 'Bank accounts' },
+  { kind: 'savings', title: 'Savings' },
+  { kind: 'investment', title: 'Investments' },
+  { kind: 'loan', title: 'Loans & other credit' },
+  { kind: 'other', title: 'Other accounts' },
+] as const;
+
 @Component({
   selector: 'daymark-accounts',
   imports: [BalanceHistory, CardRewardEditor, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
@@ -24,16 +33,23 @@ import { viewportMatches } from './viewport';
     <div class="account-layout">
       <section class="panel account-picker">
         <h2>{{ store.isOwner() ? 'Your accounts' : 'Shared accounts' }}</h2>
-        <ul class="account-list">
-          @for (account of store.profile().accounts; track account.id) {
-            <li><button type="button" class="account-row" [class.active]="account.id === selected()?.id"
-                [attr.aria-pressed]="account.id === selected()?.id" (click)="selection.set(account.id)">
-              <svg [lucideIcon]="accountIcon(account.kind)"></svg>
-              <span class="account-name"><strong>{{ account.name }}</strong><small>{{ account.institution }} · ••{{ account.mask }}</small></span>
-              <strong class="amount">{{ account.balance === null ? '—' : money(account.balance, false, account.currency) }}</strong>
-            </button></li>
-          } @empty { <li class="empty">No accounts connected yet.</li> }
-        </ul>
+        @for (section of sections(); track section.kind) {
+          <section class="account-section" [attr.aria-labelledby]="'account-group-' + section.kind">
+            <h3 [id]="'account-group-' + section.kind">{{ section.title }}</h3>
+            <ul class="account-list">
+              @for (account of section.accounts; track account.id) {
+                <li><button type="button" class="account-row" [class.active]="account.id === selected()?.id"
+                    [attr.aria-pressed]="account.id === selected()?.id" (click)="selection.set(account.id)">
+                  <svg [lucideIcon]="accountIcon(section.kind)"></svg>
+                  <span class="account-name"><strong>{{ account.name }}</strong>
+                    <small>{{ account.institution }}@if (account.mask) { · ••{{ account.mask }} }</small>
+                  </span>
+                  <strong class="amount">{{ account.balance === null ? '—' : money(account.balance, false, account.currency) }}</strong>
+                </button></li>
+              }
+            </ul>
+          </section>
+        } @empty { <p class="empty">No accounts connected yet.</p> }
       </section>
       @if (selected(); as account) {
         @if (phoneLayout()) {
@@ -127,10 +143,23 @@ export default class Accounts {
   readonly isCreditCard = isCreditCard;
   readonly selection = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('selected'));
   readonly phoneLayout = viewportMatches('(max-width: 640px)');
+  readonly sections = computed(() => {
+    const accountsByKind = new Map<Account['kind'], Account[]>();
+    for (const account of this.store.profile().accounts) {
+      const kind = account.kind === 'credit' && !isCreditCard(account) ? 'loan' : account.kind;
+      const accounts = accountsByKind.get(kind) ?? [];
+      accounts.push(account);
+      accountsByKind.set(kind, accounts);
+    }
+    return accountSections.flatMap(section => {
+      const accounts = accountsByKind.get(section.kind);
+      return accounts ? [{ ...section, accounts }] : [];
+    });
+  });
   readonly selected = computed(() => {
     const entries = this.store.profile().accounts;
     const selected = entries.find((account) => account.id === this.selection());
-    return selected ?? (this.phoneLayout() ? null : entries.find((account) => account.kind === 'credit') ?? entries[0] ?? null);
+    return selected ?? (this.phoneLayout() ? null : this.sections()[0]?.accounts[0] ?? null);
   });
   readonly activity = computed(() => this.store.profile().transactions.filter((row) => row.accountId === this.selected()?.id).slice(0, 3));
   readonly syncing = signal(false);

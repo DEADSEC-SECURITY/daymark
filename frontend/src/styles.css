@@ -159,9 +159,11 @@ small { font-size: .85em; color: var(--muted); }
 .account-layout { display: grid; grid-template-columns: minmax(0,.42fr) minmax(0,.58fr); gap: var(--panel-gap); align-items: start; }
 .account-detail { position: sticky; top: 20px; }
 .account-picker, .account-detail { padding: clamp(17px, 2vw, 28px); }
-.account-picker h2 { margin-bottom: 21px; }
-.account-list { display: grid; gap: 5px; }
-.account-list li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.account-picker h2 { margin-bottom: 19px; }
+.account-section + .account-section { margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--line); }
+.account-section h3 { padding-inline: 7px; margin-bottom: 4px; color: var(--muted); font-size: .94rem; letter-spacing: 0; }
+.account-list li { padding-block: 3px; }
+.account-list li + li { border-top: 1px solid var(--line); }
 .account-row { border: 0; position: relative; width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 13px; padding: 11px 7px; min-height: 70px; text-align: left; background: transparent; border-radius: 8px; }
 .account-row:hover { background: #f1efed; }
 .account-row.active { background: var(--teal-soft); }

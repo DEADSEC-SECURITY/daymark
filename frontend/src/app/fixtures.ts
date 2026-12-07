@@ -77,5 +77,7 @@ export const importableAccounts: Account[] = [
 
 export function accountIcon(kind: Account['kind']): Transaction['icon'] {
   if (kind === 'credit') return 'credit-card';
+  if (kind === 'investment') return 'reports';
+  if (kind === 'loan') return 'accounts';
   return kind === 'savings' ? 'piggy-bank' : 'wallet';
 }
