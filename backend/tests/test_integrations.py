@@ -903,6 +903,66 @@ async def test_debt_contacts_interest_documents_and_private_sharing(runtime, pho
 
 
 @pytest.mark.asyncio
+async def test_payoff_uses_liabilities_and_borrowed_debt_without_recording_payments(runtime):
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    profile = f"/api/profiles/{owner[2]}"
+    payoff = profile + "/debt-payoff"
+    today = now().date().isoformat()
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="payoff-fixture",
+                        token_ciphertext="fixture", institution="Example Bank", status="ready")
+        db.add(item)
+        db.flush()
+        card = Account(profile_id=owner[2], item_id=item.id, provider_id="card", kind="credit", name="Example Card",
+                       provider_subtype="credit card", balance=100_000, currency="USD")
+        db.add_all([card, Account(profile_id=owner[2], item_id=item.id, provider_id="credit", kind="credit",
+                                 name="Overpaid Card", balance=-100, currency="USD")])
+        db.flush()
+        card_id = card.id
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        headers = owner[1]
+        manual = await client.post(profile + "/accounts/manual", headers=headers, json={
+            "request_id": str(uuid4()), "name": "Family auto loan", "kind": "loan", "currency": "CAD",
+            "opening_date": today, "opening_balance": 300_000,
+        })
+        assert manual.status_code == 201
+        manual_id = manual.json()["id"]
+        response = await client.post(profile + "/accounts/" + manual_id + "/manual-entries", headers=headers, json={
+            "request_id": str(uuid4()), "kind": "deposit", "date": today, "description": "Actual payment", "amount": 10_000,
+        })
+        assert response.status_code == 201 and response.json()["transaction"]["transfer"]
+        for direction in ("lent", "borrowed"):
+            response = await client.put(profile + "/debts/" + str(uuid4()), headers=headers, json={
+                "counterparty": direction.title(), "direction": direction, "currency": "USD",
+                "principal": 20_000, "opened_on": today,
+            })
+            assert response.status_code == 204
+        rows = {row["name"]: row for row in (await client.get(payoff)).json()}
+        assert set(rows) == {"Example Card", "Overpaid Card", "Family auto loan", "Borrowed"}
+        assert rows["Family auto loan"]["balance"] == 290_000
+        card_path = payoff + "/account/" + card_id
+        config = {"apr_bps": 2400, "minimum": 10_000, "planned": 15_000}
+        assert (await client.put(card_path, headers=headers, json={**config, "planned": 5_000})).status_code == 422
+        assert (await client.put(card_path, headers=headers, json=config)).status_code == 204
+        result = await client.post(payoff + "/simulation", headers=headers, json={"currency": "USD", "monthly_extra": 5000})
+        assert result.status_code == 200
+        comparison = result.json()
+        assert comparison["startingBalance"] == 100_000 and comparison["scheduledMonthly"] == 15_000
+        assert comparison["excluded"] == [rows["Borrowed"]["key"]]
+        assert comparison["scenarios"][0]["months"] > comparison["scenarios"][1]["months"]
+        assert (await client.get(profile + "/snapshot")).json()["transactions"][0]["description"] == "Actual payment"
+        assert (await client.put(card_path, headers=headers, json={**config, "excluded": True})).status_code == 204
+        assert (await client.post(payoff + "/simulation", headers=headers, json={"currency": "USD"})).status_code == 422
+        assert (await client.post(profile + "/viewers", headers=headers, json={"email": "viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        assert (await client.get(payoff)).status_code == 403
+        assert (await client.post(payoff + "/simulation", headers=viewer[1], json={"currency": "USD"})).status_code == 403
+        assert (await client.put(card_path, headers=viewer[1], json=config)).status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_monthly_income_flex_adjustments_and_repeating_savings(runtime):
     settings, factory = runtime
     owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]

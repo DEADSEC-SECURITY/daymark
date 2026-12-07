@@ -6,6 +6,8 @@ Use **Recurring** to confirm patterns in posted activity and see an estimated sc
 
 Use **Debts** to track personal loans, daily simple interest, and repayments by person. In **Debts → People**, link a contact with the verified email they use to sign in to Daymark. When you share a debt, that person sees a read-only ledger and an unread notice in **Debts → Shared with me**. Notes and attached contracts stay private to the owner.
 
+In **Debts → Payoff planner**, linked credit and loan accounts appear alongside manual accounts and personal loans you owe. Add APR and statement payment amounts to compare scheduled payments, avalanche, and snowball. Compare extra monthly payments or a one-time extra payment to see projected payoff dates and interest. Simulations do not create payments or update budgets.
+
 In **Reports**, switch between Cash Flow, Spending, and Income. Use the flow diagram to see where money went, or use trend bars to compare months. Donut, ranked bar, and treemap views show which groups account for the most spending or income. Select a chart segment or breakdown row to open its transactions. Saved reports keep the chosen chart, grouping, and filters.
 
 In **Settings → Categories**, edit a group or category to choose a different icon. The icon appears in the category list, transactions, budget, and category report breakdowns.

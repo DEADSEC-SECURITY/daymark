@@ -109,6 +109,10 @@ class Account(Base):
     provider_subtype: Mapped[str | None] = mapped_column(String(48))
     balance: Mapped[int | None] = mapped_column(BigInteger)
     currency: Mapped[str] = mapped_column(String(12))
+    payoff_apr_bps: Mapped[int | None]
+    payoff_minimum: Mapped[int | None] = mapped_column(BigInteger)
+    payoff_planned: Mapped[int | None] = mapped_column(BigInteger)
+    payoff_excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "item_id"], ["bank_items.profile_id", "bank_items.id"], ondelete="CASCADE"),
         UniqueConstraint("item_id", "provider_id"),
@@ -334,6 +338,9 @@ class PersonalDebt(Base):
     person_id: Mapped[str | None] = mapped_column(String(36))
     interest_bps: Mapped[int] = mapped_column(default=0, server_default="0")
     grace_through: Mapped[DateValue | None] = mapped_column(Date)
+    payoff_minimum: Mapped[int | None] = mapped_column(BigInteger)
+    payoff_planned: Mapped[int | None] = mapped_column(BigInteger)
+    payoff_excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     repayments: Mapped[list["DebtRepayment"]] = relationship(
         lazy="selectin", cascade="all, delete-orphan", passive_deletes=True,
         order_by=lambda: (DebtRepayment.paid_on.desc(), DebtRepayment.id),

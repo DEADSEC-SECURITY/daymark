@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { DebtPayoff } from './debt-payoff';
 import { money } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
@@ -6,7 +7,7 @@ import { Modal, PageTitle } from './ui';
 import { dateKey, dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
 
 type Direction = 'lent' | 'borrowed';
-type DebtTab = 'open' | 'settled' | 'shared' | 'people';
+type DebtTab = 'payoff' | 'open' | 'settled' | 'shared' | 'people';
 interface Person { id: string; name: string; linked: boolean; email: string | null }
 interface DebtDocument { id: string; name: string }
 interface Repayment {
@@ -55,7 +56,7 @@ function matchScore(name: string, query: string): number {
 
 @Component({
   selector: 'daymark-debts',
-  imports: [Icon, Modal, PageTitle],
+  imports: [DebtPayoff, Icon, Modal, PageTitle],
   templateUrl: './debts.html',
   styleUrl: './debts.css',
 })
@@ -85,12 +86,12 @@ export default class Debts {
   readonly exactMatch = computed(() => this.matches().find(person => normalize(person.name) === normalize(this.personSearch())));
   readonly unreadCount = computed(() => this.shared.data()?.filter(entry => entry.unread).length ?? 0);
   readonly tabs: {id: DebtTab; title: string}[] = [
-    {id: 'open', title: 'Open'}, {id: 'settled', title: 'Settled'},
+    {id: 'payoff', title: 'Payoff planner'}, {id: 'open', title: 'Personal loans'}, {id: 'settled', title: 'Settled'},
     {id: 'shared', title: 'Shared with me'}, {id: 'people', title: 'People'},
   ];
   readonly repaymentEdit = signal<Repayment | null>(null);
   readonly confirmRemove = signal(false);
-  readonly tab = signal<DebtTab>('open');
+  readonly tab = signal<DebtTab>('payoff');
   readonly error = signal('');
   readonly today = dateKey();
   readonly displayDate = (value: string) => dayLabel(value, {month: 'short', day: 'numeric', year: 'numeric'});
@@ -120,7 +121,7 @@ export default class Debts {
       const owner = this.store.isOwner();
       untracked(() => {
         this.close();
-        this.tab.set('open');
+        this.tab.set('payoff');
         this.personFilter.set(null);
         this.resource.status.set('');
         if (owner) {
@@ -174,6 +175,7 @@ export default class Debts {
   }
 
   openEditor(entry?: Debt): void {
+    if (this.tab() === 'payoff') this.tab.set('open');
     this.error.set('');
     this.resource.error.set('');
     this.confirmRemove.set(false);

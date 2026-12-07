@@ -1,0 +1,52 @@
+.payoff { display: grid; gap: 22px; margin-block-start: 15px; }
+.payoff-toolbar, .payoff-chart figcaption, .payoff-chart-labels { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.payoff-toolbar p, .payoff-planner p { margin: 0; color: var(--muted); }
+.payoff-totals { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; padding: 14px; background: var(--background); border-radius: 10px; }
+.payoff-totals strong { white-space: normal; overflow-wrap: anywhere; }
+.payoff-currency { width: min(100%, 13rem); }
+.payoff-accounts { margin-block-start: 8px; }
+.payoff-accounts > li { display: grid; grid-template-columns: minmax(130px,2fr) minmax(68px,1fr) minmax(43px,.55fr) minmax(79px,1fr) auto auto; gap: 10px; }
+.payoff-name { min-width: 0; overflow-wrap: anywhere; }
+.payoff-name small, .payoff-row-label { display: block; font-size: .76rem; color: var(--muted); }
+.payoff-state { justify-self: start; font-size: .79rem; color: var(--muted); }
+.payoff-state.included { color: var(--teal-dark); }
+.payoff-planner { border-block-start: 1px solid var(--line); padding-top: 16px; display: grid; gap: 13px; }
+.payoff-planner header p { margin-top: 5px; }
+.payoff-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) auto; align-items: end; gap: 10px; }
+.payoff-scenarios { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.payoff-scenario { display: flex; flex-direction: column; align-items: start; gap: 6px; min-width: 0; padding: 14px;
+  border: 1px solid var(--line); border-radius: 9px; text-align: start; color: inherit; background: var(--panel); overflow-wrap: anywhere; }
+.payoff-scenario[aria-pressed="true"] { border-color: var(--scenario-color); }
+.scenario-name { display: flex; gap: 7px; align-items: center; font-weight: 640; }
+.scenario-name::before { content: ''; border-radius: 50%; width: 8px; height: 8px; background: var(--scenario-color); }
+.payoff-scenario strong { font-size: clamp(1rem,2vw,1.3rem); }
+.payoff-scenario small { color: var(--muted); }
+.payoff-scenario > small:first-of-type { min-block-size: 2.6em; }
+.payoff-chart { margin: 0; border-radius: 8px; background: var(--background); padding: 12px; }
+.payoff-chart figcaption { margin-bottom: 7px; }
+.payoff-chart svg { width: 100%; height: clamp(100px,22vw,200px); overflow: visible; }
+.payoff-chart path, .payoff-chart polyline { fill: none; vector-effect: non-scaling-stroke; }
+.payoff-chart polyline { stroke-width: 2px; }
+.payoff-gridline { stroke: var(--line); }
+.payoff-chart .baseline { stroke-dasharray: 4 5; }
+.payoff-chart .snowball { stroke-dasharray: 10 3; }
+.payoff-chart-labels, .payoff-chart figcaption span { font-size: .8rem; color: var(--muted); }
+.payoff-breakdown li { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr) minmax(0,1fr); gap: 10px; overflow-wrap: anywhere; }
+.payoff-assumptions { font-size: .84rem; }
+.payoff-exclude { display: flex; gap: 8px; align-items: center; }
+@media (max-width: 700px) {
+  .payoff-accounts > li { grid-template-columns: repeat(3,minmax(0,1fr)) auto; }
+  .payoff-name { grid-column: 1 / span 3; }
+  .payoff-accounts .payoff-state { grid-column: 1 / span 3; grid-row: auto; }
+  .payoff-accounts .icon-button { grid-column: 4; grid-row: 1; align-self: start; }
+}
+@media (max-width: 520px) {
+  .payoff-toolbar { flex-wrap: wrap; }
+  .payoff-totals { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .payoff-controls { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .payoff-controls button { grid-column: 1 / -1; justify-self: start; }
+  .payoff-scenarios { grid-template-columns: 1fr; }
+  .payoff-scenario > small:first-of-type { min-block-size: 0; }
+  .payoff-breakdown li { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .payoff-breakdown strong { grid-column: 1 / -1; }
+}
