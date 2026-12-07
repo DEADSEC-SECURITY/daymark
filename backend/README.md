@@ -23,6 +23,18 @@ The scheduled sweep checks which connections are due for sync. Leave Beat disabl
 
 Keep the database, encryption key, and backups in separate protected locations. The initial schema uses indexed tables and preserves transaction history. Set a retention and export policy before adding destructive history jobs. Dates and monetary amounts are stored explicitly, and spending and balance summaries group by currency.
 
+## Receipt storage
+
+Create a private RustFS bucket and configure the [receipt S3 variables](../README.md#environment-variables) on the API and Celery worker. Give a dedicated application credential `GetObject`, `PutObject`, and `DeleteObject` on `receipts/*` in that bucket. Daymark uses path-style S3 with Signature V4 in `us-east-1`. The browser reads photos through Daymark's owner-only API. PostgreSQL stores the attachment metadata, while RustFS holds the image. Back up both together. [RustFS S3 setup](https://docs.rustfs.com/en/administration/protocols/s3)
+
+After `alembic upgrade head`, existing receipts remain readable. Run the backfill from `backend/` to copy and verify existing images, clearing each database image after verification. Repeat until it prints `0`.
+
+```sh
+uv run python -m daymark.receipts backfill --limit 50
+```
+
+The worker removes unreferenced objects during the scheduled sweep. For an installation without Celery, schedule `uv run python -m daymark.receipts cleanup`. Deleting an attachment revokes access in Daymark immediately. In a versioned bucket, previous versions remain subject to RustFS retention and backups.
+
 ## Hermes
 
 In **Settings → Hermes access**, create a read-only credential. Daymark shows the secret once, stores its digest, and binds it to one profile. The owner can revoke it at any time. Add the deployed HTTPS MCP URL and secret to Hermes as a Streamable HTTP server.

@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     plaid_client_id: SecretStr | None = None
     plaid_secret: SecretStr | None = None
     broker_url: SecretStr | None = None
+    receipt_s3_endpoint: str | None = None
+    receipt_s3_bucket: str | None = None
+    receipt_s3_access_key: SecretStr | None = None
+    receipt_s3_secret_key: SecretStr | None = None
+    receipt_s3_ca_bundle: str | None = None
 
     @model_validator(mode="after")
     def validate_endpoints(self):
@@ -35,6 +40,16 @@ class Settings(BaseSettings):
             raise ValueError("The OIDC issuer cannot include credentials, query parameters, or fragments")
         if len(self.session_secret.get_secret_value()) < 32:
             raise ValueError("Use at least 32 random characters for DAYMARK_SESSION_SECRET")
+        storage = (self.receipt_s3_endpoint, self.receipt_s3_bucket,
+                   self.receipt_s3_access_key, self.receipt_s3_secret_key)
+        if any(item is not None for item in (*storage, self.receipt_s3_ca_bundle)):
+            if not all(storage):
+                raise ValueError("Set the receipt S3 endpoint, bucket, access key, and secret key together")
+            endpoint = urlsplit(self.receipt_s3_endpoint)
+            local_http = endpoint.scheme == "http" and endpoint.hostname in {"localhost", "127.0.0.1", "::1"}
+            if (not endpoint.hostname or endpoint.username is not None or endpoint.path not in {"", "/"}
+                    or endpoint.query or endpoint.fragment or (endpoint.scheme != "https" and not local_http)):
+                raise ValueError("The receipt S3 endpoint must be an HTTPS origin or use loopback HTTP")
         return self
 
     @property

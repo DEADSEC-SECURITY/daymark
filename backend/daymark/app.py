@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Settings, get_settings
+from .receipt_storage import ReceiptStorage, ReceiptStorageError, logger as receipt_logger
 from .db import Account, BankItem, BrowserSession, Category, LinkSession, McpCredential, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
 from .ledger import account_json, category_json, find_category, remember, rule_json, sync_item, time_value, transaction_json
 from .mcp_server import create_mcp, item_json
@@ -44,11 +45,13 @@ class LinkRequest(BaseModel):
     reconnect_item_id: str | None = Field(default=None, min_length=1, max_length=36)
 
 
-def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oauth=None):
+def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oauth=None, receipt_storage=None):
     settings = settings or get_settings()
     factory = factory or session_factory(settings.database_url)
     plaid = plaid or Plaid(settings)
     oauth = oauth or create_oauth(settings)
+    if receipt_storage is None:
+        receipt_storage = ReceiptStorage.from_settings(settings)
     mcp = create_mcp(factory, settings.origin)
     mcp_routes = mcp.streamable_http_app().routes
 
@@ -110,6 +113,11 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     async def handle_plaid(_, error):
         status = 503 if error.code == "PLAID_NOT_CONFIGURED" else 502
         return JSONResponse({"detail": "Plaid could not complete the request", "code": error.code}, status_code=status)
+
+    @app.exception_handler(ReceiptStorageError)
+    async def handle_receipt_storage(_, error):
+        receipt_logger.warning("%s", error)
+        return JSONResponse({"detail": "Receipt storage is temporarily unavailable"}, status_code=503)
 
     @app.get("/api/health")
     def health(db: Database):
@@ -429,7 +437,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .planning import mount_planning_routes
     mount_planning_routes(app, Database, ReadUser, WriteUser)
     from .transaction_details import mount_transaction_details
-    mount_transaction_details(app, Database, ReadUser, WriteUser)
+    mount_transaction_details(app, Database, ReadUser, WriteUser, factory, receipt_storage)
     from .budget_settings import mount_budget_settings
     from .goals import mount_goals_routes
     from .overview import mount_overview_routes

@@ -5,10 +5,12 @@ from .config import get_settings
 from .db import BankItem, BrowserSession, LinkSession, now, session_factory
 from .ledger import sync_item
 from .plaid import Plaid
+from .receipt_storage import ReceiptStorage, clean_receipt_objects
 
 settings = get_settings()
 factory = session_factory(settings.database_url)
 plaid = Plaid(settings)
+receipt_storage = ReceiptStorage.from_settings(settings)
 celery = Celery("daymark", broker=settings.broker_url.get_secret_value() if settings.broker_url else None)
 celery.conf.update(
     task_ignore_result=True, task_serializer="json", accept_content=["json"],
@@ -34,3 +36,5 @@ def sweep():
         db.execute(delete(LinkSession).where(LinkSession.expires_at <= now()))
     for item_id in ids:
         sync.delay(item_id)
+    if receipt_storage is not None:
+        clean_receipt_objects(factory, receipt_storage)

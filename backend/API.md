@@ -22,7 +22,7 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | PATCH /api/profiles/{profile}/transactions/{transaction} | Set or clear a category and optionally remember the merchant |
 | GET /api/profiles/{profile}/transactions/{transaction}/details | List the owner's note and photo IDs |
 | PUT /api/profiles/{profile}/transactions/{transaction}/note | Set or clear the owner's note |
-| POST /api/profiles/{profile}/transactions/{transaction}/photos | Attach a JPEG, PNG, or WebP image as a raw request body |
+| POST /api/profiles/{profile}/transactions/{transaction}/photos | Attach a JPEG, PNG, or WebP image for private RustFS storage. Returns `503` if receipt storage is unavailable. |
 | GET or DELETE /api/profiles/{profile}/transactions/{transaction}/photos/{photo} | Read or remove an owner's receipt photo |
 | GET /api/profiles/{profile}/monthly-report | Read posted cash flow, six-month totals, category and account reports, and budget targets by `month` and `currency` |
 | PUT /api/profiles/{profile}/budgets/{category} | Set a monthly category limit in minor units or remove it with `amount: 0` |

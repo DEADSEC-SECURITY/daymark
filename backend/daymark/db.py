@@ -2,7 +2,7 @@ from datetime import date as DateValue
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, String, Text, UniqueConstraint, create_engine, event, false
+from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, String, Text, UniqueConstraint, create_engine, event, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 
@@ -202,16 +202,25 @@ class TransactionSplit(Base):
     )
 
 
+class ReceiptObject(Base):
+    __tablename__ = "receipt_objects"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
 class TransactionPhoto(Base):
     __tablename__ = "transaction_photos"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     profile_id: Mapped[str] = mapped_column(String(36))
     transaction_id: Mapped[str] = mapped_column(String(36))
-    image: Mapped[bytes] = mapped_column(LargeBinary)
+    image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    object_key: Mapped[str | None] = mapped_column(ForeignKey("receipt_objects.key", name="fk_transaction_photos_object"))
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "transaction_id"], ["transactions.profile_id", "transactions.id"],
                              name="fk_transaction_photos_transaction", ondelete="CASCADE"),
         Index("ix_transaction_photos_transaction", "profile_id", "transaction_id"),
+        UniqueConstraint("object_key", name="uq_transaction_photos_object"),
+        CheckConstraint("(image IS NULL) <> (object_key IS NULL)", name="ck_transaction_photos_one_source"),
     )
 
 
