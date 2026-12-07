@@ -1,6 +1,6 @@
 from sqlalchemy import and_, func, select
 
-from .db import Account, BankItem, Category, Transaction
+from .db import MANUAL_SOURCE, Account, BankItem, Category, Transaction
 from .ledger import account_json, transaction_json
 from .reporting_ledger import effective_ledger
 
@@ -47,4 +47,6 @@ def spending(db, profile_id, start, end):
 
 def sync_status(db, profile_id):
     return [item_json(item) for item in db.scalars(
-        select(BankItem).where(BankItem.profile_id == profile_id).order_by(BankItem.institution))]
+        select(BankItem).where(
+            BankItem.profile_id == profile_id, BankItem.environment != MANUAL_SOURCE,
+        ).order_by(BankItem.institution))]

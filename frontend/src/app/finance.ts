@@ -33,6 +33,7 @@ export interface Account {
   kind: AccountKind;
   isCreditCard?: boolean;
   isCrypto?: boolean;
+  isManual?: boolean;
   balance: number | null;
   currency?: string;
   statement?: number;

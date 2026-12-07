@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
-from .db import Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, now
+from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, now
 from .plaid import PlaidError
 
 
@@ -365,7 +365,8 @@ def account_json(account, item):
     return {"id": account.id, "name": account.nickname or account.name, "institution": item.institution,
             "mask": account.mask or "", "kind": account.kind,
             "balance": account.balance, "currency": account.currency, "isCreditCard": is_credit_card(account),
-            "isCrypto": account.provider_subtype in {"crypto exchange", "non-custodial wallet"}}
+            "isCrypto": account.provider_subtype in {"crypto exchange", "non-custodial wallet"},
+            "isManual": item.environment == MANUAL_SOURCE}
 
 
 def transaction_json(row, *, include_import_details=False):

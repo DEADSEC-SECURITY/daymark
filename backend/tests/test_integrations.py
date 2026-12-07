@@ -1,3 +1,4 @@
+import asyncio
 import json
 from contextlib import asynccontextmanager
 import os
@@ -19,7 +20,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from daymark.app import create_app
 from daymark.config import Settings
-from daymark.db import Account, ApiCredential, Base, BankItem, Category, Profile, ReceiptObject, Transaction, TransactionPhoto, User, now, session_factory
+from daymark.db import Account, ApiCredential, BalanceSnapshot, Base, BankItem, Category, Profile, ReceiptObject, Transaction, TransactionPhoto, User, now, session_factory
 from daymark.ledger import STARTER_GROUPS, classify, provider_categories, save_accounts, sync_item
 from daymark.plaid import Plaid
 from daymark.receipt_storage import ReceiptStorage, ReceiptStorageError, clean_receipt_objects
@@ -324,6 +325,113 @@ async def test_account_snapshot_identifies_crypto_by_provider_subtype(runtime):
             "Exchange": True, "Wallet": True, "Brokerage": False, "Unspecified": False,
         }
         assert all(account["kind"] == "investment" and account["balance"] == 5000 for account in accounts)
+
+
+@pytest.mark.asyncio
+async def test_manual_account_activity_updates_balance_history_and_reports(runtime):
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    settings = settings.model_copy(update={"plaid_client_id": None, "plaid_secret": None})
+    url = f"/api/profiles/{owner[2]}"
+    today = now().date()
+    opening = today - timedelta(days=3)
+    purchase_day = today - timedelta(days=2)
+    account_body = {
+        "request_id": str(uuid4()), "name": "Cash wallet", "kind": "other", "currency": "USD",
+        "opening_date": opening.isoformat(), "opening_balance": 10000,
+    }
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+
+        async def post(path, body):
+            return await client.post(url + path, headers=owner[1], json=body)
+
+        assert (await client.post(url + "/accounts/manual", json=account_body)).status_code == 403
+        created, duplicate = await asyncio.gather(*[post("/accounts/manual", account_body) for _ in range(2)])
+        assert created.status_code == duplicate.status_code == 201
+        manual = created.json()
+        assert manual == duplicate.json() and manual["isManual"] and manual["balance"] == 10000
+        assert (await client.get(url + "/snapshot")).json()["transactions"] == []
+        activity = f"/accounts/{manual['id']}/manual-entries"
+
+        def new_entry(kind, description, amount, day=today):
+            return {"request_id": str(uuid4()), "kind": kind, "description": description, "amount": amount,
+                    "date": day.isoformat()}
+
+        deposit = new_entry("deposit", "Cash from checking", 4000)
+        withdrawal = new_entry("withdrawal", "Moved to savings", 1500)
+        answers = await asyncio.gather(post(activity, deposit), post(activity, withdrawal), post(activity, deposit))
+        assert all(answer.status_code == 201 for answer in answers)
+        assert answers[0].json() == answers[2].json()
+        assert answers[0].json()["transaction"]["transfer"]
+        assert answers[1].json()["transaction"]["amount"] == -1500
+        assert (await post(activity, new_entry("expense", "Too early", 1, opening - timedelta(days=1)))).status_code == 422
+        expense = await post(activity, {**new_entry("expense", "Local coffee", 750, purchase_day), "note": "Receipt filed"})
+        assert expense.status_code == 201
+        purchase = expense.json()["transaction"]
+        assert purchase["categorySource"] == "rule" and purchase["amount"] == -750 and not purchase["transfer"]
+        assert (await post(activity, new_entry("income", "Sold a book", 1200, purchase_day))).status_code == 201
+
+        snapshot = (await client.get(url + "/snapshot")).json()
+        assert not snapshot["connections"] and len(snapshot["transactions"]) == 4
+        assert snapshot["accounts"] == [{**manual, "balance": 12950}]
+        history = (await client.get(f"{url}/accounts/{manual['id']}/balance-history")).json()["rows"]
+        assert [(row["date"], row["balance"]) for row in history] == [
+            (today.isoformat(), 12950), (purchase_day.isoformat(), 10450), (opening.isoformat(), 10000),
+        ]
+        report = await post("/reports/query", {"start": opening.isoformat(), "end": today.isoformat(),
+                                               "currency": "USD", "account_id": manual["id"]})
+        assert report.json()["current"] == {"income": 1200, "spending": 750, "net": 450}
+        imported = await post("/imports/monarch/preview", {
+            "kind": "balances", "accounts": {"": manual["id"]},
+            "csv": f"Date,Balance\n{opening - timedelta(days=1)},90\n{opening},105\n",
+        })
+        assert [row["status"] for row in imported.json()["rows"]] == ["ready", "invalid"]
+
+        key = (await post("/api-keys", {"label": "Ledger tester"})).json()["key"]
+        headers = {"Authorization": "Bearer " + key}
+        assert (await client.get("/api/v1/accounts", headers=headers)).json() == snapshot["accounts"]
+        assert (await client.get("/api/v1/sync-status", headers=headers)).json() == []
+        assert (await post("/viewers", {"email": "viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        assert (await client.get(url + "/snapshot")).json()["accounts"] == snapshot["accounts"]
+        assert (await client.post(url + "/accounts/manual", headers=viewer[1], json=account_body)).status_code == 403
+        assert (await client.post(url + activity, headers=viewer[1], json=deposit)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_manual_accounts_preserve_existing_net_worth_history(runtime):
+    settings, factory = runtime
+    owner = login(runtime, "owner")
+    today = now().date()
+    yesterday = today - timedelta(days=1)
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="linked", institution="Linked Bank",
+                        token_ciphertext="fixture-data")
+        db.add(item)
+        db.flush()
+        accounts = save_accounts(db, item, [{"account_id": "checking", "name": "Checking", "type": "depository",
+                                            "subtype": "checking", "balances": {"current": 500, "iso_currency_code": "USD"}}])
+        account_id = accounts["checking"].id
+        db.add(BalanceSnapshot(profile_id=owner[2], account_id=account_id, date=yesterday,
+                               balance=40000, currency="USD", source="plaid"))
+    url = f"/api/profiles/{owner[2]}"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        for name, day in (("New wallet", today), ("Existing wallet", today - timedelta(days=740))):
+            created = await client.post(url + "/accounts/manual", headers=owner[1], json={
+                "request_id": str(uuid4()), "name": name, "kind": "other", "currency": "USD",
+                "opening_date": day.isoformat(), "opening_balance": 1000,
+            })
+            assert created.status_code == 201
+        insights = (await client.get(url + "/overview-insights")).json()
+        assert insights["history"]["USD"] == [
+            {"date": yesterday.isoformat(), "balance": 41000}, {"date": today.isoformat(), "balance": 52000},
+        ]
+        denied = await client.post(url + f"/accounts/{account_id}/manual-entries", headers=owner[1], json={
+            "request_id": str(uuid4()), "date": today.isoformat(), "kind": "expense", "description": "Sample", "amount": 100,
+        })
+        assert denied.status_code == 404
 
 
 @pytest.mark.asyncio

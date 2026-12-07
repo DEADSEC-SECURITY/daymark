@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { BalanceHistory } from './balance-history';
 import { CardRewardEditor } from './card-reward-editor';
@@ -7,6 +7,7 @@ import { isCreditCard } from './card-rewards';
 import { Icon } from './icon';
 import { accountIcon } from './fixtures';
 import { dateLabel, money, type Account, type AccountSectionKind } from './finance';
+import { ManualAccount, ManualEntry } from './manual-account';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
@@ -24,13 +25,21 @@ const accountSections = [
 
 @Component({
   selector: 'daymark-accounts',
-  imports: [BalanceHistory, CardRewardEditor, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
+  imports: [BalanceHistory, CardRewardEditor, ManualAccount, ManualEntry, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
   template: `
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
-        <button class="button" type="button" (click)="shell.openConnection()"><svg lucideIcon="plus"></svg>Add account</button>
+        <div class="account-actions">
+          @if (store.live) {
+            <button class="button" type="button" (click)="manualProfile.set(store.activeId())">Add manual account</button>
+          }
+          <button class="button" type="button" (click)="shell.openConnection()"><svg lucideIcon="plus"></svg>{{ store.live ? 'Link bank account' : 'Add account' }}</button>
+        </div>
       }
     </daymark-page-title>
+    @if (manualProfile() && manualProfile() === store.activeId()) {
+      <daymark-manual-account (closed)="manualProfile.set('')" (created)="manualCreated($event)" />
+    }
     <div class="account-layout">
       <section class="panel account-picker">
         <h2>{{ store.isOwner() ? 'Your accounts' : 'Shared accounts' }}</h2>
@@ -50,7 +59,7 @@ const accountSections = [
               }
             </ul>
           </section>
-        } @empty { <p class="empty">No accounts connected yet.</p> }
+        } @empty { <p class="empty">No accounts yet.</p> }
       </section>
       @if (selected(); as account) {
         @if (phoneLayout()) {
@@ -80,7 +89,9 @@ const accountSections = [
             <div class="inline-actions">
               <button type="submit" class="button primary" [disabled]="nameSaving()">Save name</button>
               <button type="button" class="button" [disabled]="nameSaving()" (click)="nameEdit.set(null)">Cancel</button>
-              <button type="button" class="text-action" [disabled]="nameSaving()" (click)="saveName(account.id, null)">Use bank name</button>
+              @if (!account.isManual) {
+                <button type="button" class="text-action" [disabled]="nameSaving()" (click)="saveName(account.id, null)">Use bank name</button>
+              }
             </div>
             @if (nameError()) { <p class="form-error" role="alert">{{ nameError() }}</p> }
           </form>
@@ -92,6 +103,11 @@ const accountSections = [
             <div class="metric"><span>Payment due</span><strong>{{ account.due ? dateLabel(account.due) : '—' }}</strong></div>
           }
         </div>
+        @if (store.isOwner() && account.isManual) {
+          @for (manual of [account]; track manual.id) {
+            <daymark-manual-entry [account]="manual" (saved)="refreshBalanceHistory()" />
+          }
+        }
         @if (store.isOwner() && isCreditCard(account)) {
           @for (card of [account]; track card.id) { <daymark-card-reward-editor [account]="card" /> }
         }
@@ -105,9 +121,11 @@ const accountSections = [
               </li>
             }
           </ul>
-          <a class="text-action" routerLink="/transactions" [queryParams]="{account: account.id}">View transactions <svg lucideIcon="arrow-right"></svg></a>
         } @else {
           <p class="empty">{{ account.balance === null ? 'Awaiting the first sync.' : 'No transactions yet.' }}</p>
+        }
+        @if (activity().length || account.isManual) {
+          <a class="text-action" routerLink="/transactions" [queryParams]="{account: account.id}">View transactions <svg lucideIcon="arrow-right"></svg></a>
         }
         @if (store.live) { <daymark-balance-history [accountId]="account.id" /> }
       }
@@ -143,6 +161,8 @@ export default class Accounts {
   readonly accountIcon = accountIcon;
   readonly isCreditCard = isCreditCard;
   readonly selection = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('selected'));
+  readonly manualProfile = signal('');
+  private readonly balanceHistory = viewChild(BalanceHistory);
   readonly phoneLayout = viewportMatches('(max-width: 640px)');
   readonly sections = computed(() => {
     const accountsByKind = new Map<AccountSectionKind, Account[]>();
@@ -171,10 +191,21 @@ export default class Accounts {
   readonly nameError = signal('');
   readonly note = signal('');
   readonly context = computed(() => (this.store.isOwner() ? '' : 'Shared · View only · ') +
-    (this.store.live ? (this.store.profile().updated ? 'Last import ' + this.store.profile().updated : 'Waiting for bank data') :
+    (this.store.live ? (this.store.profile().updated ? 'Last import ' + this.store.profile().updated :
+      this.store.bankStatus().length ? 'Waiting for bank data' : '') :
       'Updated today at ' + this.store.profile().updated));
 
   timestamp(value: string): string { return new Date(value).toLocaleString(); }
+
+  manualCreated(id: string): void {
+    this.manualProfile.set('');
+    this.selection.set(id);
+  }
+
+  refreshBalanceHistory(): void {
+    const history = this.balanceHistory();
+    if (history?.result()) void history.load();
+  }
 
   editName(account: Account): void {
     this.nameError.set('');
@@ -184,7 +215,7 @@ export default class Accounts {
   async saveName(id: string, value: string | null): Promise<void> {
     if (this.nameSaving()) return;
     if (value !== null && !value.trim()) {
-      this.nameError.set('Enter a name or choose Use bank name.');
+      this.nameError.set('Enter an account name.');
       return;
     }
     this.nameSaving.set(true);

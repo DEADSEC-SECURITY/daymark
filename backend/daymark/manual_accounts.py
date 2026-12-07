@@ -1,0 +1,167 @@
+from datetime import date, timedelta
+from typing import Literal
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select, update
+
+from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Transaction, now
+from .ledger import account_json, classify, find_category, profile_rules, transaction_json
+from .security import require_profile
+
+
+MAX_ENTRY_AMOUNT = 9_999_999_999
+MAX_ACCOUNT_BALANCE = 999_999_999_999
+
+
+class ManualAccountInput(BaseModel):
+    request_id: UUID
+    name: str = Field(min_length=1, max_length=120)
+    kind: Literal["other", "checking", "savings", "investment", "crypto"]
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    opening_date: date
+    opening_balance: int = Field(strict=True, ge=-MAX_ENTRY_AMOUNT, le=MAX_ENTRY_AMOUNT)
+
+
+class ManualEntryInput(BaseModel):
+    request_id: UUID
+    kind: Literal["deposit", "withdrawal", "expense", "income"]
+    date: date
+    amount: int = Field(strict=True, gt=0, le=MAX_ENTRY_AMOUNT)
+    description: str = Field(min_length=1, max_length=120)
+    category_id: str | None = Field(default=None, max_length=36)
+    note: str = Field(default="", max_length=2000)
+
+
+def manual_history(profile_id, account_id):
+    return (
+        BalanceSnapshot.profile_id == profile_id,
+        BalanceSnapshot.account_id == account_id,
+        BalanceSnapshot.source == MANUAL_SOURCE,
+    )
+
+
+def opening_dates(db, profile_id, account_ids):
+    return dict(db.execute(select(BalanceSnapshot.account_id, func.min(BalanceSnapshot.date)).where(
+        BalanceSnapshot.profile_id == profile_id, BalanceSnapshot.account_id.in_(account_ids),
+        BalanceSnapshot.source == MANUAL_SOURCE,
+    ).group_by(BalanceSnapshot.account_id)).all())
+
+
+def valid_date(day):
+    # Calendar dates are local to the browser. Allow today in the easternmost time zone.
+    return 1900 <= day.year and day <= (now() + timedelta(hours=14)).date()
+
+
+def lock_manual_writes(db, user, profile_id):
+    require_profile(db, user, profile_id, owner=True, lock=True)
+    if db.bind.dialect.name == "sqlite":
+        # SQLite ignores SELECT FOR UPDATE. Acquire its writer lock before reading ledger state.
+        db.execute(update(Profile).where(Profile.id == profile_id).values(name=Profile.name))
+
+
+def apply_balance_change(db, account, day, amount):
+    history = manual_history(account.profile_id, account.id)
+    previous = db.scalar(select(BalanceSnapshot).where(
+        *history, BalanceSnapshot.date <= day,
+    ).order_by(BalanceSnapshot.date.desc()).limit(1))
+    if not previous:
+        raise HTTPException(422, "Choose a date on or after the account's opening date.")
+    highest, lowest = db.execute(select(func.max(BalanceSnapshot.balance), func.min(BalanceSnapshot.balance)).where(
+        *history, BalanceSnapshot.date > day,
+    )).one()
+    if any(abs(value + amount) > MAX_ACCOUNT_BALANCE for value in (previous.balance, highest, lowest)
+           if value is not None):
+        raise HTTPException(422, "This entry would exceed the supported balance.")
+
+    db.execute(update(BalanceSnapshot).where(*history, BalanceSnapshot.date >= day)
+               .values(balance=BalanceSnapshot.balance + amount)
+               .execution_options(synchronize_session=False))
+    if previous.date != day:
+        db.add(BalanceSnapshot(profile_id=account.profile_id, account_id=account.id, date=day,
+                               balance=previous.balance + amount, currency=account.currency, source=MANUAL_SOURCE))
+    account.balance += amount
+
+
+def assign_category(db, entry, body):
+    expected = "transfer" if entry.transfer else body.kind
+    choices = select(Category.id).where(Category.profile_id == entry.profile_id, Category.kind == expected,
+                                        Category.archived_at.is_(None), Category.group.is_(False))
+    if body.category_id:
+        category = find_category(db, entry.profile_id, body.category_id, assignable=True)
+        if category.kind != expected:
+            raise HTTPException(422, "Choose a category that matches the transaction type.")
+        entry.category_id, entry.category_source = category.id, "manual"
+    elif entry.transfer:
+        entry.category_id = db.scalar(choices.where(Category.automatic_key == "Transfer").order_by(Category.id))
+        entry.category_source = "manual" if entry.category_id else "unassigned"
+        entry.review_status = "reviewed"
+    else:
+        matching = set(db.scalars(choices))
+        classify(entry, [rule for rule in profile_rules(db, entry.profile_id) if rule.category_id in matching])
+
+
+def mount_manual_accounts(app, Database, WriteUser):
+    prefix = "/api/profiles/{profile_id}/accounts"
+
+    @app.post(prefix + "/manual", status_code=201)
+    def create_manual_account(profile_id: str, body: ManualAccountInput, db: Database, user: WriteUser):
+        lock_manual_writes(db, user, profile_id)
+        name = body.name.strip()
+        if not name or not valid_date(body.opening_date):
+            raise HTTPException(422, "Enter an account name and a valid opening date.")
+        item = db.scalar(select(BankItem).where(
+            BankItem.profile_id == profile_id, BankItem.environment == MANUAL_SOURCE,
+        ))
+        if item is None:
+            # Reuse existing ledger ownership constraints without creating a Plaid connection.
+            item = BankItem(profile_id=profile_id, environment=MANUAL_SOURCE, provider_id=profile_id,
+                            institution="Manual", token_ciphertext="", status=MANUAL_SOURCE)
+            db.add(item)
+            db.flush()
+        request_id = str(body.request_id)
+        account = db.scalar(select(Account).where(Account.item_id == item.id, Account.provider_id == request_id))
+        if account:
+            return account_json(account, item)
+        account = Account(profile_id=profile_id, item_id=item.id, provider_id=request_id, name=name,
+                          kind="investment" if body.kind == "crypto" else body.kind,
+                          provider_subtype="non-custodial wallet" if body.kind == "crypto" else None,
+                          balance=body.opening_balance, currency=body.currency)
+        db.add(account)
+        db.flush()
+        db.add(BalanceSnapshot(profile_id=profile_id, account_id=account.id, date=body.opening_date,
+                               balance=account.balance, currency=account.currency, source=MANUAL_SOURCE))
+        db.commit()
+        return account_json(account, item)
+
+    @app.post(prefix + "/{account_id}/manual-entries", status_code=201)
+    def create_manual_entry(profile_id: str, account_id: str, body: ManualEntryInput, db: Database, user: WriteUser):
+        lock_manual_writes(db, user, profile_id)
+        account = db.scalar(select(Account).join(BankItem, Account.item_id == BankItem.id).where(
+            Account.profile_id == profile_id, Account.id == account_id, BankItem.environment == MANUAL_SOURCE,
+        ))
+        if not account:
+            raise HTTPException(404, "Manual account not found.")
+        provider_id = "manual:" + str(body.request_id)
+        entry = db.scalar(select(Transaction).where(Transaction.item_id == account.item_id,
+                                                    Transaction.provider_id == provider_id))
+        if entry:
+            if entry.account_id != account.id:
+                raise HTTPException(409, "This request was already recorded for another account.")
+            return {"transaction": transaction_json(entry, include_import_details=True)}
+
+        description = body.description.strip()
+        if not description or not valid_date(body.date):
+            raise HTTPException(422, "Enter a description and a valid transaction date.")
+        amount = body.amount if body.kind in {"deposit", "income"} else -body.amount
+        entry = Transaction(
+            profile_id=profile_id, account_id=account.id, item_id=account.item_id, provider_id=provider_id,
+            date=body.date, merchant=description, description=description, amount=amount, currency=account.currency,
+            pending=False, transfer=body.kind in {"deposit", "withdrawal"}, note=body.note.strip() or None,
+        )
+        assign_category(db, entry, body)
+        apply_balance_change(db, account, body.date, amount)
+        db.add(entry)
+        db.commit()
+        return {"transaction": transaction_json(entry, include_import_details=True)}
