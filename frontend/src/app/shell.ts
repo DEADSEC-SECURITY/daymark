@@ -4,12 +4,13 @@ import { Icon } from './icon';
 import { ConnectionDialog } from './connection-dialog';
 import type { BankStatus } from './live-api';
 import { PreviewStore } from './preview-store';
+import { ProfileSwitcher } from './profile-switcher';
 import { Brand } from './ui';
 import { viewportMatches } from './viewport';
 
 @Component({
   selector: 'daymark-shell',
-  imports: [Brand, RouterLink, RouterLinkActive, RouterOutlet, Icon, ConnectionDialog],
+  imports: [Brand, RouterLink, RouterLinkActive, RouterOutlet, Icon, ConnectionDialog, ProfileSwitcher],
   templateUrl: './shell.html',
 })
 export class Shell {
@@ -71,9 +72,9 @@ export class Shell {
     afterNextRender(() => opener?.focus(), { injector: this.injector });
   }
 
-  profileChanged(event: Event): void {
+  profileChanged(id: string): void {
     this.showConnection.set(false);
-    void this.store.selectProfile((event.target as HTMLSelectElement).value);
+    void this.store.selectProfile(id);
     this.message.set('');
     this.closeSidebar();
   }

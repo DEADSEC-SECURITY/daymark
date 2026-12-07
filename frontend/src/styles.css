@@ -58,14 +58,7 @@ small { font-size: .85em; color: var(--muted); }
 .icon-button { border: 0; background: transparent; border-radius: 7px; display: inline-grid; place-items: center; color: var(--ink); min-width: 34px; min-height: 34px; padding: 5px; }
 .icon-button:hover { background: #efedeb; }
 .sidebar-toggle svg { width: 19px; height: 19px; }
-.profile-switch { position: relative; display: flex; align-items: center; gap: 15px; border: 1px solid var(--strong-line); border-radius: 10px; padding: 9px 15px; min-height: 65px; }
-.profile-switch:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-.profile-switch select { position: absolute; opacity: 0; inset: 0; width: 100%; min-height: 100%; }
 .avatar { flex: 0 0 auto; display: inline-grid; place-items: center; min-width: 42px; height: 42px; border-radius: 50%; background: var(--teal-soft); font-size: 1rem; }
-.profile-copy { display: grid; gap: 2px; min-width: 0; padding-block: 0; }
-.profile-copy strong { font-size: 1.08rem; }
-.profile-copy small { font-size: .88rem; }
-.profile-chevron { margin-left: auto; width: 17px; height: 17px; padding: 2px; }
 .sidebar nav { display: grid; gap: 4px; margin: 24px 0; }
 .sidebar nav a, .sidebar-foot a { display: flex; align-items: center; gap: clamp(12px, 1.7vw, 25px); }
 .sidebar nav a { position: relative; min-height: 42px; padding: 8px 10px 8px 12px; border-radius: 7px; font-size: .96rem; }
@@ -79,8 +72,7 @@ small { font-size: .85em; color: var(--muted); }
 .preview-label { display: block; color: var(--muted); font-size: .73rem; margin-top: 8px; padding-left: 1px; }
 .collapsed .sidebar { padding: 20px 8px 15px; }
 .collapsed .sidebar-head { flex-direction: column; gap: 10px; padding-left: 0; margin-bottom: 17px; }
-.collapsed .sidebar :is(.brand span, .profile-copy, .profile-chevron, nav a span, .sidebar-foot span) { display: none; }
-.collapsed .profile-switch { min-height: 48px; padding: 4px 0; justify-content: center; }
+.collapsed .sidebar :is(.brand span, nav a span, .sidebar-foot span) { display: none; }
 .collapsed .avatar { min-width: 32px; height: 32px; }
 .collapsed .sidebar nav { margin-top: 18px; gap: 5px; }
 .collapsed .sidebar nav a, .collapsed .sidebar-foot :is(a, button) { width: 100%; padding-inline: 0; justify-content: center; }
@@ -413,8 +405,6 @@ daymark-transaction-notes { display: block; }
   .phone-header .brand { gap: 7px; font-size: 23px; }
   .phone-header .brand img { width: 28px; }
   .phone-header .icon-button, .sidebar-toggle { min-width: 44px; min-height: 44px; }
-  .phone-header .phone-profile { margin-left: auto; min-height: 44px; padding: 4px 7px; gap: 3px; }
-  .phone-profile .avatar { width: 30px; min-width: 30px; height: 30px; font-size: .86rem; }
   .workspace { grid-column: 1; grid-row: 2; padding-block: 22px calc(28px + env(safe-area-inset-bottom)); }
   .workspace { padding-inline: max(var(--page-gutter), env(safe-area-inset-left)) max(var(--page-gutter), env(safe-area-inset-right)); }
   .planning-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }

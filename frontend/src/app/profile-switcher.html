@@ -1,0 +1,37 @@
+@if (current(); as profile) {
+  <ng-template #identity>
+    <span class="marker" [class.shared]="!profile.owner" aria-hidden="true">{{ initials(profile.name) }}</span>
+    <span class="identity">
+      <strong>{{ profile.name }}</strong>
+      <small>{{ profile.owner ? 'Personal profile' : 'Shared · View only' }}</small>
+    </span>
+  </ng-template>
+  @if (profiles().length > 1) {
+    <button #trigger type="button" class="profile-button" [attr.popovertarget]="menuId()"
+      aria-haspopup="menu" [attr.aria-expanded]="expanded()" [attr.aria-controls]="menuId()"
+      [attr.aria-label]="'Finance profile: ' + profile.name + (profile.owner ? ', personal profile' : ', shared, view only')"
+      (keydown)="triggerKey($event)">
+      <ng-container [ngTemplateOutlet]="identity" />
+      <svg class="chevron" lucideIcon="chevron-down" aria-hidden="true"></svg>
+    </button>
+    <div #menu class="profile-menu" [id]="menuId()" popover="auto" role="menu" aria-label="Switch profile"
+      (beforetoggle)="beforeToggle($event)" (toggle)="onToggle($event)" (keydown)="menuKey($event)">
+      <p aria-hidden="true">Switch profile</p>
+      @for (choice of profiles(); track choice.id) {
+        <button type="button" class="profile-option" role="menuitemradio" tabindex="-1"
+          [attr.aria-checked]="choice.id === activeId()" (click)="choose(choice.id)">
+          <span class="marker" [class.shared]="!choice.owner" aria-hidden="true">{{ initials(choice.name) }}</span>
+          <span class="option-copy">
+            <strong>{{ choice.name }}</strong>
+            <small>{{ choice.owner ? 'Personal profile' : 'Shared · View only' }}</small>
+          </span>
+          @if (choice.id === activeId()) { <svg class="check" lucideIcon="check" aria-hidden="true"></svg> }
+        </button>
+      }
+    </div>
+  } @else {
+    <div class="profile-button current-profile">
+      <ng-container [ngTemplateOutlet]="identity" />
+    </div>
+  }
+}
