@@ -2,12 +2,15 @@ import json
 from contextlib import asynccontextmanager
 import os
 from datetime import date, timedelta
+from importlib import import_module
 from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from cryptography.fernet import Fernet
 from PIL import Image
 from sqlalchemy import create_engine, select
@@ -17,7 +20,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from daymark.app import create_app
 from daymark.config import Settings
 from daymark.db import Account, ApiCredential, Base, BankItem, Category, Profile, ReceiptObject, Transaction, TransactionPhoto, User, now, session_factory
-from daymark.ledger import save_accounts, sync_item
+from daymark.ledger import STARTER_GROUPS, classify, provider_categories, save_accounts, sync_item
 from daymark.plaid import Plaid
 from daymark.receipt_storage import ReceiptStorage, ReceiptStorageError, clean_receipt_objects
 from daymark.receipts import backfill
@@ -226,6 +229,77 @@ async def test_rest_api_keys_are_read_only_scoped_and_distinct_from_mcp(runtime)
         assert (await client.delete(keys + "/" + key["id"], headers=owner[1])).status_code == 204
         assert (await client.get(accounts, headers=headers)).status_code == 401
         assert (await client.get(keys)).json() == []
+
+
+@pytest.mark.asyncio
+async def test_health_and_travel_rewards_catalog_migrates_existing_profiles(runtime, monkeypatch):
+    settings, factory = runtime
+    with monkeypatch.context() as legacy:
+        legacy.delitem(STARTER_GROUPS, "Health & Wellness")
+        legacy.delitem(STARTER_GROUPS, "Travel")
+        owner = login(runtime, "existing")
+    fresh = login(runtime, "fresh")
+    with factory.begin() as db:
+        old = db.scalar(select(Category).where(Category.profile_id == owner[2], Category.automatic_key == "Miscellaneous"))
+        pharmacy = Category(profile_id=owner[2], name="Pharmacies", kind="expense")
+        retired = Category(profile_id=owner[2], name="Car Rentals", kind="expense", archived_at=now())
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="catalog-upgrade",
+                        institution="Example bank", token_ciphertext="demo")
+        db.add_all([pharmacy, retired, item])
+        db.flush()
+        account = Account(profile_id=owner[2], item_id=item.id, name="Sample Card", provider_id="card",
+                          kind="credit", provider_subtype="credit card", currency="USD")
+        db.add(account)
+        db.flush()
+        pharmacy_id, account_id, miscellaneous = pharmacy.id, account.id, old.id
+        for key, source, primary, detail in (
+            ("auto-pharmacy", "provider", "MEDICAL", "MEDICAL_PHARMACIES_AND_SUPPLEMENTS"),
+            ("auto-visit", "unassigned", "MEDICAL", "MEDICAL_PRIMARY_CARE"),
+            ("auto-hotels", "provider", "TRAVEL", "TRAVEL_LODGING"),
+            ("vet", "provider", "MEDICAL", "MEDICAL_VETERINARY_SERVICES"),
+            ("retired", "provider", "TRAVEL", "TRAVEL_RENTAL_CARS"),
+            ("manual", "manual", "MEDICAL", "MEDICAL_PHARMACIES_AND_SUPPLEMENTS"),
+            ("rule", "rule", "TRAVEL", "TRAVEL_LODGING"),
+            ("monarch:import", "provider", "TRAVEL", "TRAVEL_LODGING"),
+        ):
+            db.add(Transaction(profile_id=owner[2], account_id=account_id, item_id=item.id, provider_id=key,
+                               date=now().date(), merchant="Example", description="Example", amount=-2400, pending=False,
+                               currency="USD", plaid_primary=primary, plaid_detail=detail, category_source=source,
+                               category_id=old.id if source != "unassigned" else None))
+
+    migration = import_module("migrations.versions.e21c18dace90_health_travel_categories")
+    with factory.kw["bind"].begin() as connection, Operations.context(MigrationContext.configure(connection)):
+        schema = connection.get_execution_options().get("schema_translate_map", {}).get(None)
+        if schema:
+            connection.exec_driver_sql("SET LOCAL search_path TO " + connection.dialect.identifier_preparer.quote(schema))
+        migration.upgrade()
+        migration.upgrade()
+
+    with factory() as db:
+        active = list(db.scalars(select(Category).where(Category.profile_id == owner[2], Category.archived_at.is_(None))))
+        by_name = {row.name: row for row in active}
+        assert len(active) == len(by_name)
+        assert "Pharmacy" not in by_name and by_name["Pharmacies"].id == pharmacy_id
+        assert "Car Rentals" not in by_name
+        assert by_name["Medical Visits"].parent_id == by_name["Health & Wellness"].id
+        assert by_name["Hotels"].parent_id == by_name["Travel"].id
+        ledger = {row.provider_id: row for row in db.scalars(select(Transaction).where(Transaction.profile_id == owner[2]))}
+        assert ledger["auto-pharmacy"].category_id == pharmacy_id
+        assert ledger["auto-visit"].category_id == by_name["Medical Visits"].id
+        assert ledger["auto-hotels"].category_id == by_name["Hotels"].id
+        assert all(ledger[key].category_id == miscellaneous for key in ("vet", "retired", "manual", "rule", "monarch:import"))
+        new_flight = Transaction(category_source="unassigned", plaid_primary="TRAVEL", plaid_detail="TRAVEL_FLIGHTS")
+        classify(new_flight, [], provider_categories(db, fresh[2]))
+        assert new_flight.category_source == "provider" and db.get(Category, new_flight.category_id).name == "Flights"
+        reward_categories = [pharmacy_id, by_name["Medical Visits"].id, by_name["Travel"].id, by_name["Hotels"].id]
+
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        result = await client.put(f"/api/profiles/{owner[2]}/accounts/{account_id}/rewards", headers=owner[1],
+                                  json={"unit": "cash", "baseRate": 100, "categoryRates": [
+                                      {"categoryId": category, "rate": 300} for category in reward_categories]})
+        assert result.status_code == 200
+        assert len(result.json()["categoryRates"]) == 4
 
 
 @pytest.mark.asyncio
