@@ -30,6 +30,7 @@ export interface Account {
   name: string;
   mask: string;
   kind: AccountKind;
+  isCreditCard?: boolean;
   balance: number | null;
   currency?: string;
   statement?: number;

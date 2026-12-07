@@ -4,6 +4,8 @@ Daymark is an MIT-licensed, self-hosted personal finance dashboard. It connects 
 
 Use **Recurring** to confirm patterns in posted activity and see an estimated schedule. **Review** supports bulk categorization, merchant names, tags, and splits while notes and receipts stay private to the owner. **Budget** supports category limits, rollovers, and shared flexible spending limits. **Goals** sets aside portions of existing balances, and **Reports** saves date ranges and filters with transaction drilldowns. Overview net-worth history uses recorded balances from bank syncs and imported balance history.
 
+In **Accounts**, open a credit card to enter its base rate, category bonuses, and optional manual rewards balance. On the **Overview**, search spending categories or expand the ten categories with the highest posted spending over 90 days. Daymark compares the rates you enter, using your estimated value per point for points and miles. Plaid identifies cards through account data. Its consumer-facing Accounts and Liabilities APIs do not include reward balances. [Plaid Accounts](https://plaid.com/docs/api/accounts/) · [Plaid Liabilities](https://plaid.com/docs/api/products/liabilities/)
+
 [Try the sample dashboard](#try-the-sample-dashboard) · [Run with connected data](#run-with-connected-data) · [Import from Monarch](#import-from-monarch) · [Environment variables](#environment-variables) · [Contribute](CONTRIBUTING.md)
 
 ## Try the sample dashboard

@@ -103,12 +103,30 @@ class Account(Base):
     nickname: Mapped[str | None] = mapped_column(String(120))
     mask: Mapped[str | None] = mapped_column(String(16))
     kind: Mapped[str] = mapped_column(String(40))
+    provider_subtype: Mapped[str | None] = mapped_column(String(48))
     balance: Mapped[int | None] = mapped_column(BigInteger)
     currency: Mapped[str] = mapped_column(String(12))
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "item_id"], ["bank_items.profile_id", "bank_items.id"], ondelete="CASCADE"),
         UniqueConstraint("item_id", "provider_id"),
         UniqueConstraint("profile_id", "id"),
+    )
+
+
+class CardRewards(Base):
+    __tablename__ = "card_rewards"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    unit: Mapped[str] = mapped_column(String(12))
+    base_rate: Mapped[int] = mapped_column()
+    point_value: Mapped[int | None] = mapped_column()
+    balance: Mapped[int | None] = mapped_column(BigInteger)
+    balance_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    category_rates: Mapped[list] = mapped_column(JSON)
+    terms: Mapped[str] = mapped_column(String(400))
+    recommend: Mapped[bool] = mapped_column(Boolean)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
     )
 
 

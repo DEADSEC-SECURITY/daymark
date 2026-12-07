@@ -1,7 +1,9 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { BalanceHistory } from './balance-history';
+import { CardRewardEditor } from './card-reward-editor';
+import { isCreditCard } from './card-rewards';
 import { Icon } from './icon';
 import { accountIcon } from './fixtures';
 import { dateLabel, money, type Account } from './finance';
@@ -12,7 +14,7 @@ import { viewportMatches } from './viewport';
 
 @Component({
   selector: 'daymark-accounts',
-  imports: [BalanceHistory, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
+  imports: [BalanceHistory, CardRewardEditor, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
   template: `
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
@@ -49,7 +51,7 @@ import { viewportMatches } from './viewport';
     <ng-template #accountContent>
       @if (selected(); as account) {
         <div class="panel-heading account-meta">
-          <p class="secondary">{{ account.institution }} @if (account.mask) { · ••{{ account.mask }} }</p>
+          <p class="secondary">{{ account.institution }} @if (isCreditCard(account)) { · Credit card } @if (account.mask) { · ••{{ account.mask }} }</p>
           @if (store.isOwner() && nameEdit()?.id !== account.id) {
             <button class="text-action" type="button" (click)="editName(account)"><svg lucideIcon="edit"></svg>Edit name</button>
           }
@@ -73,7 +75,10 @@ import { viewportMatches } from './viewport';
             <div class="metric"><span>Payment due</span><strong>{{ account.due ? dateLabel(account.due) : '—' }}</strong></div>
           }
         </div>
-        <h3>{{ account.kind === 'credit' ? 'Recent card activity' : 'Recent activity' }}</h3>
+        @if (store.isOwner() && isCreditCard(account)) {
+          @for (card of [account]; track card.id) { <daymark-card-reward-editor [account]="card" /> }
+        }
+        <h3>{{ isCreditCard(account) ? 'Recent card activity' : 'Recent activity' }}</h3>
         @if (activity().length) {
           <ul class="account-activity">
             @for (row of activity(); track row.id) {
@@ -119,7 +124,8 @@ export default class Accounts {
   readonly money = money;
   readonly dateLabel = dateLabel;
   readonly accountIcon = accountIcon;
-  readonly selection = signal<string | null>(null);
+  readonly isCreditCard = isCreditCard;
+  readonly selection = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('selected'));
   readonly phoneLayout = viewportMatches('(max-width: 640px)');
   readonly selected = computed(() => {
     const entries = this.store.profile().accounts;

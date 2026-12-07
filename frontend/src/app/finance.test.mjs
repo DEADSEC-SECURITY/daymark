@@ -1,12 +1,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyRules, categoryMatches, matchingRule, money, rememberMerchant, totals } from './finance.ts';
+import { bestCards, isCreditCard } from './card-rewards.ts';
 
 const rules = [
   { id: 'b', categoryId: 'food', phrase: 'coffee', priority: 10 },
   { id: 'a', categoryId: 'coffee', phrase: 'café coffee', priority: 10 },
   { id: 'c', categoryId: 'transfer', phrase: 'card payment', priority: 20 },
 ].map((rule) => ({ ...rule, match: 'phrase', enabled: true, fromCorrection: false }));
+
+test('reward recommendations compare cash and valued points using the most specific rate', () => {
+  const categories = [{ id: 'groceries', parentId: 'food' }, { id: 'restaurants', parentId: 'food' }, { id: 'misc', parentId: null }];
+  const accounts = [{ id: 'cash', name: 'Cash', kind: 'credit' }, { id: 'points', name: 'Points', kind: 'credit', isCreditCard: true },
+    { id: 'paypal', name: 'PayPal', kind: 'credit', isCreditCard: false }];
+  assert.deepEqual(accounts.map(isCreditCard), [true, true, false]);
+  const cards = [{ accountId: 'cash', unit: 'cash', baseRate: 200, recommend: true,
+    categoryRates: [{ categoryId: 'food', rate: 300 }, { categoryId: 'groceries', rate: 0 }] },
+  { accountId: 'points', unit: 'points', pointValue: 150, baseRate: 100, recommend: true,
+    categoryRates: [{ categoryId: 'food', rate: 200 }] },
+  { accountId: 'paypal', unit: 'cash', baseRate: 1000, recommend: true, categoryRates: [] }];
+  const winners = (index, terms = cards) => bestCards(categories[index], accounts, terms).map(match => match.account.id);
+  assert.deepEqual(winners(0), ['points']);
+  assert.deepEqual(winners(1), ['cash', 'points']);
+  assert.deepEqual(winners(2), ['cash']);
+  assert.deepEqual(winners(0, [cards[0], { ...cards[1], pointValue: null }]), []);
+  assert.deepEqual(winners(1, [cards[0], { ...cards[1], recommend: false }]), ['cash']);
+});
 
 test('matches normalized whole phrases with explicit priorities', () => {
   assert.equal(matchingRule('CAFÉ–COFFEE', '', rules)?.categoryId, 'coffee');

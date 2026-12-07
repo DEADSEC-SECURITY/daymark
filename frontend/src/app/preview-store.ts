@@ -1,4 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
+import type { CardRewards, RewardsTerms } from './card-rewards';
 import { LiveApi, type BankStatus, type ProfileEntry, type Person, type Snapshot } from './live-api';
 import { directory, importableAccounts, profiles } from './fixtures';
 import { applyRules, normalizeMatch, rememberMerchant, type Account, type Category, type CategoryKind, type Profile, type Rule } from './finance';
@@ -12,6 +13,10 @@ export class PreviewStore {
   readonly bankStatus = signal<BankStatus[]>([]);
   readonly liveError = signal('');
   private snapshotGeneration = 0;
+  readonly sampleRewards = signal<Record<string, CardRewards>>({
+    'tony-card': {accountId: 'tony-card', unit: 'points', baseRate: 100, pointValue: 125, balance: 1200000,
+      balanceUpdatedAt: '2026-12-01T12:00:00Z', categoryRates: [{categoryId: 'restaurants-bars', rate: 300}], terms: '', recommend: true},
+  });
   readonly profileEntries = computed<ProfileEntry[]>(() => this.live ? this.api.session()?.profiles ?? [] :
     this.data().map(({ id, name }) => ({ id, name, owner: id === 'tony' })));
   readonly person = computed(() => this.api.session()?.user ?? {id: 'tony', name: 'Tony'});
@@ -117,6 +122,18 @@ export class PreviewStore {
           .find(entry => entry.id === id)?.name || previous.name,
       } : previous),
     } : profile));
+  }
+
+  async saveCardRewards(profile: string, account: string, terms: RewardsTerms): Promise<CardRewards> {
+    if (this.live) {
+      return this.api.profile<CardRewards>(profile, 'PUT', '/accounts/' + encodeURIComponent(account) + '/rewards', terms);
+    }
+    const previous = this.sampleRewards()[account];
+    const balanceUpdatedAt = terms.balance === null ? null : previous?.balance === terms.balance && previous.unit === terms.unit
+      ? previous.balanceUpdatedAt : new Date().toISOString();
+    const saved = {...terms, accountId: account, balanceUpdatedAt};
+    this.sampleRewards.update(all => ({...all, [account]: saved}));
+    return saved;
   }
 
   private async write(method: string, path: string, body?: unknown): Promise<string> {

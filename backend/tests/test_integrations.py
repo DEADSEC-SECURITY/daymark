@@ -17,7 +17,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from daymark.app import create_app
 from daymark.config import Settings
 from daymark.db import Account, ApiCredential, Base, BankItem, Category, Profile, ReceiptObject, Transaction, TransactionPhoto, User, now, session_factory
-from daymark.ledger import sync_item
+from daymark.ledger import save_accounts, sync_item
 from daymark.plaid import Plaid
 from daymark.receipt_storage import ReceiptStorage, ReceiptStorageError, clean_receipt_objects
 from daymark.receipts import backfill
@@ -226,6 +226,68 @@ async def test_rest_api_keys_are_read_only_scoped_and_distinct_from_mcp(runtime)
         assert (await client.delete(keys + "/" + key["id"], headers=owner[1])).status_code == 204
         assert (await client.get(accounts, headers=headers)).status_code == 401
         assert (await client.get(keys)).json() == []
+
+
+@pytest.mark.asyncio
+async def test_card_rewards_use_account_subtypes_and_rank_recent_expenses(runtime):
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="rewards", token_ciphertext="demo",
+                        institution="Sample issuer")
+        db.add(item)
+        db.flush()
+        source = [{"account_id": identifier, "type": kind, "subtype": subtype, "name": identifier,
+                   "balances": {"current": 50, "iso_currency_code": "USD"}}
+                  for identifier, kind, subtype in (("Card", "credit", "credit card"), ("PayPal", "credit", "paypal"),
+                                                    ("Checking", "depository", "checking"))]
+        accounts = save_accounts(db, item, source)
+        card_id = accounts["Card"].id
+        paypal_id = accounts["PayPal"].id
+        checking_id = accounts["Checking"].id
+        categories = {row.name: row.id for row in db.scalars(select(Category).where(Category.profile_id == owner[2]))}
+        foreign_category = db.scalar(select(Category.id).where(Category.profile_id == viewer[2],
+                                                             Category.name == "Groceries"))
+        for index, (category, amount, currency, days, pending) in enumerate([
+            ("Groceries", -15000, "USD", 3, False), ("Coffee Shops", -700, "USD", 8, False),
+            ("Coffee Shops", -9000, "CAD", 6, False), ("Coffee Shops", -99000, "USD", 115, False),
+            ("Coffee Shops", -91000, "USD", 1, True), ("Credit Card Payment", -99999, "USD", 1, False),
+        ]):
+            db.add(Transaction(profile_id=owner[2], account_id=checking_id, item_id=item.id, provider_id=str(index),
+                               date=now().date() - timedelta(days=days), merchant="Example", description="Example",
+                               amount=amount, currency=currency, pending=pending, category_id=categories[category]))
+        item_id = item.id
+    profile = "/api/profiles/" + owner[2]
+    url = profile + "/accounts/" + card_id + "/rewards"
+    rates = {"unit": "points", "baseRate": 100, "pointValue": 125, "balance": 2000500, "terms": "Check quarterly cap",
+             "categoryRates": [{"categoryId": categories["Groceries"], "rate": 300}], "recommend": True}
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        accounts = {row["name"]: row["isCreditCard"] for row in (await client.get(profile + "/snapshot")).json()["accounts"]}
+        assert accounts == {"Card": True, "PayPal": False, "Checking": False}
+        assert (await client.get(url)).json() is None
+        for account_id in (paypal_id, checking_id):
+            assert (await client.put(f"{profile}/accounts/{account_id}/rewards", headers=owner[1], json=rates)).status_code == 422
+        assert (await client.put(url, json=rates)).status_code == 403
+        for rejected in ([{"categoryId": foreign_category, "rate": 300}], rates["categoryRates"] * 2):
+            assert (await client.put(url, headers=owner[1], json={**rates, "categoryRates": rejected})).status_code == 422
+        saved = await client.put(url, headers=owner[1], json=rates)
+        assert saved.status_code == 200
+        assert saved.json()["balanceUpdatedAt"]
+        revised = (await client.put(url, headers=owner[1], json={**rates, "recommend": False})).json()
+        assert revised["balanceUpdatedAt"] == saved.json()["balanceUpdatedAt"]
+        assert revised["recommend"] is False
+        with factory.begin() as db:
+            save_accounts(db, db.get(BankItem, item_id), [{**source[0], "subtype": None}])
+        overview = (await client.get(profile + "/card-rewards")).json()
+        assert overview["cards"] == [revised]
+        assert overview["topCategories"] == {"USD": [categories["Groceries"], categories["Coffee Shops"]],
+                                              "CAD": [categories["Coffee Shops"]]}
+        assert (await client.post(profile + "/viewers", headers=owner[1], json={"email": "viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        assert (await client.get(profile + "/card-rewards")).status_code == 403
+        assert (await client.get(url)).status_code == 403
+        assert (await client.put(url, headers=viewer[1], json=rates)).status_code == 403
 
 
 @pytest.mark.asyncio

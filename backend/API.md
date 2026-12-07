@@ -11,6 +11,8 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | GET /api/profiles/{profile}/snapshot | Read accounts, categories, rules and up to 500 recent transactions |
 | GET /api/profiles/{profile}/transactions | Read paginated ledger history with optional query, account, category, month, currency, and posted cash-flow filters |
 | GET /api/profiles/{profile}/accounts/{account}/balance-history | Read dated account balances with an optional `before` cursor |
+| GET or PUT /api/profiles/{profile}/accounts/{account}/rewards | Read or save the owner's card reward rates, issuer terms, and optional manual rewards balance |
+| GET /api/profiles/{profile}/card-rewards | Read the owner's configured cards and up to ten recent spending categories per currency |
 | PATCH /api/profiles/{profile}/accounts/{account} | Set a Daymark account nickname or restore the bank name with `{"nickname": null}` |
 | POST /api/profiles/{profile}/links | Start owner-only Plaid Hosted Link |
 | POST /api/profiles/{profile}/links/{link}/complete | Check an owner-bound Hosted Link and queue its first import |
@@ -74,5 +76,7 @@ For CSV import, send `kind` (`transactions` or `balances`), UTF-8 `csv`, and `ac
 Use `nextAfter` as the `after` query parameter for transaction history and `nextBefore` as the `before` parameter for balance history. Both cursors advance toward older dates. Imported notes and tags are returned only to profile owners through the browser API.
 
 The owner can save a `note` of up to 4,000 characters and attach up to five photos per transaction. Send each image as a raw request body no larger than 1 MiB. Daymark validates the image, converts it to JPEG, and strips embedded metadata. Notes and photos are accessible only to the profile owner.
+
+Card rewards use the `cash` or `points` unit. `baseRate` and each category `rate` are hundredths of a percent or hundredths of a point per currency unit. `pointValue` is hundredths of a cent per point. `balance` is an optional manually recorded amount in hundredths of the reward unit. Daymark compares exact category rates, then group rates, then the card's base rate.
 
 Use a `YYYY-MM` month and one ledger currency per report. Reports count posted transactions and exclude transfers and credit-card payments. Positive amounts assigned to expense categories reduce spending, such as for refunds. Pass `posted_only=true` alongside the report's filters to browse the matching ledger rows. Budget writes also take `month` and `currency` and are limited to assignable expense categories.
