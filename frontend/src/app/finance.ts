@@ -1,6 +1,7 @@
 import type { IconName } from './icon';
 
 export type AccountKind = 'checking' | 'savings' | 'credit' | 'loan' | 'investment' | 'other';
+export type AccountSectionKind = AccountKind | 'crypto';
 export type CategorySource = 'rule' | 'manual' | 'provider' | 'unassigned';
 export type CategoryKind = 'income' | 'expense' | 'transfer';
 
@@ -31,6 +32,7 @@ export interface Account {
   mask: string;
   kind: AccountKind;
   isCreditCard?: boolean;
+  isCrypto?: boolean;
   balance: number | null;
   currency?: string;
   statement?: number;
