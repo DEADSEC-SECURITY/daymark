@@ -1,0 +1,153 @@
+@switch (chart()) {
+  @case ('sankey') {
+    @if (network(); as diagram) {
+      @if (diagram.total) {
+        <div class="sankey">
+          <div class="sankey-figure">
+            <div class="sankey-captions"><span>Money in</span><span>Money out</span></div>
+            <svg viewBox="0 0 600 204" aria-label="Cash flow from incoming sources to spending and net cash">
+              @for (edge of diagram.incoming.concat(diagram.outgoing); track $index) {
+                @if (edge.link; as link) {
+                  <svg:a [routerLink]="['/transactions']" [queryParams]="link" tabindex="-1">
+                    <svg:title>{{ label(edge) }}</svg:title><svg:path [attr.d]="edge.path" [attr.fill]="edge.color" />
+                  </svg:a>
+                } @else {
+                  <svg:path [attr.d]="edge.path" [attr.fill]="edge.color"><svg:title>{{ label(edge) }}</svg:title></svg:path>
+                }
+                <svg:rect [attr.x]="edge.x" [attr.y]="edge.y" width="6" [attr.height]="edge.size" [attr.fill]="edge.color" />
+              }
+              <svg:rect x="295" y="33" width="10" height="138" rx="2" fill="#34463e" />
+            </svg>
+          </div>
+          <div class="sankey-labels">
+            @for (side of [diagram.incoming, diagram.outgoing]; track $index) {
+              <ul [attr.aria-label]="$index === 0 ? 'Money in' : 'Money out'">
+                @for (edge of side; track $index) {
+                  <li>
+                    <ng-container [ngTemplateOutlet]="detail" [ngTemplateOutletContext]="{row: edge, color: edge.color}" />
+                  </li>
+                }
+              </ul>
+            }
+          </div>
+        </div>
+      } @else { <p class="chart-empty">No cash flow in this period.</p> }
+    }
+  }
+  @case ('trend') {
+    @if (trend().hasValues) {
+      <div class="trend-key">
+        @for (series of trend().legend; track series.id) {
+          <span [style.--series]="series.color">{{ series.label }}</span>
+        }
+      </div>
+      <div class="trend-frame">
+        <div class="trend-axis" aria-hidden="true">
+          @for (tick of trend().ticks; track tick.position) {
+            <small [style.bottom.%]="tick.position">{{ axisLabel(tick.amount) }}</small>
+          }
+        </div>
+        <div class="trend-scroll">
+          <ul class="trend-periods" aria-label="Monthly trend" [style.--zero.%]="trend().zero">
+            @for (month of trend().months; track month.month) {
+              <li>
+                <div class="trend-area" [class.stacked]="trend().stacked">
+                  @for (segment of month.segments; track segment.id) {
+                    <span class="trend-track" [style.--series]="segment.color">
+                      @if (segment.amount) {
+                        @let caption = month.label + ' · ' + segment.label + ' · ' + figure(segment.amount);
+                        @if (segment.link; as link) {
+                          <a [routerLink]="['/transactions']" [queryParams]="link" [attr.aria-label]="caption" [title]="caption"
+                            [style.bottom.%]="segment.start" [style.height.%]="segment.height"></a>
+                        } @else {
+                          <i [title]="caption" [style.bottom.%]="segment.start" [style.height.%]="segment.height"></i>
+                        }
+                      }
+                    </span>
+                  }
+                </div>
+                <small>{{ month.label }}</small>
+              </li>
+            }
+          </ul>
+        </div>
+      </div>
+    } @else { <p class="chart-empty">No monthly activity in this period.</p> }
+  }
+  @case ('donut') {
+    @if (slices().length) {
+      <div class="donut-layout">
+        <figure class="donut">
+          <svg viewBox="0 0 200 200" aria-label="Share by group">
+            <svg:circle cx="100" cy="100" r="79" fill="none" stroke="#eef1ed" stroke-width="25" />
+            @for (row of slices(); track row.id) {
+              @if (row.link; as link) {
+                <svg:a [routerLink]="['/transactions']" [queryParams]="link" tabindex="-1">
+                  <ng-container [ngTemplateOutlet]="slice" [ngTemplateOutletContext]="{row}" />
+                </svg:a>
+              } @else { <ng-container [ngTemplateOutlet]="slice" [ngTemplateOutletContext]="{row}" /> }
+            }
+          </svg>
+          <figcaption><small>Net {{ mode() }}</small><strong>{{ figure(total()) }}</strong></figcaption>
+        </figure>
+        <ul class="donut-labels">
+          @for (row of slices(); track row.id) {
+            <li><ng-container [ngTemplateOutlet]="detail" [ngTemplateOutletContext]="{row, color: row.color}" /></li>
+          }
+        </ul>
+      </div>
+    } @else { <p class="chart-empty">No positive amounts to chart in this period.</p> }
+  }
+  @case ('breakdown') {
+    @if (ranks().length) {
+      <ul class="ranked-chart">
+        @for (row of ranks(); track row.id) {
+          <li>
+            <ng-container [ngTemplateOutlet]="detail" [ngTemplateOutletContext]="{row}" />
+            <div class="rank-track" aria-hidden="true"><i [style.width.%]="100 * row.value / ranks()[0].value"></i></div>
+          </li>
+        }
+      </ul>
+    } @else { <p class="chart-empty">No positive amounts to chart in this period.</p> }
+  }
+  @case ('treemap') {
+    @if (tiles().length) {
+      <div class="treemap" aria-label="Share by group">
+        @for (tile of tiles(); track tile.row.id) {
+          <div class="tile" [style.left.%]="tile.x" [style.top.%]="tile.y" [style.width.%]="tile.width"
+             [style.height.%]="tile.height" [style.--tile]="tile.color">
+            @if (tile.row.link; as link) {
+              <a [routerLink]="['/transactions']" [queryParams]="link" [title]="label(tile.row)" [attr.aria-label]="label(tile.row)">
+                <span>{{ tile.row.label }}</span><strong>{{ figure(tile.row.value) }}</strong>
+              </a>
+            } @else {
+              <span class="tile-label" [title]="label(tile.row)"><span>{{ tile.row.label }}</span><strong>{{ figure(tile.row.value) }}</strong></span>
+            }
+          </div>
+        }
+      </div>
+    } @else { <p class="chart-empty">No positive amounts to chart in this period.</p> }
+  }
+}
+
+<ng-template #detail let-row="row" let-color="color">
+  @if (row.link; as link) {
+    <a class="chart-label" [routerLink]="['/transactions']" [queryParams]="link">
+      @if (color) { <i [style.background]="color" aria-hidden="true"></i> }
+      <span>{{ row.label }}</span><strong>{{ figure(row.value) }}</strong>
+    </a>
+  } @else {
+    <span class="chart-label">
+      @if (color) { <i [style.background]="color" aria-hidden="true"></i> }
+      <span>{{ row.label }}</span><strong>{{ figure(row.value) }}</strong>
+    </span>
+  }
+</ng-template>
+<ng-template #slice let-row="row">
+  <svg:circle class="donut-slice" cx="100" cy="100" r="79" pathLength="100" fill="none" stroke-width="25"
+    transform="rotate(-90 100 100)" [attr.stroke]="row.color"
+    [attr.stroke-dasharray]="row.percent === 100 ? '100 0' : (row.percent - (row.percent < 1 ? row.percent / 4 : .45)) + ' 100'"
+    [attr.stroke-dashoffset]="-row.start">
+    <svg:title>{{ label(row) }}</svg:title>
+  </svg:circle>
+</ng-template>

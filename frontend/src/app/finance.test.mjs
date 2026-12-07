@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyRules, categoryMatches, matchingRule, money, rememberMerchant, totals } from './finance.ts';
 import { bestCards, isCreditCard } from './card-rewards.ts';
+import { donutSlices, sankey, treemap } from './report-chart-data.ts';
 
 const rules = [
   { id: 'b', categoryId: 'food', phrase: 'coffee', priority: 10 },
@@ -70,4 +71,27 @@ test('cash, liabilities, and signs use integer minor units', () => {
   { cash: 1584060, cards: 86811, netWorth: 1497249 });
   assert.equal(money(-8426, true), '−$84.26');
   assert.equal(money(285000, true), '+$2,850.00');
+});
+
+test('cash flow ribbons balance after refunds, income reversals, or a shortfall', () => {
+  const values = (prefix, amounts) => amounts.map((value, index) => ({
+    id: prefix + index, label: prefix + index, value, link: null,
+  }));
+  const diagram = sankey(values('income', [100, -20]), values('spending', [160, -30]));
+  assert.equal(diagram.total, 180);
+  assert.deepEqual(diagram.incoming.map(row => row.value), [100, 30, 50]);
+  assert.deepEqual(diagram.outgoing.map(row => row.value), [160, 20]);
+  assert.equal(diagram.incoming[2].label, 'Cash shortfall');
+});
+
+test('share charts preserve positive totals and chart area when folding smaller groups', () => {
+  const rows = [160, 130, 95, 70, 40, 33, 21, 14, -50].map((value, index) => ({
+    id: String(index), label: String(index), value, link: null,
+  }));
+  const donut = donutSlices(rows);
+  assert.equal(donut.length, 7);
+  assert.equal(donut.at(-1).value, 35);
+  assert.ok(Math.abs(donut.reduce((sum, row) => sum + row.percent, 0) - 100) < 1e-8);
+  const tileAreas = treemap(rows).reduce((sum, tile) => sum + tile.width * tile.height, 0);
+  assert.ok(Math.abs(tileAreas - 10000) < 1e-8);
 });

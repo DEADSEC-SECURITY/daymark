@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import extract, select
+from sqlalchemy import extract, func, select
 
 from .db import Account, Category, SavedReport, Transaction
 from .recurring import CURRENCY_PATTERN
@@ -18,12 +18,19 @@ class ReportInput(BaseModel):
     account_id: str | None = Field(default=None, max_length=36)
     category_id: str | None = Field(default=None, max_length=36)
     merchant: str = Field(default="", max_length=250)
-    group: Literal["category", "account", "merchant"] = "category"
+    group: Literal["category", "category_group", "account", "merchant"] = "category"
+
+
+class ReportPresentation(BaseModel):
+    mode: Literal["cash-flow", "spending", "income"]
+    chart: Literal["sankey", "trend", "donut", "breakdown", "treemap"]
+    bars: Literal["grouped", "stacked"] = "grouped"
 
 
 class SavedInput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     filters: ReportInput
+    presentation: ReportPresentation | None = None
 
 
 def validate_report(profile_id, body, db):
@@ -54,7 +61,12 @@ def report_filters(profile_id, body, ledger):
 
 
 def view_json(row):
-    return {"id": row.id, "name": row.name, "filters": row.configuration}
+    filters = dict(row.configuration)
+    presentation = filters.pop("presentation", None)
+    result = {"id": row.id, "name": row.name, "filters": filters}
+    if presentation:
+        result["presentation"] = presentation
+    return result
 
 
 def mount_reports_routes(app, Database, ReadUser, WriteUser):
@@ -66,14 +78,21 @@ def mount_reports_routes(app, Database, ReadUser, WriteUser):
         validate_report(profile_id, body, db)
         ledger = effective_ledger(profile_id, body.start, body.end, body.currency)
         conditions = tuple(report_filters(profile_id, body, ledger))
-        dimension = {"account": ledger.c.account_id, "category": ledger.c.category_id, "merchant": ledger.c.merchant}[body.group]
+        dimension = {"account": ledger.c.account_id, "category": ledger.c.category_id, "merchant": ledger.c.merchant,
+                     "category_group": func.coalesce(Category.parent_id, ledger.c.category_id)}[body.group]
         rows = [{"key": key, **totals(income, spending)}
                 for key, income, spending in db.execute(cash_flow_query(ledger, dimension).where(*conditions))]
         current = totals(sum(row["income"] for row in rows), sum(row["spending"] for row in rows))
         year, month = extract("year", ledger.c.date), extract("month", ledger.c.date)
-        trend = [{"month": f"{int(y):04d}-{int(m):02d}", **totals(income, spending)}
-                 for y, m, income, spending in db.execute(
-                     cash_flow_query(ledger, year, month).where(*conditions).order_by(year, month))]
+        trend = {}
+        for y, m, key, income, spending in db.execute(
+                cash_flow_query(ledger, year, month, dimension).where(*conditions).order_by(year, month)):
+            period = f"{int(y):04d}-{int(m):02d}"
+            point = trend.setdefault(period, {"month": period, **totals(0, 0), "groups": []})
+            group = totals(income, spending)
+            for metric, amount in group.items():
+                point[metric] += amount
+            point["groups"].append({"key": key, **group})
         width = (body.end - body.start).days + 1
         previous_start, previous_end = body.start - timedelta(days=width), body.start - timedelta(days=1)
         previous = effective_ledger(profile_id, previous_start, previous_end, body.currency)
@@ -84,7 +103,7 @@ def mount_reports_routes(app, Database, ReadUser, WriteUser):
         return {"current": current, "previous": {"start": previous_start, "end": previous_end,
                                                  **totals(income, spending)},
                 "rows": sorted(rows, key=lambda row: (-abs(row["spending"]), -abs(row["income"]), row["key"] or "")),
-                "trend": trend, "currencies": currencies}
+                "trend": list(trend.values()), "currencies": currencies}
 
     @app.get(prefix + "/saved-reports")
     def list_views(profile_id: str, db: Database, user: ReadUser):
@@ -100,7 +119,10 @@ def mount_reports_routes(app, Database, ReadUser, WriteUser):
         row = db.get(SavedReport, report_id) if report_id else SavedReport(profile_id=profile_id)
         if not row or row.profile_id != profile_id:
             raise HTTPException(404, "Report not found")
-        row.name, row.configuration = name, body.filters.model_dump(mode="json")
+        configuration = body.filters.model_dump(mode="json")
+        if body.presentation:
+            configuration["presentation"] = body.presentation.model_dump()
+        row.name, row.configuration = name, configuration
         db.add(row)
         db.commit()
         return view_json(row)

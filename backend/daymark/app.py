@@ -2,7 +2,7 @@ import secrets
 from calendar import monthrange
 from contextlib import asynccontextmanager
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
@@ -22,7 +22,7 @@ from .db import MANUAL_SOURCE, Account, BankItem, BrowserSession, Category, Link
 from .ledger import account_json, category_json, find_category, remember, rule_json, sync_item, time_value, transaction_json
 from .mcp_server import create_mcp
 from .plaid import Plaid, PlaidError
-from .reporting_ledger import effective_ledger, valid_split_ids
+from .reporting_ledger import effective_ledger, income_part, valid_split_ids
 from .security import COOKIE_NAME, SESSION_HOURS, create_oauth, create_session, csrf_token, digest, oidc_claims, require_csrf, require_profile, signed_in
 
 
@@ -186,6 +186,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 currency: str = Query("", max_length=12), posted_only: bool = False,
                 start: date | None = None, end: date | None = None,
                 merchant: str = Query("", max_length=250), exact_merchant: str = Query("", max_length=250),
+                flow: Literal["income", "spending"] | None = None,
                 after: str = Query("", max_length=47)):
         profile = require_profile(db, user, profile_id)
         conditions = [Transaction.profile_id == profile_id]
@@ -206,7 +207,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             conditions.append(merchant_name == exact_merchant)
         choices = select(Category.id).where(Category.profile_id == profile_id,
                                            or_(Category.id == category, Category.parent_id == category))
-        if posted_only:
+        if posted_only or flow:
             ledger = effective_ledger(profile_id, start or date.min, end or date.max, currency or None)
             parts = (select(ledger.c.transaction_id).outerjoin(Category, and_(
                 Category.profile_id == ledger.c.profile_id, Category.id == ledger.c.category_id,
@@ -214,6 +215,9 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             if category:
                 parts = parts.where(ledger.c.category_id.is_(None) if category == "uncategorized"
                                     else ledger.c.category_id.in_(choices))
+            if flow:
+                income = income_part(ledger)
+                parts = parts.where(income if flow == "income" else ~income)
             conditions.append(Transaction.id.in_(parts))
         elif category:
             split_ids = valid_split_ids(profile_id)

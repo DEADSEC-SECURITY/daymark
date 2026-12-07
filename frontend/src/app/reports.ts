@@ -1,188 +1,170 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { categoryLabel, money } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
+import { ReportChart } from './report-chart';
+import { chartNames, chartsByMode, type BarLayout, type ChartDatum, type ChartType, type DrillLink, type Flow, type ReportMode } from './report-chart-data';
+import { chartKey, monthlyTrend, sampleReport, type Report, type ReportFilters, type ReportGroup, type SavedReport } from './report-data';
 import { Modal, PageTitle } from './ui';
 import { dateKey, dayLabel, errorText, WorkflowResource } from './workflow-tools';
 
-type Group = 'category' | 'account' | 'merchant';
-interface Filters { start: string; end: string; currency: string; account_id: string | null; category_id: string | null; merchant: string; group: Group }
-interface Totals { income: number; spending: number; net: number }
-interface ReportRow extends Totals { key: string | null }
-interface Report { current: Totals; previous: Totals & {start: string; end: string};
-  rows: ReportRow[]; trend: (Totals & {month: string})[]; currencies: string[] }
-interface Saved { id: string; name: string; filters: Filters }
+const allModes = [
+  {key: 'cash-flow', label: 'Cash Flow'},
+  {key: 'spending', label: 'Spending'},
+  {key: 'income', label: 'Income'},
+] as const;
 
 @Component({
   selector: 'daymark-reports',
-  imports: [Icon, Modal, PageTitle, RouterLink],
-  template: `
-    <daymark-page-title title="Reports">
-      @if (report() && store.isOwner()) {
-        <button class="button primary" type="button" (click)="openSave()"><svg lucideIcon="plus"></svg>Save report</button>
-      }
-    </daymark-page-title>
-    @if (!store.live) {
-      <section class="panel workflow-panel"><p class="empty">Sign in to build and save a report from your posted transactions.</p></section>
-    } @else {
-      <div class="report-workspace">
-        <section class="panel workflow-panel report-main">
-          <form class="workflow-form" (submit)="run($event)">
-            <div class="report-filters">
-              <label class="workflow-field">From <input type="date" required [value]="filters().start" (change)="update({start: $any($event.target).value})"></label>
-              <label class="workflow-field">Through <input type="date" required [value]="filters().end" (change)="update({end: $any($event.target).value})"></label>
-              <label class="workflow-field">Currency <select [value]="filters().currency" (change)="update({currency: $any($event.target).value})">
-                @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
-              </select></label>
-              <label class="workflow-field">Group by <select [value]="filters().group" (change)="update({group: $any($event.target).value})">
-                <option value="category">Category</option><option value="account">Account</option><option value="merchant">Merchant</option>
-              </select></label>
-              <label class="workflow-field">Account <select [value]="filters().account_id ?? ''" (change)="update({account_id: $any($event.target).value || null})">
-                <option value="">All accounts</option>
-                @for (account of store.profile().accounts; track account.id) { <option [value]="account.id">{{ account.name }}</option> }
-              </select></label>
-              <label class="workflow-field">Category <select [value]="filters().category_id ?? ''" (change)="update({category_id: $any($event.target).value || null})">
-                <option value="">All categories</option><option value="uncategorized">Uncategorized</option>
-                @for (category of store.profile().categories; track category.id) { <option [value]="category.id">{{ categoryName(category.id) }}</option> }
-              </select></label>
-              <label class="workflow-field">Merchant <input maxlength="250" [value]="filters().merchant" (input)="update({merchant: $any($event.target).value})"></label>
-            </div>
-            <div class="inline-actions">
-              <button class="button" type="submit" [disabled]="loading()">Run report</button>
-              @if (report() && changedFilters()) { <small>Run again to apply your filter changes.</small> }
-            </div>
-          </form>
-          @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
-          @if (loading()) { <p class="empty" role="status">Loading report…</p> }
-          @if (report(); as data) {
-            <div class="report-total-row">
-              <div class="metric"><span>Income</span><strong>{{ figure(data.current.income) }}</strong></div>
-              <div class="metric"><span>Spending</span><strong>{{ figure(data.current.spending) }}</strong></div>
-              <div class="metric"><span>Net</span><strong>{{ figure(data.current.net) }}</strong></div>
-            </div>
-            <p class="secondary">Previous period {{ date(data.previous.start) }} – {{ date(data.previous.end) }} ·
-              {{ figure(data.previous.spending) }} spent · {{ figure(data.current.spending - data.previous.spending, true) }} change</p>
-            @if (data.trend.length > 1) {
-              <ul class="report-trend" aria-label="Spending by month">
-                @for (row of data.trend; track row.month) {
-                  <li><a [routerLink]="['/transactions']" [queryParams]="monthLink(row.month)"
-                    [attr.aria-label]="monthLabel(row.month) + ' spending ' + figure(row.spending)">
-                    <span class="report-plot"><i [style.height.%]="height(row.spending)"></i></span><small>{{ monthLabel(row.month) }}</small>
-                  </a></li>
-                }
-              </ul>
-            }
-            <h2 class="report-detail-title">Breakdown</h2>
-            @if (data.rows.length) {
-              <div class="planning-table-wrap">
-                <table class="planning-table">
-                  <thead><tr><th scope="col">{{ groupLabel() }}</th><th scope="col">Income</th><th scope="col">Spending</th></tr></thead>
-                  <tbody>
-                    @for (row of data.rows; track row.key) {
-                      <tr><th scope="row"><a class="text-action" routerLink="/transactions" [queryParams]="drill(row.key)">{{ rowLabel(row.key) }}</a>
-                        <div class="report-row-line" aria-hidden="true"><i [style.width.%]="rowWidth(row.spending)"></i></div>
-                      </th><td>{{ figure(row.income) }}</td><td>{{ figure(row.spending) }}</td></tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            } @else { <p class="empty">No posted transactions match these filters.</p> }
-          }
-        </section>
-        <aside class="panel workflow-panel">
-          <h2>Saved reports</h2>
-          @if (saved.error()) { <p class="form-error" role="alert">{{ saved.error() }}</p> }
-          @if (saved.status()) { <p class="change-status" role="status">{{ saved.status() }}</p> }
-          <ul class="workflow-list saved-list">
-            @for (item of saved.data() ?? []; track item.id) {
-              <li [class.active-row]="selected() === item.id">
-                <button class="report-open" type="button" (click)="open(item)"><strong>{{ item.name }}</strong>
-                  <small>{{ date(item.filters.start) }} – {{ date(item.filters.end) }}</small></button>
-                @if (store.isOwner()) {
-                  <button class="icon-button" type="button" [attr.aria-label]="'Manage ' + item.name" (click)="manage(item)"><svg lucideIcon="edit"></svg></button>
-                }
-              </li>
-            } @empty { <li class="empty">Saved filters appear here.</li> }
-          </ul>
-        </aside>
-      </div>
-    }
-    @if (editor(); as draft) {
-      <daymark-modal [title]="draft.id ? 'Manage saved report' : 'Save report'" (dismissed)="editor.set(null)">
-        <form class="form-stack workflow-form" (submit)="save($event, draft, name.value, false)">
-          <label class="workflow-field">Report name<input #name required maxlength="100" [value]="draft.name"></label>
-          @if (saved.error()) { <p class="form-error" role="alert">{{ saved.error() }}</p> }
-          <div class="modal-actions">
-            @if (draft.id) {
-              @if (confirmRemove()) { <button class="button danger" type="button" [disabled]="saved.saving()" (click)="remove(draft)">Confirm removal</button> }
-              @else { <button class="text-action" type="button" (click)="confirmRemove.set(true)">Remove report</button> }
-              <button class="button" type="button" [disabled]="saved.saving()" (click)="save($event, draft, name.value, true)">Save a copy</button>
-            }
-            <button class="button primary" type="submit" [disabled]="saved.saving()">Save report</button>
-          </div>
-        </form>
-      </daymark-modal>
-    }
-  `,
+  imports: [Icon, Modal, PageTitle, ReportChart, RouterLink],
+  templateUrl: './reports.html',
+  styleUrl: './reports.css',
 })
 export default class Reports {
   readonly store = inject(PreviewStore);
-  readonly initial: Filters = {start: dateKey().slice(0, 7) + '-01', end: dateKey(),
-    currency: this.store.profile().accounts.find(account => account.currency)?.currency ?? 'USD',
-    account_id: null, category_id: null, merchant: '', group: 'category'};
-  readonly filters = signal(this.initial);
+  readonly pageTitle = inject(ActivatedRoute).snapshot.data['cashFlow'] ? 'Cash flow' : 'Reports';
+  readonly modes = allModes;
   readonly date = dayLabel;
-  readonly selected = signal<string | null>(null);
-  readonly editor = signal<Saved | null>(null);
-  readonly confirmRemove = signal(false);
-  readonly saved = new WorkflowResource<Saved[]>(this.store, () => '/saved-reports');
-  private readonly answer = signal<{profile: string; filters: Filters; value: Report} | null>(null);
-  readonly report = computed(() => {
-    const current = this.answer();
-    return current?.profile === this.store.activeId() ? current.value : null;
+  readonly dateFormat: Intl.DateTimeFormatOptions = {month: 'short', day: 'numeric', year: 'numeric'};
+  readonly chartNames = chartNames;
+  readonly presets = [{months: 1, label: 'This month'}, {months: 3, label: '3 months'},
+    {months: 6, label: '6 months'}, {months: 12, label: '12 months'}];
+  readonly activePreset = signal<number | null>(6);
+  readonly mode = signal<ReportMode>('cash-flow');
+  readonly chart = signal<ChartType>('sankey');
+  readonly bars = signal<BarLayout>('stacked');
+  readonly options = computed(() => chartsByMode[this.mode()]);
+  readonly selectedFlow = computed<Flow | undefined>(() => {
+    const mode = this.mode();
+    return mode === 'cash-flow' ? undefined : mode;
   });
-  readonly changedFilters = computed(() => JSON.stringify(this.filters()) !== JSON.stringify(this.answer()?.filters));
+  readonly filters = signal(this.initialFilters());
+  readonly showFilters = signal(false);
+  readonly selected = signal<string | null>(null);
+  readonly editor = signal<SavedReport | null>(null);
+  readonly confirmRemove = signal(false);
+  readonly saved = new WorkflowResource<SavedReport[]>(this.store, () => '/saved-reports');
+  private readonly answer = signal<{profile: string; filters: ReportFilters; value: Report} | null>(null);
+  private readonly active = computed(() => {
+    const current = this.answer();
+    return current?.profile === this.store.activeId() ? current : null;
+  });
+  readonly report = computed(() => this.active()?.value ?? null);
+  readonly applied = computed(() => this.active()?.filters ?? null);
+  readonly changedFilters = computed(() => JSON.stringify(this.filters()) !== JSON.stringify(this.applied()));
   readonly loading = signal(false);
   readonly error = signal('');
   private revision = 0;
   readonly currencies = computed(() => [...new Set([this.filters().currency, ...(this.report()?.currencies ?? []),
     ...this.store.profile().accounts.map(account => account.currency ?? 'USD')])].sort());
+  readonly visibleTotal = computed(() => this.report()?.current[this.selectedFlow() ?? 'net'] ?? 0);
+  readonly previousTotal = computed(() => this.report()?.previous[this.selectedFlow() ?? 'net'] ?? 0);
+  readonly savingsRate = computed(() => {
+    const data = this.report()?.current;
+    return data && data.income > 0 ? new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 1})
+      .format(data.net / data.income) : '—';
+  });
+  readonly detailRows = computed(() => {
+    const metric = this.selectedFlow();
+    const rows = this.report()?.rows ?? [];
+    if (!metric) return rows.filter(row => row.income || row.spending);
+    return rows.filter(row => row[metric] !== 0).sort((a, b) => b[metric] - a[metric]);
+  });
+  readonly income = computed(() => this.entries('income'));
+  readonly spending = computed(() => this.entries('spending'));
+  readonly months = computed(() => {
+    const result = this.active();
+    return result ? monthlyTrend(result.value, result.filters, this.drill()) : [];
+  });
+  readonly positiveChartHasAdjustments = computed(() => {
+    const flow = this.selectedFlow();
+    return flow && this.chart() !== 'trend' && this.detailRows().some(row => row[flow] < 0);
+  });
 
   constructor() {
     effect(() => {
       this.store.activeId();
-      this.answer.set(null);
-      this.editor.set(null);
-      this.selected.set(null);
-      this.filters.set(this.initial);
-      untracked(() => { void this.saved.load(); void this.run(); });
+      untracked(() => {
+        this.answer.set(null);
+        this.editor.set(null);
+        this.selected.set(null);
+        this.activePreset.set(6);
+        this.filters.set(this.initialFilters());
+        void this.saved.load();
+        void this.run();
+      });
     });
   }
 
-  update(change: Partial<Filters>): void { this.filters.update(value => ({...value, ...change})); }
-  categoryName(id: string): string { return categoryLabel(this.store.profile().categories, id); }
-  groupLabel(): string { return {category: 'Category', account: 'Account', merchant: 'Merchant'}[this.answer()?.filters.group ?? 'category']; }
-  monthLabel(month: string): string { return dayLabel(month + '-01', {month: 'short', year: '2-digit'}); }
-  figure(value: number, signed = false): string { return money(value, signed, this.answer()?.filters.currency); }
-  height(amount: number): number {
-    return Math.max(0, amount) * 100 / Math.max(1, ...(this.report()?.trend ?? []).map(row => row.spending));
+  private range(months: number): Pick<ReportFilters, 'start' | 'end'> {
+    const now = this.store.live ? new Date() : new Date(2026, 11, 6);
+    return {start: dateKey(new Date(now.getFullYear(), now.getMonth() - months + 1, 1)), end: dateKey(now)};
   }
-  rowWidth(amount: number): number {
-    return Math.max(0, amount) * 100 / Math.max(1, ...(this.report()?.rows ?? []).map(row => row.spending));
+
+  private initialFilters(): ReportFilters {
+    return {...this.range(6), currency: this.store.profile().accounts.find(account => account.currency)?.currency ?? 'USD',
+      account_id: null, category_id: null, merchant: '', group: 'category'};
   }
+
+  update(change: Partial<ReportFilters>): void {
+    this.filters.update(value => ({...value, ...change}));
+    if (change.start !== undefined || change.end !== undefined) this.activePreset.set(null);
+  }
+
+  usePreset(months: number): void {
+    this.update(this.range(months));
+    this.activePreset.set(months);
+    void this.run();
+  }
+
+  setGroup(group: ReportGroup): void {
+    this.update({group});
+    void this.run();
+  }
+
+  chooseMode(mode: ReportMode): void {
+    if (mode === this.mode()) return;
+    this.mode.set(mode);
+    this.chart.set(chartsByMode[mode][0]);
+  }
+
+  chooseChart(value: string): void {
+    const chart = this.options().find(type => type === value);
+    if (chart) this.chart.set(chart);
+  }
+
+  categoryName(id: string): string {
+    const category = this.store.profile().categories.find(entry => entry.id === id);
+    return category?.group ? category.name : categoryLabel(this.store.profile().categories, id);
+  }
+
+  groupLabel(): string {
+    return {category: 'Category', category_group: 'Category group', account: 'Account', merchant: 'Merchant'}[
+      this.applied()?.group ?? 'category'];
+  }
+
+  figure(value: number, signed = false): string { return money(value, signed, this.applied()?.currency); }
 
   async run(event?: Event): Promise<void> {
     event?.preventDefault();
     const profile = this.store.activeId();
-    if (!this.store.live || !profile) return;
+    if (!profile) return;
     const filters = {...this.filters()};
     const request = ++this.revision;
     this.loading.set(true);
     this.error.set('');
     try {
-      const value = await this.store.api.profile<Report>(profile, 'POST', '/reports/query', filters);
-      if (request === this.revision && profile === this.store.activeId()) this.answer.set({profile, filters, value});
+      const days = (Date.parse(filters.end) - Date.parse(filters.start)) / 86_400_000;
+      if (!(days >= 0 && days <= 730) || filters.start < '1900-01-01' || filters.end > '2200-12-31') {
+        throw new Error('Choose a date range of up to two years.');
+      }
+      const value = this.store.live ? await this.store.api.profile<Report>(profile, 'POST', '/reports/query', filters)
+        : sampleReport(this.store.profile(), filters);
+      if (request === this.revision && profile === this.store.activeId()) {
+        this.answer.set({profile, filters, value});
+        if (event) this.showFilters.set(false);
+      }
     } catch (error) {
       if (request === this.revision && profile === this.store.activeId()) this.error.set(errorText(error));
     } finally {
@@ -190,50 +172,59 @@ export default class Reports {
     }
   }
 
-  drill(key?: string | null): Record<string, string | null> {
-    const filters = this.answer()?.filters ?? this.filters();
+  drill(key?: string | null, flow?: Flow): DrillLink {
+    const filters = this.applied() ?? this.filters();
+    const groupedCategory = filters.group === 'category' || (filters.group === 'category_group' && !filters.category_id);
     return {start: filters.start, end: filters.end, currency: filters.currency, merchant: filters.merchant || null,
-      category: key !== undefined && filters.group === 'category' ? (key ?? 'uncategorized') : filters.category_id,
+      category: key !== undefined && groupedCategory ? (key ?? 'uncategorized') : filters.category_id,
       account: key && filters.group === 'account' ? key : filters.account_id,
-      exact_merchant: key && filters.group === 'merchant' ? key : null};
-  }
-
-  monthLink(month: string): Record<string, string | null> {
-    const filters = this.drill();
-    const first = month + '-01';
-    const [year, number] = month.split('-').map(Number);
-    const last = dateKey(new Date(year, number, 0));
-    return {...filters, start: filters.start && filters.start > first ? filters.start : first,
-      end: filters.end && filters.end < last ? filters.end : last};
+      exact_merchant: key && filters.group === 'merchant' ? key : null, flow: flow ?? null};
   }
 
   rowLabel(key: string | null): string {
-    const group = this.answer()?.filters.group;
+    const group = this.applied()?.group;
     if (group === 'merchant') return key ?? 'Unknown merchant';
     if (group === 'account') return this.store.profile().accounts.find(account => account.id === key)?.name ?? 'Account';
     return key ? this.categoryName(key) : 'Uncategorized';
   }
 
-  open(report: Saved): void { this.selected.set(report.id); this.filters.set({...report.filters}); void this.run(); }
-
-  openSave(): void {
-    const filters = this.answer()?.filters;
-    if (!filters) return;
-    const existing = this.saved.data()?.find(item => item.id === this.selected());
-    this.manage({id: existing?.id ?? '', name: existing?.name ?? '', filters});
+  private entries(metric: Flow): ChartDatum[] {
+    return (this.report()?.rows ?? []).map(row => ({
+      id: chartKey(row.key), label: this.rowLabel(row.key), value: row[metric], link: this.drill(row.key, metric),
+    }));
   }
 
-  manage(report: Saved): void { this.saved.error.set(''); this.confirmRemove.set(false); this.editor.set(report); }
+  open(report: SavedReport): void {
+    this.selected.set(report.id);
+    this.filters.set({...report.filters});
+    this.activePreset.set(null);
+    const mode = report.presentation?.mode ?? 'cash-flow';
+    this.mode.set(mode);
+    this.chart.set(chartsByMode[mode][0]);
+    this.chooseChart(report.presentation?.chart ?? '');
+    this.bars.set(report.presentation?.bars ?? 'stacked');
+    void this.run();
+  }
 
-  async save(event: Event, draft: Saved, name: string, copy: boolean): Promise<void> {
+  openSave(): void {
+    const filters = this.applied();
+    if (!filters) return;
+    const existing = this.saved.data()?.find(item => item.id === this.selected());
+    this.manage({id: existing?.id ?? '', name: existing?.name ?? '', filters,
+      presentation: {mode: this.mode(), chart: this.chart(), bars: this.bars()}});
+  }
+
+  manage(report: SavedReport): void { this.saved.error.set(''); this.confirmRemove.set(false); this.editor.set(report); }
+
+  async save(event: Event, draft: SavedReport, name: string, copy: boolean): Promise<void> {
     event.preventDefault();
     const id = copy ? '' : draft.id;
     const ok = await this.saved.save(id ? 'PUT' : 'POST', '/saved-reports' + (id ? '/' + id : ''),
-      {name, filters: draft.filters}, 'Report saved.');
+      {name, filters: draft.filters, presentation: draft.presentation}, 'Report saved.');
     if (ok) this.editor.set(null);
   }
 
-  async remove(draft: Saved): Promise<void> {
+  async remove(draft: SavedReport): Promise<void> {
     if (await this.saved.save('DELETE', '/saved-reports/' + draft.id, undefined, 'Report removed.')) {
       if (this.selected() === draft.id) this.selected.set(null);
       this.editor.set(null);

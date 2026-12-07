@@ -1,0 +1,35 @@
+.report-workspace { grid-template-columns: minmax(0, 1fr); }
+.report-tabs { display: flex; gap: clamp(16px, 3vw, 30px); border-bottom: 1px solid var(--line); margin-bottom: var(--panel-gap); }
+.report-tabs button { padding: 10px 2px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-weight: 590; }
+.report-tabs button[aria-pressed="true"] { color: var(--teal-dark); border-bottom-color: var(--teal); font-weight: 680; }
+.report-controls, .report-range, .report-pickers { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 14px; }
+.report-controls, .report-range { justify-content: space-between; }
+.report-controls .secondary { margin-top: 5px; font-size: .85rem; }
+.report-pickers .workflow-field { min-width: 112px; }
+.report-range { margin-top: 16px; align-items: center; }
+.report-presets { max-width: 100%; flex-wrap: wrap; }
+.report-presets button { min-height: 36px; }
+.mobile-report-range { display: none; }
+.report-filter-form { padding-block: 14px 3px; }
+.report-total-row { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 8px; }
+.report-total-row.single-metric { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.report-total-row .metric { padding-right: 8px; }
+.report-total-row .metric + .metric { border-inline-start: 1px solid var(--line); padding-inline-start: 12px; }
+.chart-note { margin-top: 12px; font-size: .82rem; }
+.report-detail-title { margin-top: 26px; }
+.planning-table td a:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 620px) {
+  .report-pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 8px; }
+  .report-pickers.trend-pickers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .report-pickers .workflow-field { min-width: 0; }
+  .report-pickers select { width: 100%; padding-inline: 7px; font-size: .83rem; }
+  .report-presets { display: none; }
+  .mobile-report-range { display: grid; }
+  .report-total-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-total-row .metric:nth-child(3) { border-inline-start: 0; padding-inline-start: 0; }
+  .report-total-row.single-metric { grid-template-columns: 1fr 1fr; }
+  .report-total-row.single-metric .metric:first-child { grid-column: 1 / -1; }
+  .report-total-row.single-metric .metric:nth-child(2) { border-inline-start: 0; padding-inline-start: 0; }
+  .report-total-row.single-metric .metric:nth-child(3) { border-inline-start: 1px solid var(--line); padding-inline-start: 12px; }
+  .report-detail-title a { font-size: .81rem; }
+}

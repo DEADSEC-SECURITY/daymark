@@ -1,5 +1,4 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
 import { categoryLabel, money, type Profile } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
@@ -33,10 +32,7 @@ function currentMonth(): string {
   templateUrl: './planning.html',
 })
 export default class Planning {
-  private readonly route = inject(ActivatedRoute);
   readonly store = inject(PreviewStore);
-  readonly mode = this.route.snapshot.data['mode'] as 'cash-flow' | 'budget';
-  readonly titles = { 'cash-flow': 'Cash flow', budget: 'Budget' };
   readonly month = signal(this.store.live ? currentMonth() : '2026-12');
   readonly currency = signal(this.store.profile().accounts.find(account => account.currency)?.currency ?? 'USD');
   readonly answer = signal<{ key: string; report: Report } | null>(null);
@@ -61,16 +57,9 @@ export default class Planning {
     this.currency(), ...(this.currenciesSeen()?.profile === this.store.activeId() ? this.currenciesSeen()?.entries ?? [] : []),
     ...this.store.profile().accounts.flatMap(account => account.currency ?? []),
   ])].sort());
-  readonly selectedFlow = computed(() => this.report()?.trend.at(-1) ?? zero());
   private readonly tableCurrency = computed(() => /^[A-Z]{3}$/.test(this.currency())
     ? new Intl.NumberFormat('en-US', {style: 'currency', currency: this.currency(), currencyDisplay: 'narrowSymbol'})
     : null);
-  readonly chartRange = computed(() => {
-    const points = (this.report()?.trend ?? []).flatMap(entry => [entry.income, entry.spending]);
-    const bottom = -Math.min(0, ...points);
-    const total = Math.max(1, Math.max(0, ...points) + bottom);
-    return { total, zero: 100 * bottom / total };
-  });
   readonly budgetRows = computed(() => {
     const report = this.report();
     if (!report) return [];
@@ -112,14 +101,11 @@ export default class Planning {
     const formatter = this.tableCurrency();
     return formatter ? (amount < 0 ? '−' : '') + formatter.format(Math.abs(amount) / 100) : this.money(amount);
   }
-  barHeight(amount: number): number { return 100 * Math.abs(amount) / this.chartRange().total; }
   categoryName(id: string): string { return categoryLabel(this.store.profile().categories, id); }
   accountName(id: string): string { return this.store.profile().accounts.find(account => account.id === id)?.name ?? 'Account'; }
-  monthLabel(month: string, style: 'long' | 'short' | 'compact' = 'long'): string {
-    return new Intl.DateTimeFormat('en-US', {
-      month: style === 'long' ? 'long' : 'short',
-      ...(style === 'short' ? {} : {year: style === 'compact' ? '2-digit' : 'numeric'}), timeZone: 'UTC',
-    }).format(new Date(month + '-01T00:00:00Z'));
+  monthLabel(month: string): string {
+    return new Intl.DateTimeFormat('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'})
+      .format(new Date(month + '-01T00:00:00Z'));
   }
 
   changeMonth(value: string): void { if (/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(value)) this.month.set(value); }

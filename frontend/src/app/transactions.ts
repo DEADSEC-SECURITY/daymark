@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Icon } from './icon';
-import { categoryLabel, categoryMatches, dateLabel, money, type Transaction } from './finance';
+import { categoryLabel, categoryMatches, dateLabel, money, type Profile, type Transaction } from './finance';
 import { PreviewStore } from './preview-store';
 import { TransactionNotes } from './transaction-notes';
 import { TransactionEditor } from './transaction-editor';
@@ -48,7 +48,6 @@ function validMonth(value: string): boolean {
           <input type="month" [value]="period()" (change)="changePeriod($event)">
         </label>
         @if (period()) { <button type="button" class="button" (click)="clearPeriod()">Clear month</button> }
-        @if (reportCurrency()) { <button type="button" class="button" (click)="clearReportFilter()">Clear report filter · {{ reportCurrency() }}</button> }
       } @else {
         <label class="select-wrap"><span class="sr-only">Filter by month</span>
           <select [value]="period()" (change)="changePeriod($event)">
@@ -59,6 +58,12 @@ function validMonth(value: string): boolean {
         </label>
       }
     </div>
+    @if (reportCurrency()) {
+      <p class="report-filter-note">
+        <span>{{ reportFlow() === 'income' ? 'Income' : reportFlow() === 'spending' ? 'Spending' : 'Report results' }} · {{ reportCurrency() }}</span>
+        <button type="button" class="text-action" (click)="clearReportFilter()">Clear report filter</button>
+      </p>
+    }
     @let row = detail();
     <div class="transaction-layout" [class.with-detail]="row && !sheetLayout()">
       <section class="panel ledger-panel">
@@ -160,12 +165,14 @@ export default class Transactions {
   readonly account = signal(this.route.snapshot.queryParamMap.get('account') ?? '');
   readonly category = signal(this.route.snapshot.queryParamMap.get('category') ?? '');
   private readonly linkedMonth = this.route.snapshot.queryParamMap.get('month') ?? '';
-  readonly period = signal(validMonth(this.linkedMonth) ? this.linkedMonth : (this.account() || this.store.live ? '' : '2026-12'));
+  readonly period = signal(validMonth(this.linkedMonth) ? this.linkedMonth :
+    (this.account() || this.store.live || this.route.snapshot.queryParamMap.has('currency') ? '' : '2026-12'));
   readonly reportCurrency = signal(this.route.snapshot.queryParamMap.get('currency') ?? '');
   readonly reportStart = signal(this.route.snapshot.queryParamMap.get('start') ?? '');
   readonly reportEnd = signal(this.route.snapshot.queryParamMap.get('end') ?? '');
   readonly reportMerchant = signal(this.route.snapshot.queryParamMap.get('merchant') ?? '');
   readonly reportExactMerchant = signal(this.route.snapshot.queryParamMap.get('exact_merchant') ?? '');
+  readonly reportFlow = signal(this.route.snapshot.queryParamMap.get('flow') ?? '');
   readonly sheetLayout = viewportMatches('(max-width: 860px)');
   readonly selection = signal<string | null>(this.route.snapshot.queryParamMap.get('selected'));
   readonly editing = signal(false);
@@ -180,6 +187,7 @@ export default class Transactions {
     account: this.account(), category: this.category(), query: this.query().trim(), month: this.period(),
     currency: this.reportCurrency(), posted_only: this.reportCurrency() ? 'true' : 'false',
     start: this.reportStart(), end: this.reportEnd(), merchant: this.reportMerchant(), exact_merchant: this.reportExactMerchant(),
+    flow: this.reportFlow(),
   }).filter(([, value]) => value)).toString());
   private readonly historyKey = computed(() => this.store.activeId() + '?' + this.historyFilter());
   readonly loaded = computed(() => {
@@ -198,14 +206,28 @@ export default class Transactions {
     return profile.transactions.filter((row) =>
       (!this.period() || row.date.startsWith(this.period())) &&
       (!this.account() || row.accountId === this.account()) &&
-      categoryMatches(profile.categories, row, this.category()) &&
-      (!this.reportCurrency() || ((row.currency ?? 'USD') === this.reportCurrency() && !row.pending &&
-        (profile.categories.find(category => category.id === row.categoryId)?.kind ?? (row.transfer ? 'transfer' : 'expense')) !== 'transfer')) &&
+      (this.reportCurrency() ? this.matchesSampleReport(profile, row) : categoryMatches(profile.categories, row, this.category())) &&
       (!query || [row.merchant, row.description, this.accountName(row.accountId),
         row.categoryId ? this.categoryName(row.categoryId) : 'Uncategorized']
         .some((value) => value.toLowerCase().includes(query))));
   });
   readonly detail = computed(() => this.filtered().find((row) => row.id === this.selection()));
+
+  private matchesSampleReport(profile: Profile, row: Transaction): boolean {
+    if (row.pending || (row.currency ?? 'USD') !== this.reportCurrency() ||
+      (this.reportStart() && row.date < this.reportStart()) || (this.reportEnd() && row.date > this.reportEnd()) ||
+      !row.merchant.toLowerCase().includes(this.reportMerchant().trim().toLowerCase()) ||
+      (this.reportExactMerchant() && row.merchant !== this.reportExactMerchant())) return false;
+    const validSplit = row.splits?.length && row.splits.reduce((sum, part) => sum + part.amount, 0) === row.amount;
+    return (validSplit ? row.splits! : [row]).some(part => {
+      const entry = profile.categories.find(candidate => candidate.id === part.categoryId);
+      if (entry?.kind === 'transfer' || (!part.categoryId && row.transfer)) return false;
+      const flow = entry?.kind === 'income' || (!part.categoryId && part.amount > 0) ? 'income' : 'spending';
+      const category = this.category();
+      return (!this.reportFlow() || flow === this.reportFlow()) && (!category || category === part.categoryId ||
+        category === entry?.parentId || (category === 'uncategorized' && !part.categoryId));
+    });
+  }
 
   constructor() {
     effect(() => {
@@ -308,6 +330,7 @@ export default class Transactions {
     this.reportEnd.set('');
     this.reportMerchant.set('');
     this.reportExactMerchant.set('');
+    this.reportFlow.set('');
     this.pick(null);
   }
 
