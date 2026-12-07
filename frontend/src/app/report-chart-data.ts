@@ -106,7 +106,7 @@ export function sankey(income: ChartDatum[], spending: ChartDatum[]) {
       const reverse = `C ${x2 - 112} ${y2 + size},${x1 + 112} ${y1 + size},${x1} ${y1 + size}`;
       const path = `M ${x1} ${y1} ${curve(y1, y2)} V ${y2 + size} ${reverse} Z`;
       return {...row, path, size, x: side === 'in' ? x1 - 6 : x2, y: branch,
-        color: row.id === 'net' ? '#756287' : side === 'in' ? '#397e69' : palette[(index + 1) % palette.length]};
+        color: row.id === 'net' ? '#756287' : palette[(index + (side === 'in' ? 0 : 1)) % palette.length]};
     });
   }
   return {incoming: edges(incoming, 'in'), outgoing: edges(outgoing, 'out'), total};
