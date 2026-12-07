@@ -1,0 +1,30 @@
+.debt-totals { display: grid; gap: 10px; margin-bottom: var(--panel-gap); }
+.debt-summary { padding: clamp(15px, 2vw, 24px); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.debt-summary .metric + .metric { border-inline-start: 1px solid var(--line); padding-inline-start: 14px; }
+.debt-summary strong { overflow-wrap: anywhere; white-space: normal; }
+.debt-list-heading { flex-wrap: wrap; gap: 8px 14px; }
+.debt-list > li { padding: 0; }
+.debt-list > .empty { padding-block: 15px; }
+.debt-row { width: 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  gap: 7px 14px; align-items: center; text-align: left; padding: 13px 4px; border: 0; background: none; }
+.debt-row:hover .debt-row-name strong { text-decoration: underline; text-underline-offset: 3px; }
+.debt-row svg { width: 16px; height: 16px; color: var(--muted); }
+.debt-row-value { text-align: right; font-variant-numeric: tabular-nums; }
+.debt-detail { display: grid; gap: 14px; margin-top: 14px; }
+.debt-detail-title { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 8px; }
+.debt-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 13px;
+  background: var(--background); border-radius: 8px; }
+.debt-facts dt { font-size: .81rem; color: var(--muted); }
+.debt-facts dd { margin-top: 3px; overflow-wrap: anywhere; }
+.debt-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.debt-settled { color: var(--teal-dark); font-weight: 600; }
+.debt-activity { margin-top: 0; }
+.repayment-form { padding: 12px; border: 1px solid var(--line); border-radius: 8px; margin-top: 0; }
+.workflow-field textarea { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--strong-line);
+  border-radius: 8px; background: var(--panel); resize: vertical; }
+@media (max-width: 520px) {
+  .debt-row { gap: 7px; }
+  .debt-row > svg { display: none; }
+  .debt-row { grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
+  .debt-summary .metric span { font-size: .8rem; }
+}

@@ -36,9 +36,10 @@ export class Shell {
     { route: '/cash-flow', label: 'Cash flow', icon: 'cash-flow' },
     { route: '/reports', label: 'Reports', icon: 'reports' },
     { route: '/goals', label: 'Goals', icon: 'goal' },
+    { route: '/debts', label: 'Debts', icon: 'hand-coins' },
     { route: '/sharing', label: 'Sharing', icon: 'sharing' },
     { route: '/settings', label: 'Settings', icon: 'settings' },
-  ] as const).filter(item => this.store.isOwner() || item.route !== '/review'));
+  ] as const).filter(item => this.store.isOwner() || item.route !== '/review' && item.route !== '/debts'));
 
   constructor() {
     effect(() => {

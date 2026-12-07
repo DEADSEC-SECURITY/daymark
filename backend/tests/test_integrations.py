@@ -764,6 +764,68 @@ async def test_planning_totals_and_owner_only_transaction_details(runtime, photo
 
 
 @pytest.mark.asyncio
+async def test_personal_debts_repayment_history_and_owner_access(runtime):
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    profile = f"/api/profiles/{owner[2]}"
+    path = profile + "/debts"
+    loan = path + "/" + str(uuid4())
+    repayment = loan + "/repayments/" + str(uuid4())
+    today = now().date()
+    details = {"counterparty": "Sample friend", "direction": "lent", "currency": "USD", "principal": 30_000,
+               "opened_on": (today - timedelta(days=3)).isoformat(),
+               "due_on": (today + timedelta(days=7)).isoformat(), "note": "Private example"}
+    payment = {"paid_on": today.isoformat(), "amount": 10_000, "note": "First payment"}
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        headers = owner[1]
+        assert (await client.put(loan, json=details)).status_code == 403
+        assert (await client.put(loan, headers=headers, json=details)).status_code == 204
+        assert (await client.put(loan, headers=headers, json=details)).status_code == 204
+        borrowed = await client.put(path + "/" + str(uuid4()), headers=headers, json={
+            **details, "counterparty": "Sample lender", "direction": "borrowed", "currency": "CAD",
+        })
+        assert borrowed.status_code == 204
+        answers = await asyncio.gather(*[client.put(repayment, headers=headers, json=payment) for _ in range(2)])
+        assert all(response.status_code == 204 for response in answers)
+        rows = (await client.get(path)).json()
+        assert len(rows) == 2
+        debt = next(row for row in rows if row["direction"] == "lent")
+        assert debt["outstanding"] == 20_000 and len(debt["repayments"]) == 1
+        assert debt["note"] == "Private example" and debt["repayments"][0]["note"] == "First payment"
+        assert (await client.put(loan, headers=headers, json={**details, "principal": 9000})).status_code == 409
+        assert (await client.put(loan, headers=headers, json={**details, "currency": "CAD"})).status_code == 409
+        assert (await client.put(repayment, headers=headers, json={
+            **payment, "paid_on": (today - timedelta(days=4)).isoformat(),
+        })).status_code == 422
+
+        others = [loan + "/repayments/" + str(uuid4()) for _ in range(2)]
+        answers = await asyncio.gather(*[
+            client.put(endpoint, headers=headers, json={**payment, "amount": 20_000}) for endpoint in others
+        ])
+        assert sorted(response.status_code for response in answers) == [204, 409]
+        settled = next(row for row in (await client.get(path)).json() if row["id"] == debt["id"])
+        assert settled["outstanding"] == 0 and len(settled["repayments"]) == 2
+        assert (await client.put(repayment, headers=headers, json={**payment, "amount": 8000})).status_code == 204
+        changed = next(row for row in (await client.get(path)).json() if row["id"] == debt["id"])
+        assert changed["outstanding"] == 2000
+        assert (await client.delete(repayment, headers=headers)).status_code == 204
+        remaining = next(row for row in (await client.get(path)).json() if row["id"] == debt["id"])
+        assert remaining["outstanding"] == 10_000 and len(remaining["repayments"]) == 1
+
+        assert (await client.post(profile + "/viewers", headers=headers, json={"email": "viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        assert (await client.get(path)).status_code == 403
+        assert (await client.put(loan, headers=viewer[1], json=details)).status_code == 403
+        viewer_repayment = repayment.replace(owner[2], viewer[2])
+        assert (await client.put(viewer_repayment, headers=viewer[1], json=payment)).status_code == 404
+        use_identity(client, owner)
+        assert (await client.delete(loan, headers=headers)).status_code == 204
+        assert [row["direction"] for row in (await client.get(path)).json()] == ["borrowed"]
+        assert (await client.get(profile + "/snapshot")).json()["transactions"] == []
+
+
+@pytest.mark.asyncio
 async def test_monthly_income_flex_adjustments_and_repeating_savings(runtime):
     settings, factory = runtime
     owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]

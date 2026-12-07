@@ -10,6 +10,8 @@ In **Settings → Categories**, edit a group or category to choose a different i
 
 In **Budget**, set monthly income targets, expense limits, and planned contributions for savings goals. A negative expense amount reduces the plan. Limits within flexible spending allocate part of the shared pool. Savings targets can repeat from the selected month, and each month's contributed amount is recorded separately.
 
+In **Debts**, track personal loans, due dates, and partial repayments in your own profile. Each repayment updates the outstanding amount and stays in the loan history.
+
 In **Accounts**, open a credit card to enter its base rate, category bonuses, and optional manual rewards balance. On the **Overview**, search spending categories or expand the ten categories with the highest posted spending over 90 days. Daymark compares the rates you enter, using your estimated value per point for points and miles. Plaid identifies cards through account data. Its consumer-facing Accounts and Liabilities APIs do not include reward balances. [Plaid Accounts](https://plaid.com/docs/api/accounts/) · [Plaid Liabilities](https://plaid.com/docs/api/products/liabilities/)
 
 [Try the sample dashboard](#try-the-sample-dashboard) · [Run with connected data](#run-with-connected-data) · [Import from Monarch](#import-from-monarch) · [Environment variables](#environment-variables) · [Contribute](CONTRIBUTING.md)

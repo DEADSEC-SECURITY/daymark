@@ -6,7 +6,7 @@ from datetime import timedelta
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client import OAuth
 from fastapi import HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from .db import BrowserSession, Profile, User, Viewer, now
@@ -53,6 +53,13 @@ def require_profile(db, user, profile_id, *, owner=False, lock=False):
     if owner and profile.owner_id != user.id:
         raise HTTPException(403, "This profile is view-only")
     return profile
+
+
+def lock_owned_profile(db, user, profile_id):
+    require_profile(db, user, profile_id, owner=True, lock=True)
+    if db.bind.dialect.name == "sqlite":
+        # SQLite ignores SELECT FOR UPDATE. Take the writer lock before reading mutable state.
+        db.execute(update(Profile).where(Profile.id == profile_id).values(name=Profile.name))
 
 
 def create_oauth(settings):
