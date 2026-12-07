@@ -16,10 +16,13 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from daymark.app import create_app
 from daymark.config import Settings
-from daymark.db import Account, Base, BankItem, Category, Profile, Transaction, User, now, session_factory
+from daymark.db import Account, Base, BankItem, Category, Profile, ReceiptObject, Transaction, TransactionPhoto, User, now, session_factory
 from daymark.ledger import sync_item
 from daymark.plaid import Plaid
+from daymark.receipt_storage import ReceiptStorage, ReceiptStorageError, clean_receipt_objects
+from daymark.receipts import backfill
 from daymark.security import COOKIE_NAME, create_oauth, create_session, csrf_token
+from daymark.transaction_details import receipt_image
 
 
 @pytest.fixture
@@ -79,6 +82,42 @@ def receipt_fixture():
     return data.getvalue()
 
 
+class MemoryReceiptStorage:
+    def __init__(self):
+        self.objects = {}
+        self.fail_writes = False
+        self.fail_deletes = False
+
+    def put(self, key, image):
+        self.objects[key] = image
+        if self.fail_writes:
+            raise ReceiptStorageError("Simulated lost upload acknowledgement")
+
+    def read(self, key):
+        if key not in self.objects:
+            raise ReceiptStorageError("Missing simulated receipt")
+        return self.objects[key]
+
+    def delete(self, key):
+        if self.fail_deletes:
+            raise ReceiptStorageError("Simulated storage outage")
+        self.objects.pop(key, None)
+
+
+@pytest.fixture
+def photo_storage(runtime):
+    endpoint = os.environ.get("DAYMARK_TEST_RUSTFS_ENDPOINT")
+    if not endpoint:
+        return MemoryReceiptStorage()
+    assert urlsplit(endpoint).hostname in {"localhost", "127.0.0.1", "::1"}
+    settings = runtime[0].model_copy(update={"receipt_s3_endpoint": endpoint,
+        "receipt_s3_bucket": "daymark-test-" + uuid4().hex,
+        "receipt_s3_access_key": runtime[0].session_secret, "receipt_s3_secret_key": runtime[0].session_secret})
+    storage = ReceiptStorage.from_settings(settings)
+    storage.client.create_bucket(Bucket=storage.bucket)
+    return storage
+
+
 async def request_mcp(client, method, params, bearer=None):
     headers = {"Accept": "application/json, text/event-stream"}
     if bearer:
@@ -119,7 +158,7 @@ async def test_sharing_revocation_and_read_only_mcp(runtime):
 
 
 @pytest.mark.asyncio
-async def test_hosted_link_sync_cursor_pending_and_rule_correction(runtime):
+async def test_hosted_link_sync_cursor_pending_and_rule_correction(runtime, photo_storage):
     settings, factory = runtime
     owner, outsider = [login(runtime, name) for name in ("owner", "outsider")]
     counters = {"exchange": 0, "pages": 0}
@@ -165,7 +204,7 @@ async def test_hosted_link_sync_cursor_pending_and_rule_correction(runtime):
         return httpx.Response(200, json=reply)
 
     plaid = Plaid(settings, transport=httpx.MockTransport(provider))
-    async with api_client(create_app(settings, factory=factory, plaid=plaid), settings.origin) as client:
+    async with api_client(create_app(settings, factory=factory, plaid=plaid, receipt_storage=photo_storage), settings.origin) as client:
         use_identity(client, owner)
         url = "/api/profiles/" + owner[2]
         launch = (await client.post(url + "/links", headers=owner[1])).json()
@@ -191,6 +230,12 @@ async def test_hosted_link_sync_cursor_pending_and_rule_correction(runtime):
         attachment = await client.post(pending_url + "/photos", headers=owner[1], content=receipt_fixture())
         assert attachment.status_code == 201
         photo = attachment.json()["id"]
+        with factory() as db:
+            metadata = db.get(TransactionPhoto, photo)
+            key = metadata.object_key
+            assert key.startswith("receipts/")
+            assert metadata.image is None
+        assert photo_storage.read(key) == receipt_image(receipt_fixture())
         assert (await client.post(url + "/sync", headers=owner[1])).status_code == 202
         after = (await client.get(url + "/snapshot")).json()
         posted = after["transactions"]
@@ -203,6 +248,10 @@ async def test_hosted_link_sync_cursor_pending_and_rule_correction(runtime):
         assert image.headers["cache-control"] == "no-store" and image.headers["content-type"] == "image/jpeg"
         assert (await client.delete(posted_url + "/photos/" + photo, headers=owner[1])).status_code == 204
         assert (await client.get(posted_url + "/photos/" + photo)).status_code == 404
+        with pytest.raises(ReceiptStorageError):
+            photo_storage.read(key)
+        with factory() as db:
+            assert db.get(ReceiptObject, key) is None
         assert (await client.patch(account_url, headers=owner[1], json={"nickname": None})).json()["name"] == "Checking"
         with factory() as db:
             item = db.scalar(select(BankItem))
@@ -277,7 +326,7 @@ async def test_existing_plaid_history_is_enriched_without_replacing_edits(runtim
 
 
 @pytest.mark.asyncio
-async def test_planning_totals_and_owner_only_transaction_details(runtime):
+async def test_planning_totals_and_owner_only_transaction_details(runtime, photo_storage):
     settings, factory = runtime
     owner, viewer, stranger = [login(runtime, name) for name in ("owner", "viewer", "stranger")]
     url = "/api/profiles/" + owner[2]
@@ -309,7 +358,7 @@ async def test_planning_totals_and_owner_only_transaction_details(runtime):
     report_filter = {"month": "2026-11", "currency": "USD"}
     budget_url = url + "/budgets/" + categories["Groceries"]
     budget = {**report_filter, "amount": 20_000}
-    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+    async with api_client(create_app(settings, factory=factory, receipt_storage=photo_storage), settings.origin) as client:
         use_identity(client, owner)
         assert (await client.post(url + "/viewers", headers=owner[1], json={"email": "viewer@example.test"})).status_code == 201
         assert (await client.put(budget_url, json=budget)).status_code == 403
@@ -337,6 +386,74 @@ async def test_planning_totals_and_owner_only_transaction_details(runtime):
         use_identity(client, owner)
         assert (await client.put(budget_url, headers=owner[1], json={**budget, "amount": 0})).status_code == 204
         assert (await client.get(report_url, params=report_filter)).json()["budgets"] == []
+
+
+@pytest.mark.asyncio
+async def test_receipt_backfill_and_interrupted_upload_cleanup(runtime, photo_storage):
+    settings, factory = runtime
+    owner = login(runtime, "owner")
+    image = receipt_image(receipt_fixture())
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="item", token_ciphertext="demo",
+                        institution="Test Bank")
+        db.add(item)
+        db.flush()
+        account = Account(profile_id=owner[2], item_id=item.id, provider_id="account", name="Checking",
+                          kind="checking", currency="USD")
+        db.add(account)
+        db.flush()
+        row = Transaction(profile_id=owner[2], item_id=item.id, account_id=account.id, provider_id="transaction",
+                          date=date(2026, 11, 4), merchant="Example", description="Example", currency="USD",
+                          amount=-1200, pending=False)
+        db.add(row)
+        db.flush()
+        legacy = TransactionPhoto(profile_id=owner[2], transaction_id=row.id, image=image)
+        db.add(legacy)
+        db.flush()
+        transaction_id, photo_id = row.id, legacy.id
+
+    photos = f"/api/profiles/{owner[2]}/transactions/{transaction_id}/photos"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.get(f"{photos}/{photo_id}")).content == image
+        assert (await client.post(photos, headers=owner[1], content=receipt_fixture())).status_code == 503
+
+    assert backfill(factory, photo_storage, limit=20) == 1
+    assert backfill(factory, photo_storage, limit=20) == 0
+    with factory() as db:
+        photo = db.get(TransactionPhoto, photo_id)
+        key = photo.object_key
+        assert photo.image is None
+    assert photo_storage.read(key) == image
+    assert clean_receipt_objects(factory, photo_storage, key=key) == 0
+
+    failing_storage = MemoryReceiptStorage()
+    failing_storage.fail_writes = True
+    async with api_client(create_app(settings, factory=factory, receipt_storage=failing_storage), settings.origin) as client:
+        use_identity(client, owner)
+        response = await client.post(photos, headers=owner[1], content=receipt_fixture())
+        assert response.status_code == 503
+        assert response.json()["detail"] == "Receipt storage is temporarily unavailable"
+    orphan_key, = failing_storage.objects
+    assert clean_receipt_objects(factory, failing_storage) == 0
+    with factory.begin() as db:
+        assert list(db.scalars(select(TransactionPhoto.id))) == [photo_id]
+        db.get(ReceiptObject, orphan_key).created_at = now() - timedelta(hours=2)
+    failing_storage.fail_deletes = True
+    assert clean_receipt_objects(factory, failing_storage) == 0
+    failing_storage.fail_deletes = False
+    assert clean_receipt_objects(factory, failing_storage) == 1
+    assert not failing_storage.objects
+
+    async with api_client(create_app(settings, factory=factory, receipt_storage=photo_storage), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.get(f"{photos}/{photo_id}")).content == image
+    with factory.begin() as db:
+        db.get(ReceiptObject, key).created_at = now() - timedelta(hours=2)
+        db.delete(db.get(Transaction, transaction_id))
+    assert clean_receipt_objects(factory, photo_storage) == 1
+    with pytest.raises(ReceiptStorageError):
+        photo_storage.read(key)
 
 
 @pytest.mark.asyncio

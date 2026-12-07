@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from .db import Transaction, TransactionPhoto
+from .receipt_storage import clean_receipt_objects, save_receipt_object
 from .security import require_profile
 
 
@@ -43,7 +44,7 @@ def receipt_image(data):
         raise HTTPException(422, "Choose a valid JPEG, PNG, or WebP photo") from None
 
 
-def mount_transaction_details(app, Database, ReadUser, WriteUser):
+def mount_transaction_details(app, Database, ReadUser, WriteUser, factory, storage):
     prefix = "/api/profiles/{profile_id}/transactions/{transaction_id}"
 
     def owned_transaction(db, user, profile_id, transaction_id, *, lock=False):
@@ -76,7 +77,11 @@ def mount_transaction_details(app, Database, ReadUser, WriteUser):
         attached = list(db.scalars(select(TransactionPhoto.id).where(*photos(profile_id, transaction_id)).limit(MAX_PHOTOS)))
         if len(attached) >= MAX_PHOTOS:
             raise HTTPException(409, "A transaction can have up to five photos")
-        photo = TransactionPhoto(profile_id=profile_id, transaction_id=transaction_id, image=receipt_image(data))
+        image = receipt_image(data)
+        if storage is None:
+            raise HTTPException(503, "Receipt storage is not configured")
+        key = save_receipt_object(factory, db, storage, image)
+        photo = TransactionPhoto(profile_id=profile_id, transaction_id=transaction_id, object_key=key)
         db.add(photo)
         db.commit()
         return {"id": photo.id}
@@ -84,10 +89,15 @@ def mount_transaction_details(app, Database, ReadUser, WriteUser):
     @app.get(prefix + "/photos/{photo_id}")
     def read_photo(profile_id: str, transaction_id: str, photo_id: str, db: Database, user: ReadUser):
         require_profile(db, user, profile_id, owner=True)
-        image = db.scalar(select(TransactionPhoto.image).where(
-            *photos(profile_id, transaction_id), TransactionPhoto.id == photo_id))
-        if image is None:
+        photo = db.scalar(select(TransactionPhoto).where(*photos(profile_id, transaction_id), TransactionPhoto.id == photo_id))
+        if photo is None:
             raise HTTPException(404, "Photo not found")
+        if photo.object_key:
+            if storage is None:
+                raise HTTPException(503, "Receipt storage is not configured")
+            image = storage.read(photo.object_key)
+        else:
+            image = photo.image
         return Response(image, media_type="image/jpeg", headers={
             "X-Content-Type-Options": "nosniff", "Content-Disposition": 'inline; filename="receipt.jpg"',
             "Cross-Origin-Resource-Policy": "same-origin",
@@ -97,6 +107,9 @@ def mount_transaction_details(app, Database, ReadUser, WriteUser):
     def delete_photo(profile_id: str, transaction_id: str, photo_id: str, db: Database, user: WriteUser):
         owned_transaction(db, user, profile_id, transaction_id, lock=True)
         photo = db.scalar(select(TransactionPhoto).where(*photos(profile_id, transaction_id), TransactionPhoto.id == photo_id))
+        key = photo.object_key if photo else None
         if photo:
             db.delete(photo)
         db.commit()
+        if key and storage is not None:
+            clean_receipt_objects(factory, storage, key=key)
