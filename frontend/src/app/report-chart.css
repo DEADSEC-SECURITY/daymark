@@ -5,15 +5,15 @@
 .chart-label span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .chart-label strong { font-size: .88rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 a.chart-label:hover span { text-decoration: underline; text-underline-offset: 3px; }
-.sankey { display: grid; gap: 10px; }
 .sankey-figure { border: 1px solid var(--line); border-radius: 9px; padding: clamp(10px, 2vw, 20px); background: #f8f9f6; }
-.sankey svg, .donut svg { display: block; width: 100%; height: auto; }
-.sankey svg { max-height: 268px; }
-.sankey svg path { opacity: .47; }
-.sankey svg a:hover path { opacity: .85; }
-.sankey-captions { display: flex; justify-content: space-between; color: var(--muted); font-weight: 600; font-size: .83rem; }
-.sankey-labels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 3vw, 32px); }
-.sankey-labels ul + ul { border-left: 1px solid var(--line); padding-left: clamp(10px, 2vw, 18px); }
+.sankey-figure svg, .donut svg { display: block; width: 100%; height: auto; }
+.sankey-figure svg { max-height: 268px; }
+.flow-band path { opacity: .47; }
+.flow-band:is(:hover, .highlighted) path { opacity: .85; }
+.sankey-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 3vw, 32px);
+  border-top: 1px solid var(--line); padding-top: 10px; }
+.sankey-legend > div + div { border-left: 1px solid var(--line); padding-left: clamp(10px, 2vw, 18px); }
+.sankey-legend h4 { margin: 0 0 1px; color: var(--muted); font-weight: 600; font-size: .83rem; }
 .donut-layout { display: grid; grid-template-columns: minmax(140px, .9fr) minmax(0, 1fr); gap: clamp(16px, 4vw, 44px); align-items: center; }
 .donut { width: min(100%, 252px); margin-inline: auto; display: grid; place-items: center; }
 .donut > * { grid-area: 1/1; }
@@ -50,9 +50,9 @@ a.chart-label:hover span { text-decoration: underline; text-underline-offset: 3p
 @media (max-width: 560px) {
   .donut-layout { grid-template-columns: minmax(0, 1fr); }
   .donut { width: min(70%, 205px); }
-  .sankey-labels .chart-label { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 2px 6px; }
-  .sankey-labels .chart-label strong { grid-column: 2; }
-  .sankey-labels .chart-label i { width: 7px; height: 7px; }
+  .sankey-legend .chart-label { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 2px 6px; }
+  .sankey-legend .chart-label strong { grid-column: 2; }
+  .sankey-legend .chart-label i { width: 7px; height: 7px; }
 }
 
 @media (max-width: 390px) { .trend-frame { gap: 6px; } }

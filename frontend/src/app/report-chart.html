@@ -2,11 +2,10 @@
   @case ('sankey') {
     @if (network(); as diagram) {
       @if (diagram.total) {
-        <div class="sankey">
-          <div class="sankey-figure">
-            <div class="sankey-captions"><span>Money in</span><span>Money out</span></div>
-            <svg viewBox="0 0 600 204" aria-label="Cash flow from incoming sources to spending and net cash">
-              @for (edge of diagram.incoming.concat(diagram.outgoing); track $index) {
+        <figure class="sankey-figure">
+          <svg viewBox="0 0 600 204" aria-label="Cash flow from incoming sources to spending and net cash">
+            @for (edge of diagram.incoming.concat(diagram.outgoing); track $index) {
+              <svg:g class="flow-band" [class.highlighted]="highlightedFlow() === edge">
                 @if (edge.link; as link) {
                   <svg:a [routerLink]="['/transactions']" [queryParams]="link" tabindex="-1">
                     <svg:title>{{ label(edge) }}</svg:title><svg:path [attr.d]="edge.path" [attr.fill]="edge.color" />
@@ -15,22 +14,27 @@
                   <svg:path [attr.d]="edge.path" [attr.fill]="edge.color"><svg:title>{{ label(edge) }}</svg:title></svg:path>
                 }
                 <svg:rect [attr.x]="edge.x" [attr.y]="edge.y" width="6" [attr.height]="edge.size" [attr.fill]="edge.color" />
-              }
-              <svg:rect x="295" y="33" width="10" height="138" rx="2" fill="#34463e" />
-            </svg>
-          </div>
-          <div class="sankey-labels">
-            @for (side of [diagram.incoming, diagram.outgoing]; track $index) {
-              <ul [attr.aria-label]="$index === 0 ? 'Money in' : 'Money out'">
-                @for (edge of side; track $index) {
-                  <li>
-                    <ng-container [ngTemplateOutlet]="detail" [ngTemplateOutletContext]="{row: edge, color: edge.color}" />
-                  </li>
-                }
-              </ul>
+              </svg:g>
             }
-          </div>
-        </div>
+            <svg:rect x="295" y="33" width="10" height="138" rx="2" fill="#34463e" />
+          </svg>
+          <figcaption class="sankey-legend" aria-label="Cash flow legend">
+            @for (side of [diagram.incoming, diagram.outgoing]; track $index) {
+              @let heading = $index === 0 ? 'Money in' : 'Money out';
+              <div>
+                <h4>{{ heading }}</h4>
+                <ul [attr.aria-label]="heading">
+                  @for (edge of side; track $index) {
+                    <li (mouseenter)="highlightedFlow.set(edge)" (mouseleave)="highlightedFlow.set(null)"
+                        (focusin)="highlightedFlow.set(edge)" (focusout)="highlightedFlow.set(null)">
+                      <ng-container [ngTemplateOutlet]="detail" [ngTemplateOutletContext]="{row: edge, color: edge.color}" />
+                    </li>
+                  }
+                </ul>
+              </div>
+            }
+          </figcaption>
+        </figure>
       } @else { <p class="chart-empty">No cash flow in this period.</p> }
     }
   }

@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { money } from './finance';
 import {
@@ -27,6 +27,7 @@ export class ReportChart {
   readonly tiles = computed(() => treemap(this.lineItems()));
   readonly ranks = computed(() => positiveSlices(this.lineItems(), 10).sort((a, b) => b.value - a.value));
   readonly network = computed(() => sankey(this.income(), this.spending()));
+  readonly highlightedFlow = signal<ChartDatum | null>(null);
   readonly trend = computed(() => {
     const {legend, months} = this.trendSeries();
     const stacked = this.bars() === 'stacked' && legend.length > 1;
