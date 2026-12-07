@@ -97,6 +97,9 @@ class MemoryReceiptStorage:
         if self.fail_writes:
             raise ReceiptStorageError("Simulated lost upload acknowledgement")
 
+    def put_bytes(self, key, data, content_type):
+        self.put(key, data)
+
     def read(self, key):
         if key not in self.objects:
             raise ReceiptStorageError("Missing simulated receipt")
@@ -823,6 +826,80 @@ async def test_personal_debts_repayment_history_and_owner_access(runtime):
         assert (await client.delete(loan, headers=headers)).status_code == 204
         assert [row["direction"] for row in (await client.get(path)).json()] == ["borrowed"]
         assert (await client.get(profile + "/snapshot")).json()["transactions"] == []
+
+
+@pytest.mark.asyncio
+async def test_debt_contacts_interest_documents_and_private_sharing(runtime, photo_storage):
+    settings, factory = runtime
+    owner, friend, stranger = [login(runtime, name) for name in ("owner", "friend", "stranger")]
+    profile, recipient, other = [f"/api/profiles/{identity[2]}" for identity in (owner, friend, stranger)]
+    loan_id = str(uuid4())
+    contact_id = str(uuid4())
+    contact_url = profile + "/people/" + contact_id
+    debt_url = profile + "/debts/" + loan_id
+    document_url = debt_url + "/documents/" + str(uuid4())
+    repayment_url = debt_url + "/repayments/" + str(uuid4())
+    seen_url = recipient + "/debts/shared/" + owner[2] + "/" + loan_id + "/seen"
+    today = now().date()
+    loan = {"counterparty": "Friend", "person_id": contact_id, "direction": "lent", "currency": "CAD",
+            "principal": 100_000, "opened_on": (today - timedelta(days=20)).isoformat(),
+            "interest_bps": 3650, "grace_through": (today - timedelta(days=10)).isoformat(),
+            "note": "Owner only"}
+    content = b"%PDF-1.4\n% Synthetic contract."
+    async with api_client(create_app(settings, factory=factory, receipt_storage=photo_storage), settings.origin) as client:
+        use_identity(client, owner)
+        headers = owner[1]
+        contact = {"name": "Friend", "email": "FRIEND@example.test"}
+        assert (await client.put(contact_url, headers=headers, json=contact)).status_code == 204
+        people = (await client.get(profile + "/people")).json()
+        assert people == [{"id": contact_id, "name": "Friend", "email": "friend@example.test", "linked": True}]
+        assert (await client.put(profile + "/people/" + str(uuid4()), headers=headers,
+                                 json={**contact, "name": "Friend duplicate"})).status_code == 409
+        assert (await client.put(debt_url, headers=headers, json=loan)).status_code == 204
+        assert (await client.put(document_url, headers={**headers, "X-Daymark-Filename": "contract.html"},
+                                 content=b"<html>")).status_code == 422
+        upload_headers = {**headers, "X-Daymark-Filename": "Loan%20agreement.pdf"}
+        assert (await client.put(document_url, headers=upload_headers, content=content)).status_code == 204
+        assert (await client.put(document_url, headers=upload_headers, content=content)).status_code == 204
+        assert (await client.put(repayment_url, headers=headers, json={
+            "amount": 10_000, "paid_on": (today - timedelta(days=5)).isoformat(), "note": "Private note",
+        })).status_code == 204
+        assert (await client.put(debt_url, headers=headers, json={**loan, "share": True})).status_code == 204
+        debt, = (await client.get(profile + "/debts")).json()
+        assert debt["shared"] and debt["personId"] == contact_id
+        assert debt["amountRepaid"] == 10_000 and debt["principalOutstanding"] == 90_500
+        assert debt["interestPaid"] == 500 and debt["interestAccrued"] == 953 and debt["outstanding"] == 90_953
+        assert debt["repayments"][0]["balanceAfter"] == 90_500
+        assert len(debt["documents"]) == 1 and debt["documents"][0]["name"] == "Loan agreement.pdf"
+        download = await client.get(document_url)
+        assert download.content == content and download.headers["content-disposition"].startswith("attachment")
+        with factory() as db:
+            object_key = db.scalar(select(ReceiptObject.key))
+        assert object_key.startswith("receipts/") and object_key.endswith(".pdf")
+        assert clean_receipt_objects(factory, photo_storage, key=object_key) == 0
+
+        use_identity(client, friend)
+        row, = (await client.get(recipient + "/debts/shared")).json()
+        assert row["counterparty"] == "Owner" and row["direction"] == "borrowed" and row["unread"]
+        assert row["outstanding"] == debt["outstanding"] and "note" not in row and "documents" not in row
+        assert "note" not in row["repayments"][0]
+        assert (await client.get(document_url)).status_code == 404
+        assert (await client.put(seen_url, headers=friend[1])).status_code == 204
+        assert not (await client.get(recipient + "/debts/shared")).json()[0]["unread"]
+        use_identity(client, stranger)
+        assert (await client.get(other + "/debts/shared")).json() == []
+        assert (await client.put(seen_url.replace(recipient, other), headers=stranger[1])).status_code == 404
+
+        use_identity(client, owner)
+        assert (await client.put(contact_url, headers=headers, json={"name": "Renamed friend", "email": None})).status_code == 204
+        debt, = (await client.get(profile + "/debts")).json()
+        assert not debt["shared"] and debt["counterparty"] == "Renamed friend"
+        assert (await client.delete(document_url, headers=headers)).status_code == 204
+        assert (await client.get(document_url)).status_code == 404
+        with factory() as db:
+            assert db.get(ReceiptObject, object_key) is None
+        use_identity(client, friend)
+        assert (await client.get(recipient + "/debts/shared")).json() == []
 
 
 @pytest.mark.asyncio

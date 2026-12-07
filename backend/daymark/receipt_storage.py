@@ -9,7 +9,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import select
 
-from .db import ReceiptObject, TransactionPhoto, new_id, now
+from .db import DebtDocument, ReceiptObject, TransactionPhoto, new_id, now
 
 
 MAX_OBJECT_BYTES = 5 * 1024 * 1024
@@ -42,10 +42,13 @@ class ReceiptStorage:
         return cls(client, settings.receipt_s3_bucket)
 
     def put(self, key, image):
-        if not 0 < len(image) <= MAX_OBJECT_BYTES:
+        self.put_bytes(key, image, "image/jpeg")
+
+    def put_bytes(self, key, data, content_type):
+        if not 0 < len(data) <= MAX_OBJECT_BYTES:
             raise ReceiptStorageError("Invalid receipt object size")
-        checksum = b64encode(md5(image, usedforsecurity=False).digest()).decode("ascii")
-        self.request("put_object", key, Body=image, ContentType="image/jpeg", ContentMD5=checksum)
+        checksum = b64encode(md5(data, usedforsecurity=False).digest()).decode("ascii")
+        self.request("put_object", key, Body=data, ContentType=content_type, ContentMD5=checksum)
 
     def read(self, key):
         response = self.request("get_object", key)
@@ -71,13 +74,22 @@ class ReceiptStorage:
             raise ReceiptStorageError(f"RustFS {operation} failed") from error
 
 
-def save_receipt_object(factory, db, storage, image, *, verify=False):
-    key = f"receipts/{new_id()}.jpg"
+def reserve_receipt_object(factory, extension):
+    key = f"receipts/{new_id()}.{extension}"
     # Keep a durable reference before the network write, even if its outcome or the photo commit is uncertain.
     with factory.begin() as registry:
         registry.add(ReceiptObject(key=key))
+    return key
+
+
+def lock_receipt_object(db, key):
     if db.scalar(select(ReceiptObject).where(ReceiptObject.key == key).with_for_update()) is None:
         raise ReceiptStorageError("The receipt reservation expired")
+
+
+def save_receipt_object(factory, db, storage, image, *, verify=False):
+    key = reserve_receipt_object(factory, "jpg")
+    lock_receipt_object(db, key)
     storage.put(key, image)
     if verify and storage.read(key) != image:
         raise ReceiptStorageError("The migrated receipt did not match the original")
@@ -87,14 +99,17 @@ def save_receipt_object(factory, db, storage, image, *, verify=False):
 def clean_receipt_objects(factory, storage, *, key=None, limit=50):
     # This also finds uploads interrupted before commit and receipts removed by transaction cascades.
     unreferenced = ~select(TransactionPhoto.id).where(TransactionPhoto.object_key == ReceiptObject.key).exists()
+    no_document = ~select(DebtDocument.id).where(DebtDocument.object_key == ReceiptObject.key).exists()
     eligible = ReceiptObject.key == key if key is not None else ReceiptObject.created_at <= now() - timedelta(hours=1)
     with factory.begin() as db:
-        objects = db.scalars(select(ReceiptObject).where(unreferenced, eligible)
+        objects = db.scalars(select(ReceiptObject).where(unreferenced, no_document, eligible)
                              .order_by(ReceiptObject.created_at).limit(limit).with_for_update(skip_locked=True)).all()
         removed = 0
         for entry in objects:
             # An upload can commit between the sweep's first snapshot and acquiring the row lock.
             if db.scalar(select(TransactionPhoto.id).where(TransactionPhoto.object_key == entry.key)):
+                continue
+            if db.scalar(select(DebtDocument.id).where(DebtDocument.object_key == entry.key)):
                 continue
             try:
                 storage.delete(entry.key)

@@ -310,6 +310,16 @@ class SavingsContribution(Base):
     repeats: Mapped[bool] = mapped_column(Boolean)
 
 
+class DebtPerson(Base):
+    __tablename__ = "debt_people"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(100))
+    normalized: Mapped[str] = mapped_column(String(200))
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    __table_args__ = (UniqueConstraint("profile_id", "normalized"), UniqueConstraint("profile_id", "user_id"))
+
+
 class PersonalDebt(Base):
     __tablename__ = "personal_debts"
     profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
@@ -321,11 +331,16 @@ class PersonalDebt(Base):
     opened_on: Mapped[DateValue] = mapped_column(Date)
     due_on: Mapped[DateValue | None] = mapped_column(Date)
     note: Mapped[str] = mapped_column(Text)
+    person_id: Mapped[str | None] = mapped_column(String(36))
+    interest_bps: Mapped[int] = mapped_column(default=0, server_default="0")
+    grace_through: Mapped[DateValue | None] = mapped_column(Date)
     repayments: Mapped[list["DebtRepayment"]] = relationship(
         lazy="selectin", cascade="all, delete-orphan", passive_deletes=True,
         order_by=lambda: (DebtRepayment.paid_on.desc(), DebtRepayment.id),
     )
     __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "person_id"], ["debt_people.profile_id", "debt_people.id"],
+                             name="fk_personal_debts_person"),
         CheckConstraint("direction IN ('lent', 'borrowed')", name="ck_personal_debts_direction"),
         CheckConstraint("principal > 0", name="ck_personal_debts_principal"),
     )
@@ -342,6 +357,30 @@ class DebtRepayment(Base):
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "debt_id"], ["personal_debts.profile_id", "personal_debts.id"], ondelete="CASCADE"),
         CheckConstraint("amount > 0", name="ck_debt_repayments_amount"),
+    )
+
+
+class DebtShare(Base):
+    __tablename__ = "debt_shares"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    debt_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "debt_id"], ["personal_debts.profile_id", "personal_debts.id"], ondelete="CASCADE"),
+    )
+
+
+class DebtDocument(Base):
+    __tablename__ = "debt_documents"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    debt_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    object_key: Mapped[str] = mapped_column(ForeignKey("receipt_objects.key"), unique=True)
+    name: Mapped[str] = mapped_column(String(150))
+    content_type: Mapped[str] = mapped_column(String(24))
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "debt_id"], ["personal_debts.profile_id", "personal_debts.id"], ondelete="CASCADE"),
     )
 
 
