@@ -2,7 +2,9 @@
 
 Daymark is an MIT-licensed, self-hosted personal finance dashboard. It connects bank accounts and cards through Plaid, stores a ledger in PostgreSQL, and gives Hermes scoped, read-only MCP access. Authentik OIDC provides separate sign-ins. Profile owners can share balances and transactions with other Daymark users.
 
-Use **Recurring** to confirm patterns in posted activity and see an estimated schedule. **Review** supports bulk categorization, merchant names, tags, and splits while notes and receipts stay private to the owner. **Budget** supports category limits, rollovers, and shared flexible spending limits. **Goals** sets aside portions of existing balances, and **Reports** saves date ranges and filters with transaction drilldowns. Overview net-worth history uses recorded balances from bank syncs and imported balance history.
+Use **Recurring** to confirm patterns in posted activity and see an estimated schedule. **Review** supports bulk categorization, merchant names, tags, and splits while notes and receipts stay private to the owner. **Budget** supports category limits, rollovers, and shared flexible spending limits. **Reports** saves date ranges and filters with transaction drilldowns. Overview net-worth history uses recorded balances from bank syncs and imported balance history.
+
+In **Goals**, follow the full balances of one or more accounts, set aside fixed amounts, or combine both. Open a goal to see contribution history and an estimated completion month. The estimate averages up to six completed months of actual contributions recorded in Budget, or the net posted activity in accounts linked by full balance when contributions have yet to be recorded.
 
 Use **Debts** to track personal loans, daily simple interest, and repayments by person. In **Debts → People**, link a contact with the verified email they use to sign in to Daymark. When you share a debt, that person sees a read-only ledger and an unread notice in **Debts → Shared with me**. Notes and attached contracts stay private to the owner.
 
