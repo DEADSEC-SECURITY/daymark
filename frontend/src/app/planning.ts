@@ -1,4 +1,6 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { CategorySymbol } from './category-symbol';
 import { categoryLabel, money, type Profile } from './finance';
 import { Icon } from './icon';
@@ -7,9 +9,14 @@ import { Modal, PageTitle } from './ui';
 import { errorText, minor } from './workflow-tools';
 
 interface Flow { income: number; spending: number; net: number }
-interface Budget { categoryId: string; amount: number; name: string; archived: boolean }
+type BudgetKind = 'income' | 'expense';
+interface Budget { categoryId: string; amount: number; name: string; kind: BudgetKind; archived: boolean }
 interface Rollover { start: string; target: number; interval: number; enabled: boolean; carried: number; reserve: number }
-interface Flex { amount: number; categories: string[]; spent: number }
+interface Flex { amount: number; categories: string[]; spent: number; allocated: number; unallocated: number }
+interface Contribution {
+  goalId: string; name: string; planned: number; contributed: number;
+  override: number | null; scheduled: number | null; repeats: boolean;
+}
 interface Report {
   trend: ({month: string} & Flow)[];
   accounts: ({accountId: string} & Flow)[];
@@ -18,6 +25,7 @@ interface Report {
   currencies: string[];
   rollovers?: Record<string, Rollover>;
   flex?: Flex | null;
+  contributions?: Contribution[];
 }
 
 const zero = (): Flow => ({ income: 0, spending: 0, net: 0 });
@@ -29,8 +37,9 @@ function currentMonth(): string {
 
 @Component({
   selector: 'daymark-planning',
-  imports: [CategorySymbol, Icon, Modal, PageTitle],
+  imports: [CategorySymbol, Icon, Modal, NgTemplateOutlet, PageTitle, RouterLink],
   templateUrl: './planning.html',
+  styleUrl: './planning.css',
 })
 export default class Planning {
   readonly store = inject(PreviewStore);
@@ -41,9 +50,10 @@ export default class Planning {
   readonly error = signal('');
   readonly status = signal('');
   readonly saving = signal(false);
-  readonly editor = signal<{ categoryId: string; value: string } | null>(null);
+  readonly editor = signal<{ categoryId: string; value: string; kind: BudgetKind } | null>(null);
   readonly rolloverEditor = signal<{id: string; config: Rollover} | null>(null);
   readonly flexEditor = signal<Flex | null>(null);
+  readonly contributionEditor = signal<Contribution | null>(null);
   readonly flexSelection = signal<ReadonlySet<string>>(new Set());
   readonly expenseCategories = computed(() => this.store.categoryChoices().filter(entry => entry.kind === 'expense'));
   private readonly currenciesSeen = signal<{profile: string; entries: string[]} | null>(null);
@@ -61,30 +71,46 @@ export default class Planning {
   private readonly tableCurrency = computed(() => /^[A-Z]{3}$/.test(this.currency())
     ? new Intl.NumberFormat('en-US', {style: 'currency', currency: this.currency(), currencyDisplay: 'narrowSymbol'})
     : null);
-  readonly budgetRows = computed(() => {
+  private readonly categoryActuals = computed(() => new Map((this.report()?.categories ?? []).map(row => [row.categoryId, row])));
+  readonly incomeRows = computed(() => this.rowsFor('income'));
+  readonly budgetRows = computed(() => this.rowsFor('expense'));
+  readonly otherRows = computed(() => this.budgetRows().filter(row => !row.flexible));
+  readonly flexibleRows = computed(() => this.budgetRows().filter(row => row.flexible));
+  readonly abs = Math.abs;
+  readonly plannedIncome = computed(() => this.incomeRows().reduce((sum, row) => sum + row.target, 0));
+  readonly received = computed(() => this.report()?.trend.at(-1)?.income ?? 0);
+  readonly contributions = computed(() => this.report()?.contributions ?? []);
+  readonly plannedSavings = computed(() => this.contributions().reduce((sum, row) => sum + row.planned, 0));
+  readonly contributed = computed(() => this.contributions().reduce((sum, row) => sum + row.contributed, 0));
+  readonly planned = computed(() => (this.report()?.flex?.amount ?? 0) +
+    this.budgetRows().reduce((sum, row) => sum + (row.flexible ? 0 : row.target), 0));
+  readonly leftToBudget = computed(() => this.plannedIncome() - this.planned() - this.plannedSavings());
+  readonly carried = computed(() => this.budgetRows().reduce((sum, row) => sum + (row.flexible ? 0 : row.carried), 0));
+  readonly spentInBudget = computed(() => (this.report()?.flex?.spent ?? 0) +
+    this.budgetRows().reduce((sum, row) => sum + (!row.flexible && (row.target || row.rollover) ? row.actual : 0), 0));
+
+  private rowsFor(kind: BudgetKind) {
     const report = this.report();
     if (!report) return [];
     const budgets = new Map(report.budgets.map(budget => [budget.categoryId, budget]));
-    const actuals = new Map(report.categories.map(row => [row.categoryId, row.spending]));
+    const actuals = this.categoryActuals();
+    const metric = kind === 'expense' ? 'spending' : 'income';
     const flex = new Set(report.flex?.categories ?? []);
-    const choices = this.expenseCategories().map(category => {
+    const choices = this.store.categoryChoices().filter(category => category.kind === kind).map(category => {
       const rollover = report.rollovers?.[category.id];
       const explicit = budgets.get(category.id);
-      return {id: category.id, category, name: this.categoryName(category.id), target: explicit?.amount ?? rollover?.reserve ?? 0,
-        spending: actuals.get(category.id) ?? 0, archived: false, custom: !!explicit,
-        carried: rollover?.carried ?? 0, rollover: rollover ?? null, flexible: flex.has(category.id)};
+      const flexible = flex.has(category.id);
+      return {id: category.id, category, name: this.categoryName(category.id),
+        target: explicit?.amount ?? (flexible ? 0 : rollover?.reserve ?? 0),
+        actual: actuals.get(category.id)?.[metric] ?? 0, archived: false, custom: !!explicit,
+        carried: rollover?.carried ?? 0, rollover: rollover ?? null, flexible};
     });
-    const archived = report.budgets.filter(entry => entry.archived).map(entry => ({
+    const archived = report.budgets.filter(entry => entry.archived && (entry.kind === 'income') === (kind === 'income')).map(entry => ({
       id: entry.categoryId, category: null, name: entry.name + ' (archived)', target: entry.amount,
-      spending: actuals.get(entry.categoryId) ?? 0, archived: true, custom: true, carried: 0, rollover: null, flexible: false,
+      actual: actuals.get(entry.categoryId)?.[metric] ?? 0, archived: true, custom: true, carried: 0, rollover: null, flexible: false,
     }));
     return [...choices, ...archived];
-  });
-  readonly planned = computed(() => (this.report()?.flex?.amount ?? 0) +
-    this.budgetRows().reduce((sum, row) => sum + (row.flexible ? 0 : row.target), 0));
-  readonly carried = computed(() => this.budgetRows().reduce((sum, row) => sum + (row.flexible ? 0 : row.carried), 0));
-  readonly spentInBudget = computed(() => (this.report()?.flex?.spent ?? 0) +
-    this.budgetRows().reduce((sum, row) => sum + (!row.flexible && (row.target || row.rollover) ? row.spending : 0), 0));
+  }
 
   constructor() {
     effect(() => {
@@ -92,6 +118,7 @@ export default class Planning {
       this.editor.set(null);
       this.rolloverEditor.set(null);
       this.flexEditor.set(null);
+      this.contributionEditor.set(null);
       this.status.set('');
       untracked(() => void this.load());
     });
@@ -145,7 +172,7 @@ export default class Planning {
 
   openFlex(): void {
     this.status.set('');
-    const flex = this.report()?.flex ?? {amount: 0, categories: [], spent: 0};
+    const flex = this.report()?.flex ?? {amount: 0, categories: [], spent: 0, allocated: 0, unallocated: 0};
     this.flexSelection.set(new Set(flex.categories));
     this.flexEditor.set(flex);
   }
@@ -177,6 +204,25 @@ export default class Planning {
     } catch (error) { this.status.set(errorText(error)); }
   }
 
+  openContribution(row: Contribution): void {
+    this.status.set('');
+    this.contributionEditor.set(row);
+  }
+
+  async saveContribution(row: Contribution, target: string, actual: string, repeats: boolean): Promise<void> {
+    try {
+      let planned = target.trim() ? minor(target) : null;
+      const contributed = actual.trim() ? minor(actual) : 0;
+      if ((planned ?? 0) < 0 || contributed < 0) throw new Error('Enter nonnegative contribution amounts.');
+      if (repeats && planned === null) throw new Error('Enter an amount to repeat or enter zero to stop a repeating target.');
+      if (!repeats && row.override === null && planned === row.scheduled) planned = null;
+      const saved = await this.saveSetting('/budget-contributions/' + encodeURIComponent(row.goalId), {
+        month: this.month(), currency: this.currency(), planned, contributed, repeats,
+      }, 'Contribution saved.');
+      if (saved) this.contributionEditor.set(null);
+    } catch (error) { this.status.set(errorText(error)); }
+  }
+
   private async saveSetting(path: string, body: unknown, message: string): Promise<boolean> {
     if (this.saving() || !this.store.isOwner()) return false;
     const key = this.key();
@@ -185,8 +231,9 @@ export default class Planning {
     try {
       await this.store.api.profile(this.store.activeId(), 'PUT', path, body);
       if (key !== this.key()) return false;
-      this.status.set(message);
       await this.load();
+      if (key !== this.key()) return false;
+      this.status.set(message);
       return true;
     } catch (error) {
       if (key === this.key()) this.status.set(errorText(error));
@@ -194,19 +241,24 @@ export default class Planning {
     } finally { this.saving.set(false); }
   }
 
-  edit(categoryId: string, amount: number): void {
+  edit(categoryId: string, amount: number, kind: BudgetKind): void {
     this.status.set('');
-    this.editor.set({categoryId, value: amount ? (amount / 100).toFixed(2) : ''});
+    this.editor.set({categoryId, kind, value: amount ? (amount / 100).toFixed(2) : ''});
   }
 
-  async saveBudget(id: string, value: string): Promise<void> {
-    if (this.saving()) return;
-    const match = /^([0-9]{1,8})(?:\.([0-9]{1,2}))?$/.exec(value.trim());
-    if (!match) {
-      this.status.set('Enter an amount with up to two decimal places.');
-      return;
-    }
-    const amount = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+  flipAmountSign(field: HTMLInputElement): void {
+    const value = field.value.trim();
+    field.value = value.startsWith('-') ? value.slice(1) : '-' + value;
+    field.focus();
+  }
+
+  async saveBudget(id: string, value: string, kind: BudgetKind): Promise<void> {
+    if (this.saving() || !this.store.isOwner()) return;
+    let amount: number;
+    try {
+      amount = value.trim() ? minor(value) : 0;
+      if (kind === 'income' && amount < 0) throw new Error('An income target must be nonnegative.');
+    } catch (error) { this.status.set(errorText(error)); return; }
     const key = this.key();
     this.saving.set(true);
     this.status.set('');
@@ -215,7 +267,7 @@ export default class Planning {
         await this.store.api.profile(this.store.activeId(), 'PUT', '/budgets/' + encodeURIComponent(id),
           {month: this.month(), currency: this.currency(), amount});
       } else {
-        const budget = {categoryId: id, amount, name: this.categoryName(id), archived: false};
+        const budget = {categoryId: id, amount, kind, name: this.categoryName(id), archived: false};
         this.sampleBudgets.update(all => ({...all, [key]: [
           ...(all[key] ?? []).filter(row => row.categoryId !== id), ...(amount ? [budget] : []),
         ]}));

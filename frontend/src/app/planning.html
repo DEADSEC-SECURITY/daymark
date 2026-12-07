@@ -19,79 +19,214 @@
 
 @if (report(); as data) {
   <div class="planning-stack">
-    <section class="panel planning-panel planning-totals" aria-label="Monthly budget totals">
-      <div class="metric"><span>Planned</span><strong>{{ money(planned()) }}</strong></div>
-      <div class="metric"><span>Spent</span><strong>{{ money(spentInBudget()) }}</strong></div>
-      <div class="metric"><span>Remaining</span><strong>{{ money(planned() + carried() - spentInBudget()) }}</strong></div>
+    <section class="panel planning-panel budget-summary" aria-label="Monthly budget totals">
+      <div class="metric"><span>Planned income</span><strong>{{ money(plannedIncome()) }}</strong></div>
+      <div class="metric"><span>Planned expenses</span><strong>{{ money(planned()) }}</strong></div>
+      <div class="metric"><span>Planned savings</span><strong>{{ money(plannedSavings()) }}</strong></div>
+      <div class="metric budget-left"><span>Left to budget</span><strong>{{ money(leftToBudget()) }}</strong></div>
     </section>
+
+    @if (status() && !editor() && !rolloverEditor() && !flexEditor() && !contributionEditor()) {
+      <p class="plan-status change-status" role="status">{{ status() }}</p>
+    }
+
     <section class="panel planning-panel">
-      <header class="panel-heading"><h2>Flexible spending</h2>
-        @if (store.live && store.isOwner()) { <button class="button" type="button" (click)="openFlex()">{{ data.flex ? 'Edit flexible budget' : 'Add flexible budget' }}</button> }
+      <header class="panel-heading budget-section-heading">
+        <h2>Income targets</h2>
+        <p class="secondary">{{ money(received()) }} received</p>
       </header>
-      @if (data.flex; as flex) {
-        <div class="flex-summary"><p>{{ money(flex.spent) }} spent of {{ money(flex.amount) }}</p><strong>{{ money(flex.amount - flex.spent) }} remaining</strong></div>
-      } @else { <p class="secondary">Use one limit for spending across selected categories.</p> }
-    </section>
-    <section class="panel planning-panel">
-      <header class="panel-heading"><h2>Category budgets</h2></header>
-      @if (status() && !rolloverEditor() && !flexEditor()) { <p class="change-status" role="status">{{ status() }}</p> }
-      @if (budgetRows().length) {
+      @if (incomeRows().length) {
         <div class="planning-table-wrap">
           <table class="planning-table budget-table">
-            <thead><tr><th scope="col">Category</th><th scope="col">Planned</th><th scope="col">Spent</th>
-              <th scope="col">Carried</th><th scope="col">Remaining</th>
-              @if (store.isOwner()) { <th scope="col"><span class="sr-only">Actions</span></th> }</tr></thead>
+            <thead><tr><th scope="col">Category</th><th scope="col">Target</th><th scope="col">Received</th>
+              <th scope="col">Remaining</th>
+              @if (store.isOwner()) { <th scope="col"><span class="sr-only">Actions</span></th> }
+            </tr></thead>
             <tbody>
-              @for (row of budgetRows(); track row.id) {
+              @for (row of incomeRows(); track row.id) {
                 <tr>
-                    <th scope="row">
-                      <span class="category-with-icon"><daymark-category-symbol [category]="row.category" />{{ row.name }}</span>
-                      @if (row.flexible) { <small>Flexible</small> }
-                    </th>
-                  <td data-label="Planned">{{ row.flexible || !row.target ? '—' : tableMoney(row.target) }}</td>
-                  <td data-label="Spent">{{ tableMoney(row.spending) }}</td>
-                  <td data-label="Carried">{{ row.rollover && !row.flexible ? tableMoney(row.carried) : '—' }}</td>
-                  <td data-label="Remaining">{{ !row.flexible && (row.target || row.rollover) ? tableMoney(row.target + row.carried - row.spending) : '—' }}</td>
+                  <th scope="row"><span class="category-with-icon"><daymark-category-symbol [category]="row.category" />{{ row.name }}</span></th>
+                  <td data-label="Target">{{ row.custom ? tableMoney(row.target) : '—' }}</td>
+                  <td data-label="Received">{{ tableMoney(row.actual) }}</td>
+                  <td data-label="Remaining">{{ row.custom ? tableMoney(row.target - row.actual) : '—' }}</td>
                   @if (store.isOwner()) {
                     <td class="budget-actions">
-                      @if (!row.archived && !row.flexible) {
-                        <button class="icon-button" type="button" [attr.aria-label]="'Edit budget for ' + row.name" (click)="edit(row.id, row.target)">
-                          <svg lucideIcon="edit"></svg>
-                        </button>
-                        @if (store.live) {
-                          <button class="icon-button" type="button" [attr.aria-label]="'Rollover for ' + row.name" (click)="openRollover(row.id, row.rollover)">
-                            <svg lucideIcon="arrow-left-right"></svg>
-                          </button>
-                        }
-                      } @else if (row.archived) {
-                        <button class="icon-button" type="button" [disabled]="saving()" [attr.aria-label]="'Remove budget for ' + row.name" (click)="saveBudget(row.id, '0')">
-                          <svg lucideIcon="delete"></svg>
-                        </button>
+                      @if (row.archived) {
+                        <button class="icon-button" type="button" [disabled]="saving()" [attr.aria-label]="'Remove target for ' + row.name"
+                          (click)="saveBudget(row.id, '0', 'income')"><svg lucideIcon="delete"></svg></button>
+                      } @else {
+                        <button class="icon-button" type="button" [attr.aria-label]="'Edit target for ' + row.name"
+                          (click)="edit(row.id, row.target, 'income')"><svg lucideIcon="edit"></svg></button>
                       }
                     </td>
                   }
                 </tr>
                 @if (editor()?.categoryId === row.id) {
-                  <tr><td [attr.colspan]="store.isOwner() ? 6 : 5">
-                    <form class="form-stack budget-edit" (submit)="$event.preventDefault(); saveBudget(row.id, target.value)">
-                      <label [attr.for]="'limit-' + row.id">Monthly limit ({{ currency() }})</label>
-                      <input [id]="'limit-' + row.id" #target inputmode="decimal" maxlength="11" [value]="editor()?.value ?? ''">
-                      <div class="inline-actions">
-                        <button class="button primary" type="submit" [disabled]="saving()">Save limit</button>
-                        <button class="button" type="button" (click)="editor.set(null)" [disabled]="saving()">Cancel</button>
-                        @if (row.custom) { <button class="text-action" type="button" [disabled]="saving()" (click)="saveBudget(row.id, '0')">Remove limit</button> }
-                      </div>
-                    </form>
+                  <tr><td [attr.colspan]="store.isOwner() ? 5 : 4">
+                    <ng-container [ngTemplateOutlet]="limitEditor" [ngTemplateOutletContext]="{row, kind: 'income'}" />
                   </td></tr>
                 }
               }
             </tbody>
           </table>
         </div>
-      } @else { <p class="empty">Create an expense category in Settings to set a budget.</p> }
+      } @else { <p class="empty">Create an income category in Settings to set a target.</p> }
+    </section>
+
+    <section class="panel planning-panel">
+      <header class="panel-heading budget-section-heading">
+        <h2>Category budgets</h2>
+        <p class="secondary">{{ money(spentInBudget()) }} spent · {{ money(planned() + carried() - spentInBudget()) }} remaining across expenses</p>
+      </header>
+      <ng-container [ngTemplateOutlet]="expenseTable" [ngTemplateOutletContext]="{rows: otherRows(), flexible: false}" />
+    </section>
+
+    <section class="panel planning-panel">
+      <header class="panel-heading budget-section-heading"><h2>Flexible spending</h2>
+        @if (store.live && store.isOwner()) { <button class="button" type="button" (click)="openFlex()">{{ data.flex ? 'Edit flexible budget' : 'Add flexible budget' }}</button> }
+      </header>
+      @if (data.flex; as flex) {
+        <dl class="pool-totals">
+          <div><dt>Shared limit</dt><dd>{{ money(flex.amount) }}</dd></div>
+          <div><dt>Allocated</dt><dd>{{ money(flex.allocated) }}</dd></div>
+          <div><dt>{{ flex.unallocated < 0 ? 'Overallocated' : 'Unallocated' }}</dt><dd>{{ money(abs(flex.unallocated)) }}</dd></div>
+          <div><dt>Remaining to spend</dt><dd>{{ money(flex.amount - flex.spent) }}</dd></div>
+        </dl>
+        <ng-container [ngTemplateOutlet]="expenseTable" [ngTemplateOutletContext]="{rows: flexibleRows(), flexible: true}" />
+      } @else { <p class="secondary">Set a shared limit for selected categories. Each category can have its own limit within that total.</p> }
+    </section>
+
+    <section class="panel planning-panel">
+      <header class="panel-heading budget-section-heading">
+        <h2>Savings contributions</h2>
+        @if (contributions().length) { <p class="secondary">{{ money(contributed()) }} contributed</p> }
+      </header>
+      @if (contributions().length) {
+        <div class="planning-table-wrap">
+          <table class="planning-table budget-table">
+            <thead><tr><th scope="col">Goal</th><th scope="col">Planned</th><th scope="col">Contributed</th>
+              <th scope="col">Remaining</th>
+              @if (store.isOwner()) { <th scope="col"><span class="sr-only">Actions</span></th> }
+            </tr></thead>
+            <tbody>
+              @for (row of contributions(); track row.goalId) {
+                <tr>
+                  <th scope="row">{{ row.name }}
+                    @if (row.scheduled && (row.repeats || row.override === null)) { <small class="adjustment-label">Repeats monthly</small> }
+                  </th>
+                  <td data-label="Planned">{{ row.planned ? tableMoney(row.planned) : '—' }}</td>
+                  <td data-label="Contributed">{{ tableMoney(row.contributed) }}</td>
+                  <td data-label="Remaining">{{ row.planned ? tableMoney(row.planned - row.contributed) : '—' }}</td>
+                  @if (store.isOwner()) {
+                    <td class="budget-actions">
+                      <button class="icon-button" type="button" [attr.aria-label]="'Edit contribution for ' + row.name"
+                        (click)="openContribution(row)"><svg lucideIcon="edit"></svg></button>
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="empty">Savings goals in {{ currency() }} appear here.</p>
+        @if (store.live) { <a class="text-action" routerLink="/goals">Open savings goals <svg lucideIcon="arrow-right"></svg></a> }
+      }
     </section>
   </div>
-  <p class="planning-caption secondary">{{ currency() }} totals use posted transactions and exclude transfers and credit card payments.</p>
+  <p class="planning-caption secondary">{{ currency() }} income and spending reflect posted transactions and exclude transfers and credit card payments.</p>
+}
+
+<ng-template #expenseTable let-rows="rows" let-flexible="flexible">
+  @if (rows.length) {
+    <div class="planning-table-wrap">
+      <table class="planning-table budget-table">
+        <thead><tr><th scope="col">Category</th><th scope="col">{{ flexible ? 'Limit' : 'Planned' }}</th>
+          <th scope="col">Spent</th>
+          @if (!flexible) { <th scope="col">Carried</th> }
+          <th scope="col">Remaining</th>
+          @if (store.isOwner()) { <th scope="col"><span class="sr-only">Actions</span></th> }
+        </tr></thead>
+        <tbody>
+          @for (row of rows; track row.id) {
+            <tr>
+              <th scope="row">
+                <span class="category-with-icon"><daymark-category-symbol [category]="row.category" />{{ row.name }}</span>
+                @if (row.target < 0) { <small class="adjustment-label">Adjustment</small> }
+              </th>
+              <td [attr.data-label]="flexible ? 'Limit' : 'Planned'">{{ row.target ? tableMoney(row.target) : '—' }}</td>
+              <td data-label="Spent">{{ tableMoney(row.actual) }}</td>
+              @if (!flexible) { <td data-label="Carried">{{ row.rollover ? tableMoney(row.carried) : '—' }}</td> }
+              <td data-label="Remaining">{{ row.target || (!flexible && row.rollover) ? tableMoney(row.target + (flexible ? 0 : row.carried) - row.actual) : '—' }}</td>
+              @if (store.isOwner()) {
+                <td class="budget-actions">
+                  @if (!row.archived) {
+                    <button class="icon-button" type="button" [attr.aria-label]="'Edit budget for ' + row.name"
+                      (click)="edit(row.id, row.target, 'expense')"><svg lucideIcon="edit"></svg></button>
+                    @if (store.live && !flexible) {
+                      <button class="icon-button" type="button" [attr.aria-label]="'Rollover for ' + row.name"
+                        (click)="openRollover(row.id, row.rollover)"><svg lucideIcon="arrow-left-right"></svg></button>
+                    }
+                  } @else {
+                    <button class="icon-button" type="button" [disabled]="saving()" [attr.aria-label]="'Remove budget for ' + row.name"
+                      (click)="saveBudget(row.id, '0', 'expense')"><svg lucideIcon="delete"></svg></button>
+                  }
+                </td>
+              }
+            </tr>
+            @if (editor()?.categoryId === row.id) {
+              <tr><td [attr.colspan]="(store.isOwner() ? 6 : 5) - (flexible ? 1 : 0)">
+                <ng-container [ngTemplateOutlet]="limitEditor" [ngTemplateOutletContext]="{row, kind: 'expense'}" />
+              </td></tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else { <p class="empty">Create an expense category in Settings to set a budget.</p> }
+</ng-template>
+
+<ng-template #limitEditor let-row="row" let-kind="kind">
+  <form class="form-stack budget-edit" (submit)="$event.preventDefault(); saveBudget(row.id, target.value, kind)">
+    <label [attr.for]="'limit-' + row.id">{{ kind === 'income' ? 'Monthly target' : 'Monthly limit' }} ({{ currency() }})</label>
+    <input [id]="'limit-' + row.id" #target inputmode="decimal" maxlength="12" [value]="editor()?.value ?? ''">
+    @if (kind === 'expense') {
+      <div class="inline-actions">
+        <button class="text-action" type="button" (click)="flipAmountSign(target)">Change sign</button>
+        <small>{{ row.flexible ? 'This amount is part of the shared limit.' : 'A negative amount reduces the expense plan.' }}</small>
+      </div>
+    }
+    @if (status()) { <p class="form-error" role="alert">{{ status() }}</p> }
+    <div class="inline-actions">
+      <button class="button primary" type="submit" [disabled]="saving()">{{ kind === 'income' ? 'Save target' : 'Save limit' }}</button>
+      <button class="button" type="button" (click)="editor.set(null)">Cancel</button>
+      @if (row.custom) {
+        <button class="text-action" type="button" [disabled]="saving()" (click)="saveBudget(row.id, '0', kind)">
+          {{ kind === 'income' ? 'Remove target' : 'Remove limit' }}
+        </button>
+      }
+    </div>
+  </form>
+</ng-template>
+
+@if (contributionEditor(); as draft) {
+  <daymark-modal [title]="'Contribution · ' + draft.name" (dismissed)="!saving() && contributionEditor.set(null)">
+    <form class="form-stack workflow-form" (submit)="$event.preventDefault(); saveContribution(draft, target.value, actual.value, repeat.checked)">
+      <div class="form-pair">
+        <label class="workflow-field">Planned ({{ currency() }})
+          <input #target inputmode="decimal" maxlength="11"
+            [value]="draft.override !== null || draft.scheduled !== null ? (draft.planned / 100).toFixed(2) : ''">
+        </label>
+        <label class="workflow-field">Contributed ({{ currency() }})
+          <input #actual inputmode="decimal" maxlength="11" [value]="draft.contributed ? (draft.contributed / 100).toFixed(2) : ''">
+        </label>
+      </div>
+      <label class="check-line"><input #repeat type="checkbox" [checked]="draft.repeats"> Repeat monthly from {{ monthLabel(month()) }}</label>
+      <p class="secondary">The contributed amount applies to this month. Leave the plan blank to use an earlier repeating target, or repeat zero to end it.</p>
+      @if (status()) { <p class="form-error" role="alert">{{ status() }}</p> }
+      <div class="modal-actions"><button class="button primary" type="submit" [disabled]="saving()">Save contribution</button></div>
+    </form>
+  </daymark-modal>
 }
 
 @if (rolloverEditor(); as draft) {
