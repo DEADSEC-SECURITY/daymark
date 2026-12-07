@@ -364,7 +364,8 @@ def is_credit_card(account):
 def account_json(account, item):
     return {"id": account.id, "name": account.nickname or account.name, "institution": item.institution,
             "mask": account.mask or "", "kind": account.kind,
-            "balance": account.balance, "currency": account.currency, "isCreditCard": is_credit_card(account)}
+            "balance": account.balance, "currency": account.currency, "isCreditCard": is_credit_card(account),
+            "isCrypto": account.provider_subtype in {"crypto exchange", "non-custodial wallet"}}
 
 
 def transaction_json(row, *, include_import_details=False):

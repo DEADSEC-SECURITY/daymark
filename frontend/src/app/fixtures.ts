@@ -1,5 +1,5 @@
 import { seedCategories } from './category-catalog';
-import { applyRules, type Account, type Profile, type Rule, type Transaction } from './finance';
+import { applyRules, type Account, type AccountSectionKind, type Profile, type Rule, type Transaction } from './finance';
 
 const entries = [
   ['groceries', 'market', 10], ['groceries', 'grocer', 10], ['groceries', 'food co op', 10],
@@ -75,7 +75,7 @@ export const importableAccounts: Account[] = [
   { id: 'summit-savings', name: 'Summit savings', institution: 'Summit Credit Union', mask: '2039', kind: 'savings', balance: null },
 ];
 
-export function accountIcon(kind: Account['kind']): Transaction['icon'] {
+export function accountIcon(kind: AccountSectionKind): Transaction['icon'] {
   if (kind === 'credit') return 'credit-card';
   if (kind === 'investment') return 'reports';
   if (kind === 'loan') return 'accounts';

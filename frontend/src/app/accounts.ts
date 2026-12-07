@@ -6,7 +6,7 @@ import { CardRewardEditor } from './card-reward-editor';
 import { isCreditCard } from './card-rewards';
 import { Icon } from './icon';
 import { accountIcon } from './fixtures';
-import { dateLabel, money, type Account } from './finance';
+import { dateLabel, money, type Account, type AccountSectionKind } from './finance';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
@@ -17,6 +17,7 @@ const accountSections = [
   { kind: 'checking', title: 'Bank accounts' },
   { kind: 'savings', title: 'Savings' },
   { kind: 'investment', title: 'Investments' },
+  { kind: 'crypto', title: 'Crypto' },
   { kind: 'loan', title: 'Loans & other credit' },
   { kind: 'other', title: 'Other accounts' },
 ] as const;
@@ -144,9 +145,11 @@ export default class Accounts {
   readonly selection = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('selected'));
   readonly phoneLayout = viewportMatches('(max-width: 640px)');
   readonly sections = computed(() => {
-    const accountsByKind = new Map<Account['kind'], Account[]>();
+    const accountsByKind = new Map<AccountSectionKind, Account[]>();
     for (const account of this.store.profile().accounts) {
-      const kind = account.kind === 'credit' && !isCreditCard(account) ? 'loan' : account.kind;
+      let kind: AccountSectionKind = account.kind;
+      if (account.isCrypto) kind = 'crypto';
+      else if (kind === 'credit' && !isCreditCard(account)) kind = 'loan';
       const accounts = accountsByKind.get(kind) ?? [];
       accounts.push(account);
       accountsByKind.set(kind, accounts);

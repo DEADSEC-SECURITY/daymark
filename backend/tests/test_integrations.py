@@ -303,6 +303,30 @@ async def test_health_and_travel_rewards_catalog_migrates_existing_profiles(runt
 
 
 @pytest.mark.asyncio
+async def test_account_snapshot_identifies_crypto_by_provider_subtype(runtime):
+    settings, factory = runtime
+    owner = login(runtime, "owner")
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="investments", token_ciphertext="demo",
+                        institution="Sample provider")
+        db.add(item)
+        db.flush()
+        save_accounts(db, item, [{"account_id": name, "type": "investment", "subtype": subtype, "name": name,
+                                  "balances": {"current": 50, "iso_currency_code": "USD"}}
+                                 for name, subtype in (("Exchange", "crypto exchange"), ("Wallet", "non-custodial wallet"),
+                                                       ("Brokerage", "brokerage"), ("Unspecified", None))])
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        response = await client.get(f"/api/profiles/{owner[2]}/snapshot")
+        assert response.status_code == 200
+        accounts = response.json()["accounts"]
+        assert {account["name"]: account["isCrypto"] for account in accounts} == {
+            "Exchange": True, "Wallet": True, "Brokerage": False, "Unspecified": False,
+        }
+        assert all(account["kind"] == "investment" and account["balance"] == 5000 for account in accounts)
+
+
+@pytest.mark.asyncio
 async def test_card_rewards_use_account_subtypes_and_rank_recent_expenses(runtime):
     settings, factory = runtime
     owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
