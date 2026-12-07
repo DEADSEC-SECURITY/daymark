@@ -96,11 +96,15 @@ npm run start:live
 
 Open [http://127.0.0.1:4200](http://127.0.0.1:4200) and sign in. To connect a Sandbox bank:
 
-1. Go to **Accounts → Add account → Connect with Plaid**.
+1. Go to **Accounts → Link bank account → Connect with Plaid**.
 2. In the Plaid tab that opens, choose a test institution, such as First Platypus Bank. If the browser blocks the new tab, select **Open Plaid** in Daymark. Use the Sandbox username `user_good` and password `pass_good` if prompted. [Plaid test credentials](https://plaid.com/docs/sandbox/test-credentials/)
 3. Return to Daymark and select **Check connection**. The first sync may take a few minutes. In **Accounts**, select **Refresh status** to see when the import finishes.
 
 If a bank asks you to sign in again, go to **Accounts → Bank connections → Reconnect**. Finish the same bank’s sign-in on Plaid and return to **Check connection**. Daymark resumes syncing the original connection with its existing accounts and history. [Plaid update mode](https://plaid.com/docs/link/update-mode/)
+
+## Track a manual account
+
+Go to **Accounts → Add manual account** and enter the opening balance before the first transaction you plan to record. Manual accounts work without Plaid credentials. Open the account and select **Record transaction** to log an expense, income, a deposit, or a withdrawal. Deposits and withdrawals are treated as transfers. Expenses and income appear in cash flow and reports. Each entry updates the account balance and its history from the transaction date onward.
 
 ## Import from Monarch
 
@@ -110,6 +114,8 @@ If a bank asks you to sign in again, go to **Accounts → Bank connections → R
 4. Confirm the import. Find older transactions with search or the month filter in **Transactions**. To see imported balances, select the account and choose **View balance history**.
 
 Import files up to 2 MB and 5,000 rows at a time. Use UTF-8 and dates in `YYYY-MM-DD` format. Amounts use the destination account's currency. Daymark preserves the exported balance sign and keeps historical balances separate from the current bank balance. Transaction imports retain the original description, notes, and tags when included. The owner can see imported notes and tags in transaction details.
+
+For a manual account, import records dated before its opening date. The opening balance should already reflect that earlier activity.
 
 ## Environment variables
 

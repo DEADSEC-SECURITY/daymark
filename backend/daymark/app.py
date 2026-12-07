@@ -18,7 +18,7 @@ from .credentials import MCP_PREFIX, credential_profile, mount_credential_routes
 from .integration_api import mount_integration_api
 from .integration_reads import item_json
 from .receipt_storage import ReceiptStorage, ReceiptStorageError, logger as receipt_logger
-from .db import Account, BankItem, BrowserSession, Category, LinkSession, McpCredential, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
+from .db import MANUAL_SOURCE, Account, BankItem, BrowserSession, Category, LinkSession, McpCredential, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
 from .ledger import account_json, category_json, find_category, remember, rule_json, sync_item, time_value, transaction_json
 from .mcp_server import create_mcp
 from .plaid import Plaid, PlaidError
@@ -161,7 +161,9 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     def snapshot(profile_id: str, db: Database, user: ReadUser, limit: int = Query(250, ge=1, le=500)):
         profile = require_profile(db, user, profile_id)
         owner = profile.owner_id == user.id
-        items = list(db.scalars(select(BankItem).where(BankItem.profile_id == profile_id).order_by(BankItem.institution)))
+        items = db.scalars(select(BankItem).where(
+            BankItem.profile_id == profile_id, BankItem.environment != MANUAL_SOURCE,
+        ).order_by(BankItem.institution))
         accounts = [account_json(account, item) for account, item in db.execute(
             select(Account, BankItem).join(BankItem, Account.item_id == BankItem.id)
             .where(Account.profile_id == profile_id).order_by(Account.name, Account.id))]
@@ -409,6 +411,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .budget_settings import mount_budget_settings
     from .card_rewards import mount_card_rewards
     from .goals import mount_goals_routes
+    from .manual_accounts import mount_manual_accounts
     from .overview import mount_overview_routes
     from .recurring import mount_recurring_routes
     from .reports import mount_reports_routes
@@ -417,6 +420,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_budget_settings(app, Database, WriteUser)
     mount_card_rewards(app, Database, ReadUser, WriteUser)
     mount_goals_routes(app, Database, ReadUser, WriteUser)
+    mount_manual_accounts(app, Database, WriteUser)
     mount_overview_routes(app, Database, ReadUser)
     mount_recurring_routes(app, Database, ReadUser, WriteUser)
     mount_reports_routes(app, Database, ReadUser, WriteUser)

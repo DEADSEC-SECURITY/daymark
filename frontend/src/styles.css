@@ -348,6 +348,14 @@ daymark-transaction-notes { display: block; }
 .import-text { white-space: pre-wrap; }
 .import-pagination { margin-top: 12px; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.manual-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.manual-fields select { width: 100%; min-width: 0; }
+.manual-activity { margin: 0 0 20px; }
+.manual-activity .form-stack { padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.manual-activity [role="status"] { margin-top: 8px; }
+@media (max-width: 380px) {
+  .manual-fields { grid-template-columns: minmax(0, 1fr); }
+}
 
 .sign-in { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 18px; }
 .sign-in-panel { width: min(100%, 610px); padding: clamp(24px,4vw,49px); }

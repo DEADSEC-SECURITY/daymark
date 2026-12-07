@@ -6,6 +6,9 @@ from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTim
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 
+MANUAL_SOURCE = "manual"
+
+
 def now():
     return datetime.now(timezone.utc)
 

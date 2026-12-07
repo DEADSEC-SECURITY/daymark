@@ -1,9 +1,9 @@
 from collections import defaultdict
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
-from .db import Account, BalanceSnapshot, Transaction, now
+from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Transaction, now
 from .ledger import transaction_json
 from .recurring import list_series, upcoming
 from .review import needs_review_condition
@@ -11,13 +11,22 @@ from .security import require_profile
 
 
 def history(db, profile_id, today):
-    accounts = {row.id: (row.currency, row.kind) for row in db.scalars(select(Account).where(
-        Account.profile_id == profile_id, Account.balance.is_not(None)))}
+    accounts = {account.id: (account.currency, account.kind, environment) for account, environment in db.execute(
+        select(Account, BankItem.environment).join(BankItem, Account.item_id == BankItem.id)
+        .where(Account.profile_id == profile_id, Account.balance.is_not(None)))}
     required = defaultdict(set)
-    for account_id, (currency, _) in accounts.items():
-        required[currency].add(account_id)
-    rows = db.scalars(select(BalanceSnapshot).where(
-        BalanceSnapshot.profile_id == profile_id, BalanceSnapshot.date.between(today - timedelta(days=730), today),
+    for account_id, (currency, _, environment) in accounts.items():
+        if environment != MANUAL_SOURCE:
+            required[currency].add(account_id)
+    start = today - timedelta(days=730)
+    carried = select(BalanceSnapshot.account_id, func.max(BalanceSnapshot.date).label("date")).where(
+        BalanceSnapshot.profile_id == profile_id, BalanceSnapshot.date < start, BalanceSnapshot.source == MANUAL_SOURCE,
+    ).group_by(BalanceSnapshot.account_id).subquery()
+    rows = db.scalars(select(BalanceSnapshot).outerjoin(carried, and_(
+        carried.c.account_id == BalanceSnapshot.account_id, carried.c.date == BalanceSnapshot.date,
+    )).where(
+        BalanceSnapshot.profile_id == profile_id,
+        or_(BalanceSnapshot.date.between(start, today), carried.c.account_id.is_not(None)),
     ).order_by(BalanceSnapshot.date, BalanceSnapshot.account_id))
     days = defaultdict(list)
     for row in rows:
@@ -28,12 +37,12 @@ def history(db, profile_id, today):
     for day, daily in sorted(days.items()):
         changed = set()
         for row in daily:
-            _, kind = accounts[row.account_id]
+            _, kind, _ = accounts[row.account_id]
             seen[row.currency][row.account_id] = -abs(row.balance) if kind in {"credit", "loan"} else row.balance
             changed.add(row.currency)
         for currency in sorted(changed):
             balances = seen[currency]
-            if balances.keys() == required[currency]:
+            if day >= start and required[currency] <= balances.keys():
                 series[currency].append({"date": day, "balance": sum(balances.values())})
     return series
 

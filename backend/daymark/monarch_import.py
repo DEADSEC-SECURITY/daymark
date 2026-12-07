@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .db import Account, BalanceSnapshot, Category, Transaction
 from .ledger import classify, normalize, profile_rules
+from .manual_accounts import opening_dates
 from .security import require_profile
 
 
@@ -156,6 +157,7 @@ def preview_import(db, profile_id, body):
     if any(account_id not in accounts for account_id in body.accounts.values()):
         raise HTTPException(422, "Choose an account from this profile.")
     source_accounts = sorted({row.source_account for row in rows}, key=str.casefold)
+    opened = opening_dates(db, profile_id, set(body.accounts.values()))
     mapped = []
     for row in rows:
         account = accounts.get(body.accounts.get(row.source_account, ""))
@@ -167,6 +169,8 @@ def preview_import(db, profile_id, body):
             detail["currency"] = account.currency
             if row.currency and row.currency != account.currency.upper():
                 detail.update(status="invalid", reason="The CSV currency differs from the selected account.")
+            elif account.id in opened and row.day >= opened[account.id]:
+                detail.update(status="invalid", reason="This date is covered by the manual account's balance ledger.")
             else:
                 mapped.append((row, account))
 
