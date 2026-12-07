@@ -1,7 +1,7 @@
 import secrets
 from calendar import monthrange
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -14,10 +14,13 @@ from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Settings, get_settings
+from .credentials import MCP_PREFIX, credential_profile, mount_credential_routes
+from .integration_api import mount_integration_api
+from .integration_reads import item_json
 from .receipt_storage import ReceiptStorage, ReceiptStorageError, logger as receipt_logger
 from .db import Account, BankItem, BrowserSession, Category, LinkSession, McpCredential, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
 from .ledger import account_json, category_json, find_category, remember, rule_json, sync_item, time_value, transaction_json
-from .mcp_server import create_mcp, item_json
+from .mcp_server import create_mcp
 from .plaid import Plaid, PlaidError
 from .reporting_ledger import effective_ledger, valid_split_ids
 from .security import COOKIE_NAME, SESSION_HOURS, create_oauth, create_session, csrf_token, digest, oidc_claims, require_csrf, require_profile, signed_in
@@ -34,11 +37,6 @@ class CategoryAssignment(BaseModel):
 
 class AccountNickname(BaseModel):
     nickname: str | None = Field(max_length=120)
-
-
-class TokenRequest(BaseModel):
-    label: str = Field(min_length=1, max_length=80)
-    days: int = Field(default=30, ge=1, le=90)
 
 
 class LinkRequest(BaseModel):
@@ -87,15 +85,12 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         if request.url.path == "/mcp":
             bearer = request.headers.get("Authorization", "")
             profile_id = None
-            if bearer.startswith("Bearer daymark_") and len(bearer) <= 200:
+            if bearer.startswith("Bearer " + MCP_PREFIX) and len(bearer) <= 200:
                 from starlette.concurrency import run_in_threadpool
 
                 def authorized():
                     with factory() as db:
-                        return db.scalar(select(McpCredential.profile_id).where(
-                            McpCredential.digest == digest(bearer[7:]), McpCredential.revoked_at.is_(None),
-                            McpCredential.expires_at > now(),
-                        ))
+                        return credential_profile(db, McpCredential, bearer[7:], MCP_PREFIX)
                 profile_id = await run_in_threadpool(authorized)
             if not profile_id:
                 return JSONResponse({"detail": "A valid Daymark credential is required"}, status_code=401,
@@ -401,35 +396,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         db.commit()
         return {"transaction": transaction_json(row), "remembered": remembered}
 
-    @app.post("/api/profiles/{profile_id}/mcp-tokens", status_code=201)
-    def create_token(profile_id: str, body: TokenRequest, db: Database, user: WriteUser):
-        require_profile(db, user, profile_id, owner=True, lock=True)
-        raw = "daymark_" + secrets.token_urlsafe(32)
-        label = body.label.strip()
-        if not label:
-            raise HTTPException(422, "Enter a name for this credential")
-        row = McpCredential(profile_id=profile_id, label=label, digest=digest(raw),
-                            expires_at=now() + timedelta(days=body.days))
-        db.add(row)
-        db.commit()
-        return {"id": row.id, "token": raw, "expiresAt": row.expires_at}
-
-    @app.get("/api/profiles/{profile_id}/mcp-tokens")
-    def tokens(profile_id: str, db: Database, user: ReadUser):
-        require_profile(db, user, profile_id, owner=True)
-        rows = db.scalars(select(McpCredential).where(McpCredential.profile_id == profile_id,
-                          McpCredential.revoked_at.is_(None), McpCredential.expires_at > now()))
-        return [{"id": row.id, "label": row.label, "expiresAt": row.expires_at} for row in rows]
-
-    @app.delete("/api/profiles/{profile_id}/mcp-tokens/{token_id}", status_code=204)
-    def revoke_token(profile_id: str, token_id: str, db: Database, user: WriteUser):
-        require_profile(db, user, profile_id, owner=True, lock=True)
-        row = db.scalar(select(McpCredential).where(McpCredential.id == token_id,
-                        McpCredential.profile_id == profile_id))
-        if row and row.revoked_at is None:
-            row.revoked_at = now()
-        db.commit()
-
+    mount_credential_routes(app, Database, ReadUser, WriteUser)
+    mount_integration_api(app, Database)
     from .settings_routes import mount_settings_routes
     mount_settings_routes(app, Database, ReadUser, WriteUser)
     from .monarch_import import mount_monarch_routes

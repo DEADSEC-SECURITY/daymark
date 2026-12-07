@@ -25,7 +25,7 @@ test('install icons exist at their declared sizes', () => {
 test('the service worker only caches build assets and app pages', () => {
   const config = json('ngsw-config.json');
   assert.deepEqual(config.dataGroups ?? [], []);
-  assert.deepEqual(config.navigationUrls, ['/', '/overview', '/accounts', '/transactions', '/categories', '/sharing', '/settings', '/sign-in']);
+  assert.deepEqual(config.navigationUrls, ['/', '/overview', '/accounts', '/transactions', '/categories', '/sharing', '/settings', '/settings/**', '/sign-in']);
   assert.deepEqual(config.assetGroups.flatMap((group) => group.resources.files),
     ['/index.html', '/*.js', '/*.css', '/media/*.woff2', '/daymark.svg', '/manifest.webmanifest', '/icons/*.png']);
   assert.ok(config.assetGroups.every((group) => !group.resources.urls?.length));

@@ -10,5 +10,5 @@
       }
     }
   ],
-  "navigationUrls": ["/", "/overview", "/accounts", "/transactions", "/categories", "/sharing", "/settings", "/sign-in"]
+  "navigationUrls": ["/", "/overview", "/accounts", "/transactions", "/categories", "/sharing", "/settings", "/settings/**", "/sign-in"]
 }
