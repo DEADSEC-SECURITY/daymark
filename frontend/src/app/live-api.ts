@@ -54,13 +54,14 @@ export class LiveApi {
     }
   }
 
-  async request<T>(method: string, url: string, body?: unknown, allowAnonymous = false): Promise<T> {
+  async request<T>(method: string, url: string, body?: unknown, allowAnonymous = false,
+                   headers: Record<string, string> = {}): Promise<T> {
     if (!this.online()) throw new Error('Connect to the internet to access your financial data.');
     const contentType = body instanceof Blob ? body.type : 'application/json';
     const response = await fetch(url, {
       method, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
       headers: { Accept: 'application/json', 'ngsw-bypass': 'true', ...(body === undefined ? {} : { 'Content-Type': contentType }),
-        ...(method === 'GET' ? {} : { 'X-Daymark-CSRF': this.csrf }) },
+        ...(method === 'GET' ? {} : { 'X-Daymark-CSRF': this.csrf }), ...headers },
       ...(body === undefined ? {} : { body: body instanceof Blob ? body : JSON.stringify(body) }),
     });
     if (response.status === 401 && allowAnonymous) return null as T;
@@ -77,7 +78,7 @@ export class LiveApi {
     return response.json();
   }
 
-  profile<T>(id: string, method: string, path: string, body?: unknown): Promise<T> {
-    return this.request<T>(method, '/api/profiles/' + encodeURIComponent(id) + path, body);
+  profile<T>(id: string, method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
+    return this.request<T>(method, '/api/profiles/' + encodeURIComponent(id) + path, body, false, headers);
   }
 }

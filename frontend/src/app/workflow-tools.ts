@@ -50,14 +50,15 @@ export class WorkflowResource<T> {
     }
   }
 
-  async save(method: string, path: string, body: unknown, message: string): Promise<boolean> {
+  async save(method: string, path: string, body: unknown, message: string,
+             headers?: Record<string, string>): Promise<boolean> {
     const profile = this.store.activeId();
     if (!this.store.live || !this.store.isOwner() || !profile || this.saving()) return false;
     this.saving.set(true);
     this.error.set('');
     this.status.set('');
     try {
-      await this.store.api.profile(profile, method, path, body);
+      await this.store.api.profile(profile, method, path, body, headers);
       if (profile !== this.store.activeId()) return false;
       this.status.set(message);
       await this.load();

@@ -6,10 +6,51 @@ import { Modal, PageTitle } from './ui';
 import { dateKey, dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
 
 type Direction = 'lent' | 'borrowed';
-interface Repayment { id: string; paidOn: string; amount: number; note: string }
+type DebtTab = 'open' | 'settled' | 'shared' | 'people';
+interface Person { id: string; name: string; linked: boolean; email: string | null }
+interface DebtDocument { id: string; name: string }
+interface Repayment {
+  id: string; paidOn: string; amount: number; note?: string;
+  interestPaid: number; principalPaid: number; balanceAfter: number;
+}
 interface Debt {
   id: string; counterparty: string; direction: Direction; currency: string; principal: number;
   outstanding: number; openedOn: string; dueOn: string | null; note: string; repayments: Repayment[];
+  interestBps: number; graceThrough: string | null; interestAccrued: number; interestPaid: number;
+  principalOutstanding: number; interestOutstanding: number; amountRepaid: number; asOf: string; personId: string | null;
+  shared: boolean; documents: DebtDocument[]; ownerProfileId?: string; unread?: boolean;
+}
+
+const currencyNames = new Intl.DisplayNames('en', { type: 'currency' });
+const currencyCodes = Intl.supportedValuesOf('currency').filter(code =>
+  new Intl.NumberFormat('en', {style: 'currency', currency: code}).resolvedOptions().maximumFractionDigits === 2);
+
+function normalize(value: string): string {
+  return value.toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+function searchable(value: string): string {
+  return normalize(value).normalize('NFD').replace(/\p{M}/gu, '');
+}
+
+function matchScore(name: string, query: string): number {
+  if (name === query) return 0;
+  if (name.startsWith(query)) return 1;
+  if (name.includes(query)) return 2;
+  // A small edit-distance allowance for misspelled name parts.
+  if (query.length < 3) return Infinity;
+  return Math.min(...[name, ...name.split(' ')].map(word => {
+    let previous = Array.from({length: query.length + 1}, (_, index) => index);
+    for (const char of word.slice(0, query.length)) {
+      const next = [previous[0] + 1];
+      for (let i = 1; i <= query.length; i++) {
+        next[i] = Math.min(next[i - 1] + 1, previous[i] + 1, previous[i - 1] + Number(query[i - 1] !== char));
+      }
+      previous = next;
+    }
+    const distance = previous[query.length];
+    return distance <= (query.length >= 6 ? 2 : 1) ? 3 + distance : Infinity;
+  }));
 }
 
 @Component({
@@ -21,20 +62,48 @@ interface Debt {
 export default class Debts {
   readonly store = inject(PreviewStore);
   readonly resource = new WorkflowResource<Debt[]>(this.store, () => '/debts');
-  readonly dialog = signal<'edit' | 'detail' | null>(null);
+  readonly people = new WorkflowResource<Person[]>(this.store, () => '/people');
+  readonly shared = new WorkflowResource<Debt[]>(this.store, () => '/debts/shared');
+  readonly dialog = signal<'edit' | 'detail' | 'person' | null>(null);
   readonly selected = signal('');
-  readonly debt = computed(() => this.resource.data()?.find(entry => entry.id === this.selected()) ?? null);
+  readonly debt = computed(() => this.tab() === 'shared'
+    ? this.shared.data()?.find(entry => this.rowKey(entry) === this.selected()) ?? null
+    : this.resource.data()?.find(entry => entry.id === this.selected()) ?? null);
   readonly editor = signal<Debt | null>(null);
+  readonly personEditor = signal<Person | null>(null);
+  readonly personFilter = signal<Person | null>(null);
+  readonly personSearch = signal('');
+  readonly personChoice = signal<Person | null>(null);
+  readonly pickerOpen = signal(false);
+  readonly shareWithPerson = signal(false);
+  readonly documentToRemove = signal('');
+  readonly matches = computed(() => (this.people.data() ?? [])
+    .map(person => ({ person, score: matchScore(searchable(person.name), searchable(this.personSearch())) }))
+    .filter(match => Number.isFinite(match.score))
+    .sort((a, b) => a.score - b.score || a.person.name.localeCompare(b.person.name))
+    .slice(0, 5).map(match => match.person));
+  readonly exactMatch = computed(() => this.matches().find(person => normalize(person.name) === normalize(this.personSearch())));
+  readonly unreadCount = computed(() => this.shared.data()?.filter(entry => entry.unread).length ?? 0);
+  readonly tabs: {id: DebtTab; title: string}[] = [
+    {id: 'open', title: 'Open'}, {id: 'settled', title: 'Settled'},
+    {id: 'shared', title: 'Shared with me'}, {id: 'people', title: 'People'},
+  ];
   readonly repaymentEdit = signal<Repayment | null>(null);
   readonly confirmRemove = signal(false);
-  readonly showSettled = signal(false);
+  readonly tab = signal<DebtTab>('open');
   readonly error = signal('');
   readonly today = dateKey();
   readonly displayDate = (value: string) => dayLabel(value, {month: 'short', day: 'numeric', year: 'numeric'});
   readonly opened = computed(() => (this.resource.data() ?? []).filter(entry => entry.outstanding > 0)
     .sort((a, b) => (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999')));
   readonly settled = computed(() => (this.resource.data() ?? []).filter(entry => entry.outstanding === 0));
-  readonly shown = computed(() => this.showSettled() ? this.settled() : this.opened());
+  readonly shown = computed(() => {
+    if (this.tab() === 'shared') return this.shared.data() ?? [];
+    if (this.tab() === 'people') return this.personFilter()
+      ? (this.resource.data() ?? []).filter(debt => debt.personId === this.personFilter()?.id)
+      : [];
+    return this.tab() === 'settled' ? this.settled() : this.opened();
+  });
   readonly balances = computed(() => {
     const totals = new Map<string, {currency: string; lent: number; borrowed: number}>();
     for (const debt of this.opened()) {
@@ -51,15 +120,32 @@ export default class Debts {
       const owner = this.store.isOwner();
       untracked(() => {
         this.close();
-        this.showSettled.set(false);
+        this.tab.set('open');
+        this.personFilter.set(null);
         this.resource.status.set('');
-        if (owner) void this.resource.load();
+        if (owner) {
+          void this.resource.load();
+          void this.people.load();
+          void this.shared.load();
+        }
       });
     });
   }
 
   figure(amount: number, currency: string): string {
     return money(amount, false, currency);
+  }
+
+  currencyOptions(currency: string): string[] {
+    return Array.from(new Set([currency, ...currencyCodes])).sort();
+  }
+
+  currencyName(currency: string): string {
+    return currencyNames.of(currency) ?? currency;
+  }
+
+  rowKey(entry: Debt): string {
+    return entry.ownerProfileId ? entry.ownerProfileId + '/' + entry.id : entry.id;
   }
 
   overdue(debt: Debt): boolean {
@@ -70,6 +156,8 @@ export default class Debts {
     this.dialog.set(null);
     this.selected.set('');
     this.error.set('');
+    this.documentToRemove.set('');
+    this.pickerOpen.set(false);
   }
 
   openDetail(entry: Debt): void {
@@ -77,19 +165,74 @@ export default class Debts {
     this.resource.error.set('');
     this.repaymentEdit.set(null);
     this.confirmRemove.set(false);
-    this.selected.set(entry.id);
+    this.documentToRemove.set('');
+    this.selected.set(this.rowKey(entry));
     this.dialog.set('detail');
+    if (entry.ownerProfileId && entry.unread) {
+      void this.shared.save('PUT', '/debts/shared/' + this.rowKey(entry) + '/seen', undefined, '');
+    }
   }
 
   openEditor(entry?: Debt): void {
     this.error.set('');
     this.resource.error.set('');
     this.confirmRemove.set(false);
+    this.personChoice.set(this.people.data()?.find(person => person.id === entry?.personId) ?? null);
+    this.personSearch.set(entry?.counterparty ?? '');
+    this.shareWithPerson.set(entry?.shared ?? false);
+    this.pickerOpen.set(false);
     this.editor.set(entry ?? {
       id: crypto.randomUUID(), counterparty: '', currency: 'USD', direction: 'lent', principal: 0, outstanding: 0,
       openedOn: this.today, dueOn: null, note: '', repayments: [],
+      interestBps: 0, graceThrough: null, interestAccrued: 0, interestPaid: 0, asOf: this.today,
+      principalOutstanding: 0, interestOutstanding: 0, amountRepaid: 0, personId: null, shared: false, documents: [],
     });
     this.dialog.set('edit');
+  }
+
+  openPerson(person?: Person): void {
+    this.people.error.set('');
+    this.personEditor.set(person ?? {id: crypto.randomUUID(), name: '', linked: false, email: null});
+    this.dialog.set('person');
+  }
+
+  async savePerson(event: Event, person: Person, name: string, email: string): Promise<void> {
+    event.preventDefault();
+    const account = email.trim() || null;
+    const changes = account === person.email ? {name} : {name, email: account};
+    if (await this.people.save('PUT', '/people/' + person.id, changes, 'Person saved.')) {
+      await this.resource.load();
+      if (this.personFilter()?.id === person.id) {
+        this.personFilter.set(this.people.data()?.find(row => row.id === person.id) ?? null);
+      }
+      this.close();
+    }
+  }
+
+  changePerson(name: string): void {
+    this.personSearch.set(name);
+    this.personChoice.set(null);
+    this.shareWithPerson.set(false);
+    this.pickerOpen.set(true);
+  }
+
+  choosePerson(person: Person | null): void {
+    this.personChoice.set(person);
+    if (person) this.personSearch.set(person.name);
+    this.shareWithPerson.set(this.editor()?.personId === person?.id && !!this.editor()?.shared);
+    this.pickerOpen.set(false);
+  }
+
+  pickerEnter(event: Event): void {
+    if (!this.pickerOpen() || !this.personSearch().trim()) return;
+    event.preventDefault();
+    this.choosePerson(this.exactMatch() ?? null);
+  }
+
+  closePicker(event: Event): void {
+    if (!this.pickerOpen()) return;
+    event.stopPropagation();
+    this.pickerOpen.set(false);
   }
 
   cancelEditor(): void {
@@ -105,13 +248,20 @@ export default class Debts {
     const values = new FormData(form);
     try {
       const amount = minor(String(values.get('principal')));
-      const name = String(values.get('counterparty')).trim();
+      const name = this.personSearch().trim();
       if (!name || amount <= 0) throw new Error('Enter a name and an amount greater than zero.');
+      const interest = minor(String(values.get('interest') || '0'));
+      if (interest < 0 || interest > 100_000) throw new Error('Enter an annual interest rate between 0% and 1,000%.');
+      const person = this.personChoice() ?? this.exactMatch();
+      if (this.tab() === 'shared') this.tab.set('open');
       const ok = await this.resource.save('PUT', '/debts/' + entry.id, {
-        counterparty: name, direction: values.get('direction'), currency: String(values.get('currency')).trim().toUpperCase(),
+        counterparty: name, person_id: person?.id ?? null, share: this.shareWithPerson(),
+        direction: values.get('direction'), currency: values.get('currency'),
         principal: amount, opened_on: values.get('openedOn'), due_on: values.get('dueOn') || null, note: values.get('note'),
+        interest_bps: interest, grace_through: values.get('graceThrough') || null,
       }, 'Debt saved.');
       if (!ok) return;
+      if (!person) void this.people.load();
       const saved = this.resource.data()?.find(row => row.id === entry.id);
       if (saved) this.openDetail(saved);
       else this.close();
@@ -122,7 +272,8 @@ export default class Debts {
     this.error.set('');
     this.resource.error.set('');
     this.confirmRemove.set(false);
-    this.repaymentEdit.set(entry ?? {id: crypto.randomUUID(), paidOn: this.today, amount: 0, note: ''});
+    this.repaymentEdit.set(entry ?? {id: crypto.randomUUID(), paidOn: this.today, amount: 0,
+      principalPaid: 0, interestPaid: 0, balanceAfter: 0, note: ''});
   }
 
   async saveRepayment(event: Event, debt: Debt, entry: Repayment, amount: string, date: string, note: string): Promise<void> {
@@ -130,9 +281,7 @@ export default class Debts {
     this.error.set('');
     try {
       const value = minor(amount);
-      if (value <= 0 || value > debt.outstanding + entry.amount) {
-        throw new Error('Enter a positive repayment within the outstanding balance.');
-      }
+      if (value <= 0) throw new Error('Enter a positive repayment.');
       const ok = await this.resource.save('PUT', this.repaymentPath(debt, entry), {
         amount: value, paid_on: date, note,
       }, 'Repayment saved.');
@@ -148,6 +297,34 @@ export default class Debts {
 
   async removeDebt(debt: Debt): Promise<void> {
     if (await this.resource.save('DELETE', '/debts/' + debt.id, undefined, 'Debt removed.')) this.close();
+  }
+
+  documentPath(debt: Debt, id: string): string {
+    return '/debts/' + debt.id + '/documents/' + id;
+  }
+
+  documentLink(debt: Debt, document: DebtDocument): string {
+    return '/api/profiles/' + encodeURIComponent(this.store.activeId()) + this.documentPath(debt, document.id);
+  }
+
+  async attachDocument(debt: Debt, input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    this.error.set('');
+    if (file.size > 5 * 1024 * 1024) {
+      this.error.set('Choose a document up to 5 MB.');
+      return;
+    }
+    await this.resource.save('PUT', this.documentPath(debt, crypto.randomUUID()), file, 'Document attached.',
+      {'X-Daymark-Filename': encodeURIComponent(file.name)});
+  }
+
+  async removeDocument(debt: Debt, document: DebtDocument): Promise<void> {
+    this.error.set('');
+    if (await this.resource.save('DELETE', this.documentPath(debt, document.id), undefined, 'Document removed.')) {
+      this.documentToRemove.set('');
+    }
   }
 
   private repaymentPath(debt: Debt, entry: Repayment): string {

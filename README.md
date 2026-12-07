@@ -4,6 +4,8 @@ Daymark is an MIT-licensed, self-hosted personal finance dashboard. It connects 
 
 Use **Recurring** to confirm patterns in posted activity and see an estimated schedule. **Review** supports bulk categorization, merchant names, tags, and splits while notes and receipts stay private to the owner. **Budget** supports category limits, rollovers, and shared flexible spending limits. **Goals** sets aside portions of existing balances, and **Reports** saves date ranges and filters with transaction drilldowns. Overview net-worth history uses recorded balances from bank syncs and imported balance history.
 
+Use **Debts** to track personal loans, daily simple interest, and repayments by person. In **Debts → People**, link a contact with the verified email they use to sign in to Daymark. When you share a debt, that person sees a read-only ledger and an unread notice in **Debts → Shared with me**. Notes and attached contracts stay private to the owner.
+
 In **Reports**, switch between Cash Flow, Spending, and Income. Use the flow diagram to see where money went, or use trend bars to compare months. Donut, ranked bar, and treemap views show which groups account for the most spending or income. Select a chart segment or breakdown row to open its transactions. Saved reports keep the chosen chart, grouping, and filters.
 
 In **Settings → Categories**, edit a group or category to choose a different icon. The icon appears in the category list, transactions, budget, and category report breakdowns.
@@ -144,7 +146,7 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_PLAID_CLIENT_ID` | `backend/.env` | Required for bank linking | Client ID from the Plaid Dashboard. |
 | `DAYMARK_PLAID_SECRET` | `backend/.env` | Required for bank linking | Plaid secret that matches the selected environment. |
 | `DAYMARK_RECEIPT_S3_ENDPOINT` | `backend/.env` | `https://s3.example.com` | Private RustFS S3 endpoint. HTTP is supported only on loopback. |
-| `DAYMARK_RECEIPT_S3_BUCKET` | `backend/.env` | `daymark-receipts` | Existing private bucket for receipt and transaction photos. |
+| `DAYMARK_RECEIPT_S3_BUCKET` | `backend/.env` | `daymark-receipts` | Existing private bucket for receipt photos and debt documents. |
 | `DAYMARK_RECEIPT_S3_ACCESS_KEY`, `DAYMARK_RECEIPT_S3_SECRET_KEY` | `backend/.env` | Required for uploads | Dedicated RustFS credentials for `receipts/` in the selected bucket. |
 | `DAYMARK_RECEIPT_S3_CA_BUNDLE` | `backend/.env` | Optional | PEM trust bundle for a private RustFS CA. |
 

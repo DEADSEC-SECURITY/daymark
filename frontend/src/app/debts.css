@@ -19,6 +19,26 @@
 .debt-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .debt-settled { color: var(--teal-dark); font-weight: 600; }
 .debt-activity { margin-top: 0; }
+.debt-activity small, .debt-detail-title small, .debt-share small { display: block; color: var(--muted); }
+.debt-detail-title small { font-size: .79rem; }
+.debt-tabs { display: flex; flex-wrap: wrap; }
+.unread-count { display: inline-block; margin-inline-start: 4px; padding: 2px 6px;
+  border-radius: 20px; background: var(--background); color: var(--teal-dark); font-size: .73rem; white-space: nowrap; }
+.people-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-block: 12px; }
+.person-ledger { background: none; border: 0; padding: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.person-ledger:hover strong, .document-name:hover { text-decoration: underline; }
+.person-picker { display: grid; gap: 4px; }
+.person-options { list-style: none; margin: 0; padding: 4px; max-height: 190px; overflow-y: auto;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.person-options button { width: 100%; display: flex; gap: 8px; align-items: center; text-align: left;
+  padding: 8px; border: 0; border-radius: 4px; background: none; overflow-wrap: anywhere; }
+.person-options button:hover, .person-options button:focus-visible { background: var(--background); }
+.person-options svg { width: 15px; height: 15px; flex-shrink: 0; }
+.person-options small { color: var(--muted); margin-inline-start: auto; }
+.debt-help { margin: 0; font-size: .85rem; }
+.debt-share { display: flex; align-items: start; gap: 8px; }
+.debt-share input { margin-block-start: 4px; }
+.document-name { overflow-wrap: anywhere; min-width: 0; }
 .repayment-form { padding: 12px; border: 1px solid var(--line); border-radius: 8px; margin-top: 0; }
 .workflow-field textarea { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--strong-line);
   border-radius: 8px; background: var(--panel); resize: vertical; }
@@ -27,4 +47,6 @@
   .debt-row > svg { display: none; }
   .debt-row { grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
   .debt-summary .metric span { font-size: .8rem; }
+  .debt-tabs { width: 100%; }
+  .debt-tabs button { flex-grow: 1; }
 }
