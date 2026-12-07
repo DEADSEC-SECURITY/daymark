@@ -3,15 +3,7 @@
     <button class="icon-button" type="button" aria-label="Open navigation" aria-controls="daymark-navigation"
       [attr.aria-expanded]="drawerOpen()" (click)="toggle()"><svg lucideIcon="menu"></svg></button>
     <a routerLink="/overview" class="brand-link" aria-label="Daymark overview"><daymark-brand /></a>
-    <label class="phone-profile profile-switch">
-      <span class="avatar" aria-hidden="true">{{ store.profile().initials }}</span>
-      <svg class="profile-chevron" lucideIcon="chevron-down"></svg>
-      <select aria-label="Finance profile" (change)="profileChanged($event)">
-        @for (profile of store.profileEntries(); track profile.id) {
-          <option [value]="profile.id" [selected]="profile.id === store.activeId()">{{ profile.name }} · {{ profile.owner ? 'Personal profile' : 'Shared, view only' }}</option>
-        }
-      </select>
-    </label>
+    <daymark-profile-switcher placement="header" [compact]="true" (selected)="profileChanged($event)" />
   </header>
   <aside id="daymark-navigation" class="sidebar" aria-label="Daymark sidebar">
     <div class="sidebar-head">
@@ -22,16 +14,7 @@
         <svg [lucideIcon]="drawerOpen() ? 'x' : collapsed() ? 'expand-sidebar' : 'collapse-sidebar'"></svg>
       </button>
     </div>
-    <div class="profile-switch">
-      <span class="avatar" aria-hidden="true">{{ store.profile().initials }}</span>
-      <div class="profile-copy"><strong>{{ store.profile().name }}</strong><small>{{ store.isOwner() ? 'Personal profile' : 'Shared · View only' }}</small></div>
-      <svg class="profile-chevron" lucideIcon="chevron-down"></svg>
-      <select aria-label="Finance profile" (change)="profileChanged($event)">
-        @for (profile of store.profileEntries(); track profile.id) {
-          <option [value]="profile.id" [selected]="profile.id === store.activeId()">{{ profile.name }} · {{ profile.owner ? 'Personal profile' : 'Shared, view only' }}</option>
-        }
-      </select>
-    </div>
+    <daymark-profile-switcher [compact]="collapsed()" (selected)="profileChanged($event)" />
     <nav aria-label="Primary navigation">
       @for (item of items(); track item.route) {
         <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page" [attr.aria-label]="item.label"
