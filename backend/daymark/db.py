@@ -310,6 +310,41 @@ class SavingsContribution(Base):
     repeats: Mapped[bool] = mapped_column(Boolean)
 
 
+class PersonalDebt(Base):
+    __tablename__ = "personal_debts"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    counterparty: Mapped[str] = mapped_column(String(100))
+    direction: Mapped[str] = mapped_column(String(8))
+    currency: Mapped[str] = mapped_column(String(3))
+    principal: Mapped[int] = mapped_column(BigInteger)
+    opened_on: Mapped[DateValue] = mapped_column(Date)
+    due_on: Mapped[DateValue | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text)
+    repayments: Mapped[list["DebtRepayment"]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", passive_deletes=True,
+        order_by=lambda: (DebtRepayment.paid_on.desc(), DebtRepayment.id),
+    )
+    __table_args__ = (
+        CheckConstraint("direction IN ('lent', 'borrowed')", name="ck_personal_debts_direction"),
+        CheckConstraint("principal > 0", name="ck_personal_debts_principal"),
+    )
+
+
+class DebtRepayment(Base):
+    __tablename__ = "debt_repayments"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    debt_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    paid_on: Mapped[DateValue] = mapped_column(Date)
+    amount: Mapped[int] = mapped_column(BigInteger)
+    note: Mapped[str] = mapped_column(Text)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "debt_id"], ["personal_debts.profile_id", "personal_debts.id"], ondelete="CASCADE"),
+        CheckConstraint("amount > 0", name="ck_debt_repayments_amount"),
+    )
+
+
 class SavedReport(Base):
     __tablename__ = "saved_reports"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

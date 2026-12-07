@@ -6,9 +6,9 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 
-from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Transaction, now
+from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Transaction, now
 from .ledger import account_json, classify, find_category, profile_rules, transaction_json
-from .security import require_profile
+from .security import lock_owned_profile
 
 
 MAX_ENTRY_AMOUNT = 9_999_999_999
@@ -52,13 +52,6 @@ def opening_dates(db, profile_id, account_ids):
 def valid_date(day):
     # Calendar dates are local to the browser. Allow today in the easternmost time zone.
     return 1900 <= day.year and day <= (now() + timedelta(hours=14)).date()
-
-
-def lock_manual_writes(db, user, profile_id):
-    require_profile(db, user, profile_id, owner=True, lock=True)
-    if db.bind.dialect.name == "sqlite":
-        # SQLite ignores SELECT FOR UPDATE. Acquire its writer lock before reading ledger state.
-        db.execute(update(Profile).where(Profile.id == profile_id).values(name=Profile.name))
 
 
 def apply_balance_change(db, account, day, amount):
@@ -107,7 +100,7 @@ def mount_manual_accounts(app, Database, WriteUser):
 
     @app.post(prefix + "/manual", status_code=201)
     def create_manual_account(profile_id: str, body: ManualAccountInput, db: Database, user: WriteUser):
-        lock_manual_writes(db, user, profile_id)
+        lock_owned_profile(db, user, profile_id)
         name = body.name.strip()
         if not name or not valid_date(body.opening_date):
             raise HTTPException(422, "Enter an account name and a valid opening date.")
@@ -137,7 +130,7 @@ def mount_manual_accounts(app, Database, WriteUser):
 
     @app.post(prefix + "/{account_id}/manual-entries", status_code=201)
     def create_manual_entry(profile_id: str, account_id: str, body: ManualEntryInput, db: Database, user: WriteUser):
-        lock_manual_writes(db, user, profile_id)
+        lock_owned_profile(db, user, profile_id)
         account = db.scalar(select(Account).join(BankItem, Account.item_id == BankItem.id).where(
             Account.profile_id == profile_id, Account.id == account_id, BankItem.environment == MANUAL_SOURCE,
         ))
