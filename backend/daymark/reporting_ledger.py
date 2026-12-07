@@ -32,8 +32,12 @@ def effective_ledger(profile_id, start, end, currency=None):
     return union_all(unsplit, split).subquery("effective_ledger")
 
 
+def income_part(ledger):
+    return func.coalesce(Category.kind == "income", ledger.c.amount > 0)
+
+
 def cash_flow_query(ledger, *group_by):
-    is_income = (Category.kind == "income") | (Category.id.is_(None) & (ledger.c.amount > 0))
+    is_income = income_part(ledger)
     income = func.sum(case((is_income, ledger.c.amount), else_=0))
     spending = func.sum(case((is_income, 0), else_=-ledger.c.amount))
     return (select(*group_by, income, spending)

@@ -1,7 +1,7 @@
 import {
   LucideArrowLeftRight, LucideArrowRight, LucideBookOpen, LucideBriefcaseBusiness,
   LucideBusFront, LucideCalendarDays, LucideInbox, LucideTarget, LucideChartColumn, LucideChartNoAxesCombined, LucideChevronDown, LucideChevronsLeft, LucideChevronsRight, LucideCoffee,
-  LucideCopy, LucideCreditCard, LucideHouse, LucideLayers2, LucideLockKeyhole, LucideMenu, LucideMove, LucidePencil,
+  LucideCopy, LucideCreditCard, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMenu, LucideMove, LucidePencil,
   LucidePiggyBank, LucidePlus, LucideSearch, LucideSettings, LucideShoppingCart, LucideTramFront,
   LucideTrash2, LucideUsersRound, LucideUtensils, LucideWallet, LucideX, LucideZap,
   provideLucideConfig, provideLucideIcons,
@@ -20,6 +20,7 @@ const icons = {
   'expand-sidebar': LucideChevronsRight,
   coffee: LucideCoffee,
   copy: LucideCopy,
+  filter: LucideListFilter,
   'credit-card': LucideCreditCard,
   'cash-flow': LucideChartNoAxesCombined,
   reports: LucideChartColumn,

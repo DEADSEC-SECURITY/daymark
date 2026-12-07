@@ -1,0 +1,184 @@
+<daymark-page-title [title]="pageTitle">
+  @if (report() && store.live && store.isOwner()) {
+    <button class="button primary" type="button" (click)="openSave()"><svg lucideIcon="plus"></svg>Save report</button>
+  }
+</daymark-page-title>
+
+<nav class="report-tabs" aria-label="Report views">
+  @for (view of modes; track view.key) {
+    <button type="button" [attr.aria-pressed]="mode() === view.key" (click)="chooseMode(view.key)">{{ view.label }}</button>
+  }
+</nav>
+
+<div class="report-workspace">
+  <section class="panel workflow-panel report-main">
+    <header class="report-controls">
+      <div>
+        <h2>{{ chartNames[chart()] }}</h2>
+        @if (applied(); as range) { <p class="secondary">{{ date(range.start, dateFormat) }} – {{ date(range.end, dateFormat) }}</p> }
+      </div>
+      <div class="report-pickers" [class.trend-pickers]="chart() === 'trend'">
+        <label class="workflow-field">Chart
+          <select #kind [value]="chart()" (change)="chooseChart(kind.value)">
+            @for (type of options(); track type) { <option [value]="type" [selected]="type === chart()">{{ chartNames[type] }}</option> }
+          </select>
+        </label>
+        <label class="workflow-field">Group by
+          <select #group [value]="filters().group" (change)="setGroup($any(group.value))">
+            <option value="category">Category</option><option value="category_group">Category group</option>
+            <option value="account">Account</option><option value="merchant">Merchant</option>
+          </select>
+        </label>
+        @if (chart() === 'trend') {
+          <label class="workflow-field">Bars
+            <select #layout [value]="bars()" (change)="bars.set(layout.value === 'grouped' ? 'grouped' : 'stacked')">
+              <option value="grouped">Grouped</option><option value="stacked">Stacked</option>
+            </select>
+          </label>
+        }
+      </div>
+    </header>
+
+    <div class="report-range">
+      <div class="segments report-presets" aria-label="Date range">
+        @for (preset of presets; track preset.months) {
+          <button type="button" [attr.aria-pressed]="activePreset() === preset.months"
+            (click)="usePreset(preset.months)">{{ preset.label }}</button>
+        }
+      </div>
+      <label class="workflow-field mobile-report-range">
+        <span class="sr-only">Date range</span>
+        <select #range [value]="activePreset()?.toString() ?? ''" (change)="range.value && usePreset(+range.value)">
+          <option value="" disabled>Custom range</option>
+          @for (preset of presets; track preset.months) {
+            <option [value]="preset.months.toString()">{{ preset.label }}</option>
+          }
+        </select>
+      </label>
+      <button class="button" type="button" [attr.aria-expanded]="showFilters()" aria-controls="report-filter-fields"
+        (click)="showFilters.set(!showFilters())"><svg lucideIcon="filter"></svg>Filters</button>
+    </div>
+
+    <div id="report-filter-fields" [hidden]="!showFilters()">
+      <form class="workflow-form report-filter-form" (submit)="run($event)">
+        <div class="report-filters">
+          <label class="workflow-field">From <input #from type="date" required [value]="filters().start" (change)="update({start: from.value})"></label>
+          <label class="workflow-field">Through <input #through type="date" required [value]="filters().end" (change)="update({end: through.value})"></label>
+          <label class="workflow-field">Currency <select #currency [value]="filters().currency" (change)="update({currency: currency.value})">
+            @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
+          </select></label>
+          <label class="workflow-field">Account <select #account [value]="filters().account_id ?? ''" (change)="update({account_id: account.value || null})">
+            <option value="">All accounts</option>
+            @for (entry of store.profile().accounts; track entry.id) { <option [value]="entry.id">{{ entry.name }}</option> }
+          </select></label>
+          <label class="workflow-field">Category <select #category [value]="filters().category_id ?? ''" (change)="update({category_id: category.value || null})">
+            <option value="">All categories</option><option value="uncategorized">Uncategorized</option>
+            @for (entry of store.profile().categories; track entry.id) { <option [value]="entry.id">{{ categoryName(entry.id) }}</option> }
+          </select></label>
+          <label class="workflow-field">Merchant <input #merchant maxlength="250" [value]="filters().merchant" (input)="update({merchant: merchant.value})"></label>
+        </div>
+        <div class="inline-actions">
+          <button class="button" type="submit" [disabled]="loading()">Apply filters</button>
+          @if (report() && changedFilters()) { <small>Apply to update the chart.</small> }
+        </div>
+      </form>
+    </div>
+
+    @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
+    @if (loading()) { <p class="empty" role="status">Loading report…</p> }
+    @if (report(); as data) {
+      <div class="report-total-row" [class.single-metric]="mode() !== 'cash-flow'">
+        @if (mode() === 'cash-flow') {
+          <div class="metric"><span>Income</span><strong>{{ figure(data.current.income) }}</strong></div>
+          <div class="metric"><span>Spending</span><strong>{{ figure(data.current.spending) }}</strong></div>
+          <div class="metric"><span>Net cash flow</span><strong>{{ figure(data.current.net) }}</strong></div>
+          <div class="metric"><span>Savings rate</span><strong>{{ savingsRate() }}</strong></div>
+        } @else {
+          <div class="metric"><span>{{ mode() === 'income' ? 'Total income' : 'Total spending' }}</span>
+            <strong>{{ figure(visibleTotal()) }}</strong>
+          </div>
+          <div class="metric"><span>Previous period</span><strong>{{ figure(previousTotal()) }}</strong></div>
+          <div class="metric"><span>Change</span><strong>{{ figure(visibleTotal() - previousTotal(), true) }}</strong></div>
+        }
+      </div>
+      <daymark-report-chart [mode]="mode()" [chart]="chart()" [bars]="bars()" [currency]="applied()?.currency ?? filters().currency"
+        [income]="income()" [spending]="spending()" [months]="months()" [total]="visibleTotal()" />
+      @if (positiveChartHasAdjustments()) {
+        <p class="secondary chart-note">Negative amounts appear in the breakdown and are included in the total.</p>
+      }
+
+      <header class="panel-heading report-detail-title">
+        <h2>Breakdown</h2>
+        <a class="text-action" routerLink="/transactions" [queryParams]="drill(undefined, selectedFlow())">View transactions <svg lucideIcon="arrow-right"></svg></a>
+      </header>
+      @if (detailRows().length) {
+        <div class="planning-table-wrap">
+          <table class="planning-table">
+            <thead><tr><th scope="col">{{ groupLabel() }}</th>
+              @if (mode() !== 'spending') { <th scope="col">Income</th> }
+              @if (mode() !== 'income') { <th scope="col">Spending</th> }
+            </tr></thead>
+            <tbody>
+              @for (row of detailRows(); track row.key) {
+                <tr>
+                  <th scope="row"><a class="text-action" routerLink="/transactions"
+                    [queryParams]="drill(row.key, selectedFlow())">{{ rowLabel(row.key) }}</a></th>
+                  @if (mode() !== 'spending') {
+                    <td>
+                      @if (row.income) { <a routerLink="/transactions" [queryParams]="drill(row.key, 'income')"
+                        [attr.aria-label]="rowLabel(row.key) + ' income ' + figure(row.income)">{{ figure(row.income) }}</a> }
+                      @else { — }
+                    </td>
+                  }
+                  @if (mode() !== 'income') {
+                    <td>
+                      @if (row.spending) { <a routerLink="/transactions" [queryParams]="drill(row.key, 'spending')"
+                        [attr.aria-label]="rowLabel(row.key) + ' spending ' + figure(row.spending)">{{ figure(row.spending) }}</a> }
+                      @else { — }
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else { <p class="empty">No {{ mode() === 'cash-flow' ? 'activity' : mode() }} matches these filters.</p> }
+    }
+  </section>
+
+  @if (store.live) {
+    <aside class="panel workflow-panel">
+      <h2>Saved reports</h2>
+      @if (saved.error()) { <p class="form-error" role="alert">{{ saved.error() }}</p> }
+      @if (saved.status()) { <p class="change-status" role="status">{{ saved.status() }}</p> }
+      <ul class="workflow-list saved-list">
+        @for (item of saved.data() ?? []; track item.id) {
+          <li [class.active-row]="selected() === item.id">
+            <button class="report-open" type="button" (click)="open(item)"><strong>{{ item.name }}</strong>
+              <small>{{ date(item.filters.start) }} – {{ date(item.filters.end) }}</small></button>
+            @if (store.isOwner()) {
+              <button class="icon-button" type="button" [attr.aria-label]="'Manage ' + item.name" (click)="manage(item)"><svg lucideIcon="edit"></svg></button>
+            }
+          </li>
+        } @empty { <li class="empty">Saved reports appear here.</li> }
+      </ul>
+    </aside>
+  }
+</div>
+
+@if (editor(); as draft) {
+  <daymark-modal [title]="draft.id ? 'Manage saved report' : 'Save report'" (dismissed)="editor.set(null)">
+    <form class="form-stack workflow-form" (submit)="save($event, draft, name.value, false)">
+      <label class="workflow-field">Report name<input #name required maxlength="100" [value]="draft.name"></label>
+      @if (saved.error()) { <p class="form-error" role="alert">{{ saved.error() }}</p> }
+      <div class="modal-actions">
+        @if (draft.id) {
+          @if (confirmRemove()) { <button class="button danger" type="button" [disabled]="saved.saving()" (click)="remove(draft)">Confirm removal</button> }
+          @else { <button class="text-action" type="button" (click)="confirmRemove.set(true)">Remove report</button> }
+          <button class="button" type="button" [disabled]="saved.saving()" (click)="save($event, draft, name.value, true)">Save a copy</button>
+        }
+        <button class="button primary" type="submit" [disabled]="saved.saving()">Save report</button>
+      </div>
+    </form>
+  </daymark-modal>
+}

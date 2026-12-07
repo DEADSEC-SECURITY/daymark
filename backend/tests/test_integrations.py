@@ -1065,6 +1065,24 @@ async def test_recurring_review_splits_planning_goals_and_reports(runtime):
                                   json={"name": "Groceries", "filters": period})).status_code == 201
         assert (await client.get(url + "/saved-reports")).json()[0]["filters"] == {
             **period, "account_id": None, "merchant": ""}
+        chart_period = {**period, "category_id": None, "group": "category_group"}
+        result = (await client.post(url + "/reports/query", headers=headers, json=chart_period)).json()
+        assert result["current"] == {"income": 0, "spending": 11500, "net": -11500}
+        assert {group["key"]: group["spending"] for group in result["trend"][0]["groups"]} == {
+            categories["Food & Dining"]: 4000, categories["Other"]: 2000, None: 5500,
+        }
+        params = {key: period[key] for key in ("start", "end", "currency")}
+        for category, ids in ((categories["Food & Dining"], [purchase]), ("uncategorized", [other])):
+            response = await client.get(url + "/transactions", params={**params, "flow": "spending", "category": category})
+            assert [row["id"] for row in response.json()["rows"]] == ids
+        assert (await client.get(url + "/transactions", params={**params, "flow": "income"})).json()["rows"] == []
+        presentation = {"mode": "spending", "chart": "treemap", "bars": "stacked"}
+        saved_chart = await client.post(url + "/saved-reports", headers=headers, json={
+            "name": "October chart", "filters": chart_period, "presentation": presentation,
+        })
+        assert saved_chart.status_code == 201
+        saved_views = (await client.get(url + "/saved-reports")).json()
+        assert next(view for view in saved_views if view["id"] == saved_chart.json()["id"])["presentation"] == presentation
         rule = (await client.post(url + "/rules", headers=headers, json={"match": "any", "account_id": account_id,
                             "minimum": 5000, "maximum": 5500, "category_id": categories["Gas"], "flag_review": True})).json()
         preview = (await client.get(url + "/rules/" + rule["id"] + "/preview")).json()
