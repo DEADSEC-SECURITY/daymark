@@ -34,7 +34,6 @@ export class Shell {
     { route: '/review', label: 'Review', icon: 'review' },
     { route: '/recurring', label: 'Recurring', icon: 'calendar' },
     { route: '/budget', label: 'Budget', icon: 'piggy-bank' },
-    { route: '/cash-flow', label: 'Cash flow', icon: 'cash-flow' },
     { route: '/reports', label: 'Reports', icon: 'reports' },
     { route: '/goals', label: 'Goals', icon: 'goal' },
     { route: '/debts', label: 'Debts', icon: 'hand-coins' },
