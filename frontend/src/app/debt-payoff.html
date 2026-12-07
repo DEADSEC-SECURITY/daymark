@@ -1,0 +1,152 @@
+<section class="payoff" aria-label="Plan debt payments">
+  <div class="payoff-toolbar">
+    <p>Compare ways to pay down credit cards, loans, and money you’ve borrowed.</p>
+    <button class="button" type="button" (click)="adding.set(true)"><svg lucideIcon="plus"></svg>Add debt account</button>
+  </div>
+
+  @if (resource.error() && !editor()) {
+    <p class="form-error" role="alert">{{ resource.error() }} <button class="text-action" type="button" (click)="resource.load()">Retry</button></p>
+  }
+  @if (resource.status()) { <p class="secondary" role="status">{{ resource.status() }}</p> }
+  @if (resource.loading() && !resource.data()) {
+    <p class="empty" role="status">Loading debt accounts…</p>
+  } @else if (resource.data()?.length) {
+    @if (currencyList().length > 1) {
+      <label class="workflow-field payoff-currency">Currency
+        <select #code [value]="currency()" [disabled]="comparing()" (change)="selectCurrency(code.value)">
+          @for (option of currencyList(); track option) {
+            <option [value]="option" [selected]="option === currency()">{{ option }}</option>
+          }
+        </select>
+      </label>
+    }
+    <div class="payoff-totals">
+      <div class="metric"><span>Total owed · {{ currency() }}</span><strong>{{ figure(totals().owing) }}</strong></div>
+      <div class="metric"><span>Scheduled per month</span><strong>{{ figure(totals().scheduled) }}</strong></div>
+      <div class="metric"><span>Debts in projection</span><strong>{{ totals().ready }} / {{ rows().length }}</strong></div>
+    </div>
+
+    <section aria-label="Debt accounts">
+      <h3>Balances and payoff details</h3>
+      <ul class="workflow-list payoff-accounts">
+        @for (row of rows(); track row.key) {
+          <li>
+            <div class="payoff-name">
+              <strong>{{ row.name }}</strong>
+              <small>{{ row.kind }}@if (row.subtitle) { · {{ row.subtitle }} }</small>
+            </div>
+            <div><span class="payoff-row-label">Balance</span><strong>{{ row.balance === null ? '—' : figure(row.balance) }}</strong></div>
+            <div><span class="payoff-row-label">APR</span><span>{{ row.aprBps === null ? '—' : row.aprBps / 100 + '%' }}</span></div>
+            <div><span class="payoff-row-label">Scheduled</span><span>{{ (row.planned ?? row.minimum) === null ? '—' : figure(row.planned ?? row.minimum ?? 0) }}</span></div>
+            <span class="payoff-state" [class.included]="ready(row)">{{ rowState(row) }}</span>
+            <button class="icon-button" type="button" [disabled]="comparing() || resource.saving()"
+              [attr.aria-label]="'Edit payoff details for ' + row.name" (click)="edit(row)"><svg lucideIcon="edit"></svg></button>
+          </li>
+        }
+      </ul>
+    </section>
+
+    <section class="payoff-planner" aria-labelledby="payoff-model-title">
+      <header>
+        <h3 id="payoff-model-title">Compare payoff strategies</h3>
+        <p class="secondary">Avalanche and snowball roll freed-up payments into the remaining debts.</p>
+      </header>
+      @if (!totals().ready) { <p class="secondary">Add an APR and a monthly payment to a debt with an outstanding balance to start.</p> }
+      <form class="payoff-controls" (submit)="$event.preventDefault(); compare(extra.value, oneTime.value)">
+        <label class="workflow-field">Extra each month
+          <input #extra inputmode="decimal" maxlength="11" placeholder="0.00" [disabled]="comparing()" (input)="resetComparison()">
+        </label>
+        <label class="workflow-field">Extra on first payment
+          <input #oneTime inputmode="decimal" maxlength="11" placeholder="0.00" [disabled]="comparing()" (input)="resetComparison()">
+        </label>
+        <button class="button primary" type="submit" [disabled]="comparing() || !totals().ready">{{ comparing() ? 'Comparing…' : 'Compare strategies' }}</button>
+      </form>
+      @if (comparisonError()) { <p class="form-error" role="alert">{{ comparisonError() }}</p> }
+      @if (comparison(); as result) {
+        @if (result.excluded.length) {
+          <p class="secondary">{{ result.excluded.length }} outstanding {{ result.excluded.length === 1 ? 'debt is' : 'debts are' }} outside this projection. See the account list for status.</p>
+        }
+        <div class="payoff-scenarios" aria-label="Select a strategy to see its per-debt projection">
+          @for (scenario of result.scenarios; track scenario.strategy) {
+            <button class="payoff-scenario" type="button" [style.--scenario-color]="steps[scenario.strategy].color"
+              [attr.aria-pressed]="strategy() === scenario.strategy" (click)="strategy.set(scenario.strategy)">
+              <span class="scenario-name">{{ steps[scenario.strategy].name }}</span>
+              <small>{{ steps[scenario.strategy].description }}</small>
+              <strong>{{ scenario.payoffOn ? monthLabel(scenario.payoffOn) : 'Not paid off in ' + result.horizon / 12 + ' years' }}</strong>
+              <span>{{ figure(scenario.interest) }} projected interest{{ scenario.payoffOn ? '' : ' in ' + result.horizon / 12 + ' years' }}</span>
+              <small>{{ scenario.payoffOn ? figure(scenario.paid) + ' total payments' : figure(scenario.remaining) + ' still owed' }}</small>
+              @if (savings(scenario); as changes) { <small>{{ changes }}</small> }
+            </button>
+          }
+        </div>
+        @if (chart(); as graph) {
+          <figure class="payoff-chart">
+            <figcaption><strong>Projected balance</strong><span>{{ figure(graph.maxBalance) }}</span></figcaption>
+            <svg viewBox="0 0 600 154" preserveAspectRatio="none" role="img" aria-labelledby="payoff-chart-title payoff-chart-desc">
+              <title id="payoff-chart-title">Debt payoff timeline</title>
+              <desc id="payoff-chart-desc">The three lines compare the balance remaining over time. Payoff dates are shown on the strategy cards.</desc>
+              <path class="payoff-gridline" d="M0 8H600 M0 80H600 M0 152H600" />
+              @for (line of graph.lines; track line.row.strategy) {
+                <polyline [attr.points]="line.points" [attr.stroke]="steps[line.row.strategy].color"
+                  [class.baseline]="line.row.strategy === 'scheduled'" [class.snowball]="line.row.strategy === 'snowball'" />
+              }
+            </svg>
+            <div class="payoff-chart-labels"><span>{{ monthLabel(result.asOf) }}</span><span>{{ graph.maxMonth }} {{ graph.maxMonth === 1 ? 'month' : 'months' }}</span></div>
+          </figure>
+        }
+        @if (projection(); as current) {
+          <section class="payoff-breakdown" [attr.aria-label]="steps[current.strategy].name + ' breakdown'">
+            <h4>{{ steps[current.strategy].name }} breakdown</h4>
+            <ul class="workflow-list">
+              @for (row of current.debts; track row.key) {
+                <li>
+                  <strong>{{ nameFor(row.key) }}</strong>
+                  <span>{{ row.payoffOn ? monthLabel(row.payoffOn) : figure(row.remaining) + ' remaining' }}</span>
+                  <span>{{ figure(row.interest) }} projected interest</span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      }
+      <p class="secondary payoff-assumptions">Estimates assume fixed rates, no new charges or fees, and principal-and-interest payments. Account interest is estimated monthly. Personal loans use daily simple interest and their recorded grace dates.</p>
+    </section>
+  } @else if (resource.data()) {
+    <p class="empty">Linked credit and loan accounts appear here automatically. Add a debt account to track one manually.</p>
+  }
+</section>
+
+@if (editor(); as row) {
+  <daymark-modal [title]="editTitle()" (dismissed)="!resource.saving() && editor.set(null)">
+    <form #terms class="form-stack workflow-form" (submit)="saveTerms($event, terms, row)">
+      <p class="secondary">Use your latest statement for the balance’s APR and payment amounts.</p>
+      <div class="form-pair">
+        @if (row.source === 'account') {
+          <label class="workflow-field">Annual interest rate (APR %)
+            <input name="apr" type="number" min="0" max="1000" step="0.01" [value]="value(row.aprBps)">
+          </label>
+        } @else {
+          <div class="workflow-field">Annual interest rate<strong>{{ (row.aprBps ?? 0) / 100 }}%</strong><small>Set in the personal loan.</small></div>
+        }
+        <label class="workflow-field">Minimum monthly payment ({{ row.currency }})
+          <input name="minimum" inputmode="decimal" maxlength="11" [value]="value(row.minimum)">
+        </label>
+        <label class="workflow-field">Planned monthly payment (optional)
+          <input name="planned" inputmode="decimal" maxlength="11" [value]="value(row.planned)">
+        </label>
+      </div>
+      <label class="payoff-exclude">
+        <input type="checkbox" name="excluded" [checked]="row.excluded"> Exclude from payoff projections
+      </label>
+      @if (formError() || resource.error()) { <p class="form-error" role="alert">{{ formError() || resource.error() }}</p> }
+      <div class="modal-actions">
+        <button class="button" type="button" [disabled]="resource.saving()" (click)="editor.set(null)">Cancel</button>
+        <button class="button primary" type="submit" [disabled]="resource.saving()">Save payoff details</button>
+      </div>
+    </form>
+  </daymark-modal>
+}
+
+@if (adding()) {
+  <daymark-manual-account [liabilityOnly]="true" (closed)="adding.set(false)" (created)="accountCreated($event)" />
+}

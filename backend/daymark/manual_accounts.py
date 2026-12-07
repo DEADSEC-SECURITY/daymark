@@ -18,7 +18,7 @@ MAX_ACCOUNT_BALANCE = 999_999_999_999
 class ManualAccountInput(BaseModel):
     request_id: UUID
     name: str = Field(min_length=1, max_length=120)
-    kind: Literal["other", "checking", "savings", "investment", "crypto"]
+    kind: Literal["other", "checking", "savings", "investment", "crypto", "credit", "loan"]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     opening_date: date
     opening_balance: int = Field(strict=True, ge=-MAX_ENTRY_AMOUNT, le=MAX_ENTRY_AMOUNT)
@@ -154,7 +154,7 @@ def mount_manual_accounts(app, Database, WriteUser):
             pending=False, transfer=body.kind in {"deposit", "withdrawal"}, note=body.note.strip() or None,
         )
         assign_category(db, entry, body)
-        apply_balance_change(db, account, body.date, amount)
+        apply_balance_change(db, account, body.date, -amount if account.kind in {"credit", "loan"} else amount)
         db.add(entry)
         db.commit()
         return {"transaction": transaction_json(entry, include_import_details=True)}

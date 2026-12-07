@@ -1,4 +1,4 @@
-<daymark-page-title title="Debts" context="Track personal loans and repayments.">
+<daymark-page-title title="Debts" context="Track personal loans and plan payments on cards and other debt.">
   @if (store.live && store.isOwner()) {
     <button class="button primary" type="button" (click)="openEditor()"><svg lucideIcon="plus"></svg>Add debt</button>
   }
@@ -12,7 +12,7 @@
   }
   @if (resource.status() && !dialog()) { <p class="status-note" role="status">{{ resource.status() }}</p> }
 
-  @if (balances().length) {
+  @if (balances().length && tab() !== 'payoff') {
     <div class="debt-totals" aria-label="Outstanding debt">
       @for (total of balances(); track total.currency) {
         <section class="panel debt-summary">
@@ -25,7 +25,7 @@
 
   <section class="panel workflow-panel">
     <header class="panel-heading debt-list-heading">
-      <h2>{{ tab() === 'people' ? 'People' : 'Personal loans' }}</h2>
+      <h2>{{ tab() === 'payoff' ? 'Payoff planner' : tab() === 'people' ? 'People' : 'Personal loans' }}</h2>
       <div class="segments debt-tabs" aria-label="Debt views">
         @for (item of tabs; track item.id) {
           <button type="button" [attr.aria-pressed]="tab() === item.id" (click)="tab.set(item.id)">
@@ -37,7 +37,9 @@
         }
       </div>
     </header>
-    @if (tab() === 'people' && !personFilter()) {
+    @if (tab() === 'payoff') {
+      <daymark-debt-payoff />
+    } @else if (tab() === 'people' && !personFilter()) {
       <div class="people-actions">
         <button class="button" type="button" (click)="openPerson()"><svg lucideIcon="plus"></svg>Add person</button>
       </div>

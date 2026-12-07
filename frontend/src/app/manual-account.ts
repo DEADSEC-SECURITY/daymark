@@ -9,27 +9,30 @@ import { dateKey, errorText, minor } from './workflow-tools';
   selector: 'daymark-manual-account',
   imports: [Modal],
   template: `
-    <daymark-modal title="Add manual account" (dismissed)="!saving() && closed.emit()">
+    <daymark-modal [title]="liabilityOnly() ? 'Add debt account' : 'Add manual account'" (dismissed)="!saving() && closed.emit()">
       <form class="form-stack" (submit)="$event.preventDefault(); save(name.value, kind.value, currency.value, balance.value, date.value)">
-        <p class="secondary">Track cash or an account by entering its activity yourself.</p>
-        <label>Account name <input #name type="text" placeholder="e.g. Cash wallet" autocomplete="off" maxlength="120" required autofocus></label>
+        <label>Account name <input #name type="text" [placeholder]="liabilityOnly() ? 'e.g. Auto loan' : 'e.g. Cash wallet'" autocomplete="off" maxlength="120" required autofocus></label>
         <div class="manual-fields">
           <label>Type
-            <select #kind>
-              <option value="other">Cash / other</option>
-              <option value="checking">Checking</option>
-              <option value="savings">Savings</option>
-              <option value="investment">Investment</option>
-              <option value="crypto">Crypto</option>
+            <select #kind (change)="liability.set(kind.value === 'credit' || kind.value === 'loan')">
+              @if (!liabilityOnly()) {
+                <option value="other">Cash / other</option>
+                <option value="checking">Checking</option>
+                <option value="savings">Savings</option>
+                <option value="investment">Investment</option>
+                <option value="crypto">Crypto</option>
+              }
+              <option value="credit">Credit card</option>
+              <option value="loan">Loan or line of credit</option>
             </select>
           </label>
           <label>Currency
             <input #currency value="USD" type="text" minlength="3" maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" autocapitalize="characters" required>
           </label>
-          <label>Opening balance <input #balance value="0.00" type="text" inputmode="decimal" required></label>
+          <label>{{ liabilityOnly() || liability() ? 'Balance owed' : 'Opening balance' }} <input #balance value="0.00" type="text" inputmode="decimal" required></label>
           <label>Opening date <input #date type="date" [value]="today" min="1900-01-01" [max]="today" required></label>
         </div>
-        <p class="secondary">Use the balance before any transactions you plan to enter from this date onward.</p>
+        <p class="secondary">{{ liabilityOnly() || liability() ? 'Enter a positive amount for the balance you owe.' : 'Use the balance before any transactions you plan to enter from this date onward.' }}</p>
         @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
         <div class="modal-actions">
           <button type="button" class="button" [disabled]="saving()" (click)="closed.emit()">Cancel</button>
@@ -43,6 +46,8 @@ export class ManualAccount {
   private readonly store = inject(PreviewStore);
   private readonly requestId = crypto.randomUUID();
   readonly today = dateKey();
+  readonly liabilityOnly = input(false);
+  readonly liability = signal(false);
   readonly saving = signal(false);
   readonly error = signal('');
   readonly closed = output<void>();
@@ -84,10 +89,10 @@ type EntryKind = 'expense' | 'deposit' | 'withdrawal' | 'income';
           <div class="manual-fields">
             <label>Type
               <select #type (change)="changeKind(type.value)">
-                <option value="expense">Expense</option>
-                <option value="deposit">Deposit</option>
-                <option value="withdrawal">Withdrawal</option>
-                <option value="income">Income</option>
+                <option value="expense">{{ liability() ? 'Charge or interest' : 'Expense' }}</option>
+                <option value="deposit">{{ liability() ? 'Payment' : 'Deposit' }}</option>
+                <option value="withdrawal">{{ liability() ? 'Balance increase' : 'Withdrawal' }}</option>
+                <option value="income">{{ liability() ? 'Refund or credit' : 'Income' }}</option>
               </select>
             </label>
             <label>Amount ({{ account().currency }}) <input #amount type="text" inputmode="decimal" placeholder="0.00" required></label>
@@ -102,7 +107,7 @@ type EntryKind = 'expense' | 'deposit' | 'withdrawal' | 'income';
             </label>
           </div>
           @if (kind() === 'deposit' || kind() === 'withdrawal') {
-            <p class="secondary">Deposits and withdrawals update the balance and are excluded from cash flow.</p>
+            <p class="secondary">{{ liability() ? 'Payments and balance increases update what you owe and count as transfers.' : 'Deposits and withdrawals update the balance and are excluded from cash flow.' }}</p>
           }
           <label>Note (optional) <textarea #note rows="2" maxlength="2000"></textarea></label>
           @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
@@ -122,6 +127,7 @@ export class ManualEntry {
   private readonly store = inject(PreviewStore);
   private requestId = '';
   readonly account = input.required<Account>();
+  readonly liability = computed(() => this.account().kind === 'credit' || this.account().kind === 'loan');
   readonly saved = output<void>();
   readonly today = dateKey();
   readonly open = signal(false);
