@@ -1,0 +1,16 @@
+.budget-summary, .pool-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.budget-summary .metric { min-width: 0; }
+.budget-summary .metric + .metric { border-inline-start: 1px solid var(--line); padding-inline-start: 14px; }
+.budget-summary .metric strong { font-size: clamp(1rem, 2vw, 1.55rem); white-space: normal; overflow-wrap: anywhere; }
+.budget-left strong { color: var(--teal-dark); }
+.budget-section-heading { flex-wrap: wrap; gap: 6px 14px; }
+.budget-section-heading .secondary { font-size: .86rem; }
+.pool-totals { margin-block: 14px 4px; padding: 12px; background: var(--background); border-radius: 8px; }
+.pool-totals dt { font-size: .8rem; color: var(--muted); }
+.pool-totals dd { margin-top: 4px; font-weight: 640; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.adjustment-label { display: block; margin-top: 3px; }
+.plan-status { margin: 0; }
+@media (max-width: 640px) {
+  .budget-summary, .pool-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .budget-summary .metric:nth-child(3) { border: 0; padding-inline-start: 0; }
+}

@@ -300,6 +300,16 @@ class Goal(Base):
     allocations: Mapped[dict] = mapped_column(JSON)
 
 
+class SavingsContribution(Base):
+    __tablename__ = "savings_contributions"
+    goal_id: Mapped[str] = mapped_column(ForeignKey("savings_goals.id", ondelete="CASCADE"), primary_key=True)
+    month: Mapped[DateValue] = mapped_column(Date, primary_key=True)
+    currency: Mapped[str] = mapped_column(String(12), primary_key=True)
+    planned: Mapped[int | None] = mapped_column(BigInteger)
+    contributed: Mapped[int] = mapped_column(BigInteger)
+    repeats: Mapped[bool] = mapped_column(Boolean)
+
+
 class SavedReport(Base):
     __tablename__ = "saved_reports"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

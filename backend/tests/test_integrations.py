@@ -738,7 +738,7 @@ async def test_planning_totals_and_owner_only_transaction_details(runtime, photo
         assert (await client.post(url + "/viewers", headers=owner[1], json={"email": "viewer@example.test"})).status_code == 201
         assert (await client.put(budget_url, json=budget)).status_code == 403
         assert (await client.put(budget_url, headers=owner[1], json=budget)).status_code == 204
-        assert (await client.put(url + "/budgets/" + categories["Paychecks"], headers=owner[1], json=budget)).status_code == 422
+        assert (await client.put(url + "/budgets/" + categories["Credit Card Payment"], headers=owner[1], json=budget)).status_code == 422
         assert (await client.post(transaction + "/photos", headers=owner[1], content=b"<svg/>")).status_code == 422
         assert (await client.post(transaction + "/photos", headers=owner[1], content=b" " * (1024 * 1024 + 1))).status_code == 413
         photo = (await client.post(transaction + "/photos", headers=owner[1], content=receipt_fixture())).json()["id"]
@@ -761,6 +761,82 @@ async def test_planning_totals_and_owner_only_transaction_details(runtime, photo
         use_identity(client, owner)
         assert (await client.put(budget_url, headers=owner[1], json={**budget, "amount": 0})).status_code == 204
         assert (await client.get(report_url, params=report_filter)).json()["budgets"] == []
+
+
+@pytest.mark.asyncio
+async def test_monthly_income_flex_adjustments_and_repeating_savings(runtime):
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    url = f"/api/profiles/{owner[2]}"
+    period = {"month": "2026-12", "currency": "USD"}
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        headers = owner[1]
+        categories = {row["name"]: row["id"] for row in (await client.get(url + "/snapshot")).json()["categories"]}
+        category = await client.post(url + "/categories", headers=headers, json={"name": "Gifts"})
+        categories["Gifts"] = category.json()["id"]
+
+        async def report(month="2026-12", currency="USD"):
+            response = await client.get(url + "/monthly-report", params={"month": month, "currency": currency})
+            assert response.status_code == 200
+            return response.json()
+
+        async def target(name, amount):
+            return await client.put(url + "/budgets/" + categories[name], headers=headers,
+                                    json={**period, "amount": amount})
+
+        for name, amount in (("Paychecks", 512_000), ("Rent", 155_000), ("Groceries", 45_000),
+                             ("Gas", 12_000), ("Gifts", -8_000)):
+            assert (await target(name, amount)).status_code == 204
+        assert (await target("Paychecks", -10_000)).status_code == 422
+        pool = await client.put(url + "/budget-settings/flex", headers=headers, json={
+            "month": "2026-12-01", "currency": "USD", "amount": 125_000,
+            "categories": [categories["Groceries"], categories["Gas"]],
+        })
+        assert pool.status_code == 204
+        goal = await client.post(url + "/goals", headers=headers, json={
+            "name": "Emergency fund", "currency": "USD", "target": 800_000,
+        })
+        goal_id = goal.json()["id"]
+        path = url + f"/budget-contributions/{goal_id}"
+
+        async def contribute(month, planned=None, contributed=0, repeats=False):
+            return await client.put(path, headers=headers, json={
+                "month": month, "currency": "USD", "planned": planned, "contributed": contributed, "repeats": repeats,
+            })
+
+        assert (await contribute("2026-12", repeats=True)).status_code == 422
+        assert (await contribute("2026-12", 42_000, 9_000, True)).status_code == 204
+        december = await report()
+        targets = {row["name"]: (row["kind"], row["amount"]) for row in december["budgets"]}
+        assert targets["Gifts"] == ("expense", -8_000) and targets["Paychecks"] == ("income", 512_000)
+        assert december["flex"]["allocated"] == 57_000 and december["flex"]["unallocated"] == 68_000
+        assert december["flex"]["spent"] == 0 and december["trend"][-1]["net"] == 0
+        assert december["contributions"] == [{
+            "goalId": goal_id, "name": "Emergency fund", "planned": 42_000, "contributed": 9_000,
+            "override": 42_000, "scheduled": 42_000, "repeats": True,
+        }]
+
+        assert (await report("2026-11"))["contributions"][0]["planned"] == 0
+        january = (await report("2027-01"))["contributions"][0]
+        assert january["planned"] == 42_000 and january["contributed"] == 0
+        assert (await contribute("2027-01", contributed=7_500)).status_code == 204
+        assert (await report("2027-01"))["contributions"][0]["planned"] == 42_000
+        assert (await contribute("2027-02", planned=0)).status_code == 204
+        assert (await report("2027-02"))["contributions"][0]["planned"] == 0
+        assert (await report("2027-03"))["contributions"][0]["planned"] == 42_000
+        assert (await contribute("2027-03", planned=0, repeats=True)).status_code == 204
+        assert (await report("2027-04"))["contributions"][0]["planned"] == 0
+        assert (await report("2026-12", "CAD"))["contributions"] == []
+        assert (await client.get(url + "/goals")).json()[0]["saved"] == 0
+        assert (await client.post(url + "/viewers", headers=headers, json={"email": "viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        assert (await report())["contributions"][0]["planned"] == 42_000
+        assert (await client.put(path, headers=viewer[1], json={
+            **period, "planned": 1, "contributed": 0, "repeats": False,
+        })).status_code == 403
+        assert (await client.put(f"/api/profiles/{viewer[2]}/budget-contributions/{goal_id}", headers=viewer[1],
+                                 json={**period, "planned": 1, "contributed": 0})).status_code == 404
 
 
 @pytest.mark.asyncio

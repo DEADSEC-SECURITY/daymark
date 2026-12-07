@@ -35,7 +35,7 @@ def month_index(value):
     return value.year * 12 + value.month
 
 
-def budget_settings(db, profile_id, currency, month, categories):
+def budget_settings(db, profile_id, currency, month, categories, budgets):
     valid_categories = set(db.scalars(select(Category.id).where(
         Category.profile_id == profile_id, Category.kind == "expense", Category.group.is_(False), Category.archived_at.is_(None),
     )))
@@ -46,9 +46,11 @@ def budget_settings(db, profile_id, currency, month, categories):
     flex_key = "flex:" + month.isoformat()[:7]
     flex = next((row.configuration for row in entries if row.category_id == flex_key), None)
     if flex:
-        included = sorted(set(flex["categories"]) & valid_categories)
-        flex = {"amount": flex["amount"], "categories": included,
-                "spent": sum(current.get(key, 0) for key in included)} if included else None
+        included = set(flex["categories"]) & valid_categories
+        allocated = sum(row["amount"] for row in budgets if row["categoryId"] in included)
+        flex = {"amount": flex["amount"], "categories": sorted(included),
+                "spent": sum(current.get(key, 0) for key in included),
+                "allocated": allocated, "unallocated": flex["amount"] - allocated} if included else None
     ranges = {key: date.fromisoformat(config["start"]) for key, config in active.items()
               if date.fromisoformat(config["start"]) <= month}
     carry = {key: {"enabled": True, **config, "carried": 0,
