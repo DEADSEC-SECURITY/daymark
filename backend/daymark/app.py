@@ -448,6 +448,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .debt_payoff_routes import mount_debt_payoff
     from .debt_people import mount_debt_people
     from .goals import mount_goals_routes
+    from .investments import mount_investments
     from .manual_accounts import mount_manual_accounts
     from .overview import mount_overview_routes
     from .recurring import mount_recurring_routes
@@ -461,6 +462,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_debt_documents(app, Database, ReadUser, WriteUser, factory, receipt_storage)
     mount_debt_payoff(app, Database, ReadUser, WriteUser)
     mount_goals_routes(app, Database, ReadUser, WriteUser)
+    mount_investments(app, Database, ReadUser)
     mount_manual_accounts(app, Database, WriteUser)
     mount_overview_routes(app, Database, ReadUser)
     mount_recurring_routes(app, Database, ReadUser, WriteUser)

@@ -150,6 +150,32 @@ class BalanceSnapshot(Base):
     )
 
 
+class InvestmentSnapshot(Base):
+    __tablename__ = "investment_snapshots"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    holdings_date: Mapped[DateValue | None] = mapped_column(Date)
+    holdings: Mapped[list | None] = mapped_column(JSON)
+    trades_through: Mapped[DateValue | None] = mapped_column(Date)
+    report_issue: Mapped[str | None] = mapped_column(String(32))
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
+    )
+
+
+class InvestmentTrade(Base):
+    __tablename__ = "investment_trades"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    provider_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    date: Mapped[DateValue] = mapped_column(Date)
+    details: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
+        Index("ix_investment_trades_account_date", "profile_id", "account_id", "date", "provider_id"),
+    )
+
+
 class Category(Base):
     __tablename__ = "categories"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

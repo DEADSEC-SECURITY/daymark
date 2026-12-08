@@ -1499,7 +1499,7 @@ async def test_recurring_review_splits_planning_goals_and_reports(runtime):
 
 
 @pytest.mark.asyncio
-async def test_ibkr_sync_imports_two_balances_without_exposing_token(runtime, monkeypatch):
+async def test_ibkr_sync_imports_two_accounts_without_exposing_token(runtime, monkeypatch):
     from xml.etree import ElementTree
 
     from daymark import ibkr
@@ -1515,10 +1515,27 @@ async def test_ibkr_sync_imports_two_balances_without_exposing_token(runtime, mo
           <FlexStatement accountId="U100001"><EquitySummaryInBase>
             <EquitySummaryByReportDateInBase acctAlias="Individual" currency="USD" reportDate="20261105" total="4500.17"/>
             <EquitySummaryByReportDateInBase acctAlias="Individual" currency="USD" reportDate="20261104" total="4430"/>
-          </EquitySummaryInBase></FlexStatement>
+          </EquitySummaryInBase>
+            <OpenPositions>
+              <OpenPosition symbol="EXAMPLE" conid="10" currency="USD" levelOfDetail="SUMMARY"
+                position="1.250001" markPrice="12.00" positionValue="15.00" costBasisMoney="10.00" fifoPnlUnrealized="5.00"/>
+              <OpenPosition symbol="EXAMPLE" conid="10" currency="USD" levelOfDetail="LOT" position="1.250001"/>
+            </OpenPositions>
+            <Trades>
+              <Trade symbol="EXAMPLE" currency="USD" tradeID="15" buySell="SELL" levelOfDetail="EXECUTION"
+                tradeDate="20261105" quantity="-2" tradePrice="10.00" netCash="19.00" fifoPnlRealized="4.00"/>
+              <Trade symbol="EXAMPLE" currency="USD" levelOfDetail="SYMBOL_SUMMARY"/>
+            </Trades>
+          </FlexStatement>
           <FlexStatement accountId="U100002"><EquitySummaryInBase>
             <EquitySummaryByReportDateInBase acctAlias="Research" currency="EUR" reportDate="2026-11-05" total="103.78"/>
-          </EquitySummaryInBase></FlexStatement>
+          </EquitySummaryInBase>
+            <OpenPositions/>
+            <Trades>
+              <Trade symbol="SAMPLE" currency="EUR" tradeID="15" buySell="BUY" levelOfDetail="EXECUTION"
+                tradeDate="2026-11-05" quantity="2" tradePrice="10.00" netCash="-21.00"/>
+            </Trades>
+          </FlexStatement>
         </FlexStatements></FlexQueryResponse>
     """)
     requests = []
@@ -1553,7 +1570,35 @@ async def test_ibkr_sync_imports_two_balances_without_exposing_token(runtime, mo
             "Individual": (450017, "USD", "investment"), "Research": (10378, "EUR", "investment")}
         connection = snapshot["connections"][0]
         assert connection["status"] == "ready" and connection["sourceUpdatedAt"].startswith(day.isoformat())
+        endpoints = {row["name"]: profile + f"/accounts/{row['id']}/investments" for row in snapshot["accounts"]
+                     if row["hasInvestmentFeed"]}
+        detail = (await client.get(endpoints["Individual"])).json()
+        assert detail["holdingsDate"] == detail["tradesThrough"] == day.isoformat()
+        assert detail["holdings"] == [{
+            "id": "10:USD:", "symbol": "EXAMPLE", "description": "", "currency": "USD", "quantity": "1.250001",
+            "quote": "12.00", "marketValue": "15.00", "costBasis": "10.00", "unrealizedPnl": "5.00",
+        }]
+        assert [(trade["symbol"], trade["realizedPnl"]) for trade in detail["trades"]] == [("EXAMPLE", "4.00")]
+        research = (await client.get(endpoints["Research"])).json()
+        assert research["holdings"] == []
+        assert [(trade["symbol"], trade["currency"]) for trade in research["trades"]] == [("SAMPLE", "EUR")]
+        assert (await client.get(endpoints["Research"], params={"offset": 1})).json()["trades"] == []
+        use_identity(client, viewer)
+        assert (await client.get(endpoints["Individual"])).status_code == 403
+        use_identity(client, owner)
         assert (await client.post(profile + "/sync", headers=owner[1])).json() == {"queued": 1}
+        assert (await client.get(endpoints["Individual"])).json() == detail
+        statement = account_report.find("./FlexStatements/FlexStatement")
+        statement.remove(statement.find("OpenPositions"))
+        statement.find("./Trades/Trade").set("tradePrice", "unknown")
+        assert (await client.post(profile + "/sync", headers=owner[1])).json() == {"queued": 1}
+        assert (await client.get(endpoints["Individual"])).json() == {**detail, "reportIssue": "trades"}
+        statement.find("./Trades/Trade").set("tradePrice", "11.00")
+        ElementTree.SubElement(statement, "OpenPositions")
+        assert (await client.post(profile + "/sync", headers=owner[1])).json() == {"queued": 1}
+        updated = (await client.get(endpoints["Individual"])).json()
+        assert updated["holdings"] == [] and updated["reportIssue"] is None
+        assert [(trade["id"], trade["price"]) for trade in updated["trades"]] == [("15", "11.00")]
         with factory() as db:
             item = db.get(BankItem, connection["id"])
             assert token not in item.token_ciphertext
