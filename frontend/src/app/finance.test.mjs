@@ -84,6 +84,22 @@ test('cash flow ribbons balance after refunds, income reversals, or a shortfall'
   assert.equal(diagram.incoming[2].label, 'Cash shortfall');
 });
 
+test('cash flow endpoint labels stay inside the plot and do not overlap on tiny branches', () => {
+  const flows = (prefix, amounts) => amounts.map((value, index) => ({
+    id: prefix + index, label: prefix + index, value, link: null,
+  }));
+  const diagram = sankey(flows('income', [100_000_000, 9, 6, 3, 1]), flows('spending', [100_001_000, 7, 4, 2, 1]));
+  assert.equal(diagram.incoming.length, 6);
+  for (const side of [diagram.incoming, diagram.outgoing]) {
+    assert.ok(side[0].labelY >= 27);
+    assert.ok(side.at(-1).labelY <= diagram.height - 27);
+    side.slice(1).forEach((row, index) => assert.ok(row.labelY - side[index].labelY >= 54));
+  }
+  const interest = diagram.incoming.find(row => row.value === 1);
+  assert.equal(interest.markerHeight, 1.5);
+  assert.ok(interest.guide.startsWith(`M 0 ${interest.labelY}`));
+});
+
 test('share charts preserve positive totals and chart area when folding smaller groups', () => {
   const rows = [160, 130, 95, 70, 40, 33, 21, 14, -50].map((value, index) => ({
     id: String(index), label: String(index), value, link: null,
