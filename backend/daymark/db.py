@@ -49,6 +49,13 @@ class BrowserSession(Base):
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    admin_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class InstanceSecret(Base):
+    __tablename__ = "instance_secrets"
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ciphertext: Mapped[str] = mapped_column(Text)
 
 
 class ProfileCredentialFields:

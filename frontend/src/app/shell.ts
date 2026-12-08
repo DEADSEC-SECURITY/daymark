@@ -40,7 +40,10 @@ export class Shell {
     { route: '/debts', label: 'Debts', icon: 'hand-coins' },
     { route: '/sharing', label: 'Sharing', icon: 'sharing' },
     { route: '/settings', label: 'Settings', icon: 'settings' },
-  ] as const).filter(item => this.store.isOwner() || item.route !== '/review' && item.route !== '/debts'));
+    { route: '/admin', label: 'Admin', icon: 'lock-keyhole' },
+  ] as const).filter(item => item.route === '/admin'
+    ? this.store.api.session()?.admin === true
+    : this.store.isOwner() || item.route !== '/review' && item.route !== '/debts'));
 
   constructor() {
     effect(() => {

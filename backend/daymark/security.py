@@ -13,6 +13,7 @@ from .db import BrowserSession, Profile, User, Viewer, now
 
 COOKIE_NAME = "daymark_session"
 SESSION_HOURS = 12
+ADMIN_SESSION_HOURS = 1
 
 
 def digest(value: str) -> str:
@@ -33,6 +34,16 @@ def signed_in(request: Request, db) -> User:
         if user:
             return user
     raise HTTPException(401, "Sign in to Daymark")
+
+
+def is_admin_session(request: Request, db, user: User) -> bool:
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        return False
+    return db.scalar(select(BrowserSession.digest).where(
+        BrowserSession.digest == digest(token), BrowserSession.user_id == user.id,
+        BrowserSession.expires_at > now(), BrowserSession.admin_until > now(),
+    )) is not None
 
 
 def require_csrf(request, settings):
@@ -100,8 +111,14 @@ def create_session(db, settings, claims):
     user.name = name
     user.email = email
     token = secrets.token_urlsafe(32)
-    db.add(BrowserSession(digest=digest(token), user_id=user.id,
-                          expires_at=now() + timedelta(hours=SESSION_HOURS)))
+    time = now()
+    admin_until = time + timedelta(hours=ADMIN_SESSION_HOURS) if claims.get("daymark_admin") is True else None
+    if admin_until is None:
+        db.execute(update(BrowserSession).where(
+            BrowserSession.user_id == user.id, BrowserSession.admin_until.is_not(None),
+        ).values(admin_until=None))
+    db.add(BrowserSession(digest=digest(token), user_id=user.id, admin_until=admin_until,
+                          expires_at=time + timedelta(hours=SESSION_HOURS)))
     return token
 
 

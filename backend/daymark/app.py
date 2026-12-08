@@ -15,6 +15,7 @@ from sqlalchemy import Text, and_, cast, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
+from .admin import mount_admin
 from .config import Settings, get_settings
 from .credentials import MCP_PREFIX, mcp_credential, mount_credential_routes
 from .integration_api import mount_integration_api
@@ -27,7 +28,7 @@ from .mcp_actions import TOOL_SCOPE_KEY, DelegatedAction, McpAccess
 from .mcp_server import create_mcp
 from .plaid import Plaid, PlaidError
 from .reporting_ledger import effective_ledger, income_part, valid_split_ids
-from .security import COOKIE_NAME, SESSION_HOURS, create_oauth, create_session, csrf_token, digest, oidc_claims, require_csrf, require_profile, signed_in
+from .security import COOKIE_NAME, SESSION_HOURS, create_oauth, create_session, csrf_token, digest, is_admin_session, oidc_claims, require_csrf, require_profile, signed_in
 
 
 class ViewerRequest(BaseModel):
@@ -161,7 +162,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         profiles = db.scalars(select(Profile).where(
             (Profile.owner_id == user.id) | Profile.id.in_(select(Viewer.profile_id).where(Viewer.user_id == user.id))
         ).order_by((Profile.owner_id != user.id), Profile.name, Profile.id))
-        return {"user": {"id": user.id, "name": user.name},
+        return {"user": {"id": user.id, "name": user.name}, "admin": is_admin_session(request, db, user),
                 "profiles": [{"id": profile.id, "name": profile.name, "owner": profile.owner_id == user.id}
                              for profile in profiles],
                 "csrfToken": csrf_token(settings, request.cookies[COOKIE_NAME]),
@@ -507,6 +508,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_manual_holdings(app, Database, ReadUser, WriteUser, settings)
     mount_overview_routes(app, Database, ReadUser)
     mount_portfolio(app, Database, ReadUser, settings)
+    mount_admin(app, Database, ReadUser, WriteUser, settings)
     mount_recurring_routes(app, Database, ReadUser, WriteUser)
     mount_refunds(app, Database, ReadUser, WriteUser)
     mount_reports_routes(app, Database, ReadUser, WriteUser)

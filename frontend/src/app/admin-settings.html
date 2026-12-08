@@ -1,0 +1,40 @@
+<daymark-page-title title="Admin" />
+@if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
+@if (settings(); as current) {
+  <div class="admin-settings">
+    <section class="panel" aria-labelledby="market-data-title">
+      <h2 id="market-data-title">Finnhub</h2>
+      <p class="secondary">{{ current.finnhubSource ? 'Market data is configured.' : 'Add a key to enable live quotes and company profiles.' }}</p>
+      <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); save(key)">
+        <label class="workflow-field">Finnhub API key
+          <input #key type="password" required maxlength="160" autocomplete="new-password" spellcheck="false"
+            [disabled]="pending() !== null" [placeholder]="current.finnhubSource ? 'Enter a replacement key' : ''">
+        </label>
+        <div class="admin-actions">
+          <button class="button primary" type="submit" [disabled]="pending() !== null">{{ pending() === 'save' ? 'Checking key…' : 'Save key' }}</button>
+          @if (current.finnhubSource) {
+            <button class="button" type="button" (click)="test()" [disabled]="pending() !== null">
+              {{ pending() === 'test' ? 'Testing…' : 'Test connection' }}
+            </button>
+          }
+        </div>
+      </form>
+      @if (notice()) { <p role="status">{{ notice() }}</p> }
+      @if (result(); as test) {
+        <ul class="admin-results" role="status" aria-label="Finnhub test results">
+          <li>Live quote · {{ test.quote ? test.symbol + ' $' + test.quote.price + ' · ' + dateLabel(test.quote.date, true) : 'Unavailable' }}</li>
+          <li>Company profile · {{ test.companyName || 'Unavailable' }}</li>
+        </ul>
+      }
+    </section>
+    <section class="panel" aria-labelledby="identity-settings-title">
+      <h2 id="identity-settings-title">Users and single sign-on</h2>
+      <p class="secondary">Manage Daymark users, admin access, and sign-in settings in Authentik.</p>
+      <a class="button" [href]="current.authentikAdminUrl" target="_blank" rel="noopener noreferrer">Open Authentik</a>
+    </section>
+  </div>
+} @else if (!error()) {
+  <p class="secondary" role="status">Loading admin settings…</p>
+} @else {
+  <button type="button" class="button" (click)="load()">Retry</button>
+}
