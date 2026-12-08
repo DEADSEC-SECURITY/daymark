@@ -30,53 +30,55 @@
 
     <section class="payoff-account-section" aria-labelledby="payoff-accounts-title">
       <h3 id="payoff-accounts-title">Balances and payoff details</h3>
-      <table class="payoff-accounts" role="table" aria-labelledby="payoff-accounts-title">
-        <colgroup>
-          <col>
-          <col class="payoff-col-balance">
-          <col class="payoff-col-apr">
-          <col class="payoff-col-payment">
-          <col class="payoff-col-status">
-          <col class="payoff-col-action">
-        </colgroup>
-        <thead role="rowgroup">
-          <tr role="row">
-            <th role="columnheader" scope="col">Account</th>
-            <th role="columnheader" scope="col" class="payoff-number">Balance</th>
-            <th role="columnheader" scope="col" class="payoff-number">APR</th>
-            <th role="columnheader" scope="col" class="payoff-number">Scheduled payment</th>
-            <th role="columnheader" scope="col">Status</th>
-            <th role="columnheader" scope="col"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          @for (row of rows(); track row.key) {
+      <div class="table-frame">
+        <table class="data-table data-table-stacked payoff-accounts" role="table" aria-labelledby="payoff-accounts-title">
+          <colgroup>
+            <col>
+            <col class="payoff-col-balance">
+            <col class="payoff-col-apr">
+            <col class="payoff-col-payment">
+            <col class="payoff-col-status">
+            <col class="payoff-col-action">
+          </colgroup>
+          <thead role="rowgroup">
             <tr role="row">
-              <th role="rowheader" scope="row" class="payoff-name">
-                <strong>{{ row.name }}</strong>
-                <small>{{ row.kind }}@if (row.subtitle) { · {{ row.subtitle }} }</small>
-              </th>
-              <td role="cell" class="payoff-number payoff-balance">
-                <span class="payoff-row-label" aria-hidden="true">Balance</span>
-                <strong>{{ row.balance === null ? '—' : figure(row.balance) }}</strong>
-              </td>
-              <td role="cell" class="payoff-number payoff-apr">
-                <span class="payoff-row-label" aria-hidden="true">APR</span>
-                {{ row.aprBps === null ? '—' : row.aprBps / 100 + '%' }}
-              </td>
-              <td role="cell" class="payoff-number payoff-payment">
-                <span class="payoff-row-label" aria-hidden="true">Scheduled</span>
-                {{ (row.planned ?? row.minimum) === null ? '—' : figure(row.planned ?? row.minimum ?? 0) }}
-              </td>
-              <td role="cell" class="payoff-state" [class.included]="ready(row)">{{ rowState(row) }}</td>
-              <td role="cell" class="payoff-action">
-                <button class="icon-button" type="button" [disabled]="comparing() || resource.saving()"
-                  [attr.aria-label]="'Edit payoff details for ' + row.name" (click)="edit(row)"><svg lucideIcon="edit"></svg></button>
-              </td>
+              <th role="columnheader" scope="col">Account</th>
+              <th role="columnheader" scope="col" class="table-number">Balance</th>
+              <th role="columnheader" scope="col" class="table-number">APR</th>
+              <th role="columnheader" scope="col" class="table-number payoff-payment">Scheduled payment</th>
+              <th role="columnheader" scope="col">Status</th>
+              <th role="columnheader" scope="col" class="table-actions"><span class="sr-only">Actions</span></th>
             </tr>
-          }
-        </tbody>
-      </table>
+          </thead>
+          <tbody role="rowgroup">
+            @for (row of rows(); track row.key) {
+              <tr role="row">
+                <th role="rowheader" scope="row" class="payoff-name">
+                  <strong>{{ row.name }}</strong>
+                  <small>{{ row.kind }}@if (row.subtitle) { · {{ row.subtitle }} }</small>
+                </th>
+                <td role="cell" class="table-number">
+                  <span class="table-mobile-label" aria-hidden="true">Balance</span>
+                  <strong>{{ row.balance === null ? '—' : figure(row.balance) }}</strong>
+                </td>
+                <td role="cell" class="table-number">
+                  <span class="table-mobile-label" aria-hidden="true">APR</span>
+                  {{ row.aprBps === null ? '—' : row.aprBps / 100 + '%' }}
+                </td>
+                <td role="cell" class="table-number">
+                  <span class="table-mobile-label" aria-hidden="true">Scheduled payment</span>
+                  {{ (row.planned ?? row.minimum) === null ? '—' : figure(row.planned ?? row.minimum ?? 0) }}
+                </td>
+                <td role="cell" class="table-state payoff-state" [class.included]="ready(row)">{{ rowState(row) }}</td>
+                <td role="cell" class="table-actions">
+                  <button class="icon-button" type="button" [disabled]="comparing() || resource.saving()"
+                    [attr.aria-label]="'Edit payoff details for ' + row.name" (click)="edit(row)"><svg lucideIcon="edit"></svg></button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section class="payoff-planner" aria-labelledby="payoff-model-title">

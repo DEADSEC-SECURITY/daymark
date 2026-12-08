@@ -259,18 +259,18 @@
           </ul>
         </section>
       </div>
-      <footer class="goal-editor-footer">
+      <footer class="modal-footer">
         @if (editorError() || resource.error()) {
           <p class="form-error goal-editor-error" role="alert">{{ editorError() || resource.error() }}</p>
         }
         @if (confirmRemove()) {
           <p class="goal-delete-note">Remove this goal and its recorded contributions?</p>
-          <div class="goal-editor-actions">
+          <div class="modal-actions">
             <button class="button" type="button" [disabled]="resource.saving()" (click)="confirmRemove.set(false)">Keep goal</button>
             <button class="button danger" type="button" [disabled]="resource.saving()" (click)="remove(goal)">Remove goal</button>
           </div>
         } @else {
-          <div class="goal-editor-actions">
+          <div class="modal-actions">
             @if (goal.id) {
               <button class="text-action goal-delete" type="button" [disabled]="resource.saving()" (click)="confirmRemove.set(true)">
                 <svg lucideIcon="delete"></svg>Remove goal
