@@ -91,6 +91,8 @@ Use **Settings → MCP** to issue a token for the selected profile. Set `access`
 
 Tools that change records or open private notes and files require a read-and-write token. File uploads take base64 file data and use the same size and type limits as the web app. New bank links, sign-in, profile sharing, and credential management are browser workflows. MCP writes update Daymark's records. Bank syncing is a separate tool that requests data from linked providers.
 
+Use `list_manual_holdings` and `search_market_assets` for manual investment accounts. `save_manual_holding` takes the account ID, a UUID for the holding, and quantity. Money fields in the holding body are decimal currency amounts. Set `market_symbol` with `asset_type` of `equity` or `commodity`, or send `name` and `unit_price` for a manual value. `cost_basis` is the total amount paid for that position. `refresh_manual_market_quotes` refreshes listed positions and preserves values for any unavailable quotes.
+
 ## Browser workflows
 
 Category management uses POST /categories, PATCH or DELETE /categories/{category}, and POST /categories/{category}/move under the profile route. Rule management uses POST /rules, PUT or DELETE /rules/{rule}, and POST /rules/apply. Every mutation is owner-only. Invalid or cross-profile category and rule references are rejected. GET /rules/{rule}/preview returns a fingerprint and the matches for that rule. POST /rules/{rule}/apply accepts the fingerprint as `preview` and returns 409 if the matches or rule changed. Manual category choices and splits are preserved.

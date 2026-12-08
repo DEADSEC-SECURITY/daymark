@@ -10,6 +10,7 @@ import { InvestmentActivity } from './investment-activity';
 import { accountIcon } from './fixtures';
 import { dateLabel, money, type Account, type AccountSectionKind } from './finance';
 import { ManualEntry } from './manual-account';
+import { ManualHoldings } from './manual-holdings';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
@@ -27,7 +28,7 @@ const accountSections = [
 
 @Component({
   selector: 'daymark-accounts',
-  imports: [BalanceHistory, CardRewardEditor, InvestmentActivity, ManualEntry, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
+  imports: [BalanceHistory, CardRewardEditor, InvestmentActivity, ManualEntry, ManualHoldings, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
   template: `
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
@@ -107,7 +108,12 @@ const accountSections = [
         @if (store.isOwner() && isCreditCard(account)) {
           @for (card of [account]; track card.id) { <daymark-card-reward-editor [account]="card" /> }
         }
-        @if (account.hasInvestmentFeed && store.isOwner()) {
+        @if (account.isManual && account.hasInvestmentFeed && store.isOwner()) {
+          @for (manual of [account]; track manual.id) {
+            <daymark-manual-holdings [account]="manual" (changed)="refreshBalanceHistory()" />
+          }
+        }
+        @if (!account.isManual && account.hasInvestmentFeed && store.isOwner()) {
           @for (brokerage of [account]; track brokerage.id) {
             <daymark-investment-activity [accountId]="brokerage.id" (setup)="openInvestmentSetup()" />
           }

@@ -16,7 +16,7 @@ import { dateKey, errorText, minor } from './workflow-tools';
         <div class="manual-fields">
           <label>Type
             <daymark-select>
-              <select #kind (change)="liability.set(kind.value === 'credit' || kind.value === 'loan')">
+              <select #kind (change)="accountKind.set(kind.value)">
                 @if (!liabilityOnly()) {
                   <option value="other" selected>Cash / other</option>
                   <option value="checking">Checking</option>
@@ -32,10 +32,12 @@ import { dateKey, errorText, minor } from './workflow-tools';
           <label>Currency
             <input #currency value="USD" type="text" minlength="3" maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" autocapitalize="characters" required>
           </label>
-          <label>{{ liabilityOnly() || liability() ? 'Balance owed' : 'Opening balance' }} <input #balance value="0.00" type="text" inputmode="decimal" required></label>
+          <label>{{ liabilityOnly() || liability() ? 'Balance owed' : accountKind() === 'investment' ? 'Opening cash balance' : 'Opening balance' }} <input #balance value="0.00" type="text" inputmode="decimal" required></label>
           <label>Opening date <input #date type="date" [value]="today" min="1900-01-01" [max]="today" required></label>
         </div>
-        <p class="secondary">{{ liabilityOnly() || liability() ? 'Enter a positive amount for the balance you owe.' : 'Use the balance before any transactions you plan to enter from this date onward.' }}</p>
+        <p class="secondary">{{ liabilityOnly() || liability() ? 'Enter a positive amount for the balance you owe.'
+          : accountKind() === 'investment' ? 'Enter uninvested cash. You can add your existing holdings after creating the account.'
+          : 'Use the balance before any transactions you plan to enter from this date onward.' }}</p>
         @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
         <div class="modal-actions">
           <button type="button" class="button" [disabled]="saving()" (click)="closed.emit()">Cancel</button>
@@ -50,7 +52,8 @@ export class ManualAccount {
   private readonly requestId = crypto.randomUUID();
   readonly today = dateKey();
   readonly liabilityOnly = input(false);
-  readonly liability = signal(false);
+  readonly accountKind = signal('other');
+  readonly liability = computed(() => this.accountKind() === 'credit' || this.accountKind() === 'loan');
   readonly saving = signal(false);
   readonly error = signal('');
   readonly closed = output<void>();

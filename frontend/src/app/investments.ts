@@ -11,6 +11,7 @@ interface Holding {
   id: string; account: string; accountName: string; symbol: string; description: string; currency: string;
   quantity: string; quote: string | null; marketValue: string; costBasis: string | null;
   unrealizedPnl: string | null; asOf: string;
+  pricing?: 'manual' | 'market'; assetType?: 'equity' | 'commodity' | 'custom';
 }
 interface Point { date: string; balance: number; }
 interface Portfolio {
@@ -22,7 +23,7 @@ interface Portfolio {
   unrealized: Record<string, string>;
   tradeCount: number;
   earliestTrade: string | null;
-  coverage: {account: string; name: string; holdingsDate: string | null; tradesThrough: string | null; issue: string | null}[];
+  coverage: {account: string; name: string; manual: boolean; holdingsDate: string | null; tradesThrough: string | null; issue: string | null}[];
 }
 interface Company {
   companyName: string; sector?: string; industry?: string; exchangeFullName?: string;
@@ -46,6 +47,7 @@ export default class Investments {
   readonly companyLoading = signal(false);
   readonly detail = new WorkflowResource<Portfolio>(this.store, () => this.path());
   readonly accounts = computed(() => this.store.profile().accounts.filter(account => account.hasInvestmentFeed));
+  readonly manualAccount = computed(() => this.accounts().find(account => account.isManual && (!this.account() || account.id === this.account())));
   readonly data = this.detail.data;
   readonly currencies = computed(() => Object.keys(this.data()?.history ?? {}).sort());
   readonly currency = computed(() => this.currencies().includes(this.chartCurrency()) ? this.chartCurrency() : this.currencies()[0] ?? 'USD');

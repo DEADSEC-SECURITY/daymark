@@ -5,9 +5,9 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
-from .db import Account, BankItem, InvestmentSnapshot, InvestmentTrade
+from .db import MANUAL_SOURCE, Account, BankItem, InvestmentSnapshot, InvestmentTrade
 from .security import require_profile
 
 
@@ -148,9 +148,12 @@ def mount_investments(app, Database, ReadUser):
     def read(profile_id: str, account_id: str, db: Database, user: ReadUser, offset: int = Query(0, ge=0)):
         require_profile(db, user, profile_id, owner=True)
         account = db.scalar(select(Account).join(BankItem, BankItem.id == Account.item_id).where(
-            Account.id == account_id, Account.profile_id == profile_id, BankItem.environment == "ibkr"))
+            Account.id == account_id, Account.profile_id == profile_id, or_(
+                BankItem.environment == "ibkr", and_(BankItem.environment == MANUAL_SOURCE,
+                    Account.kind == "investment", Account.provider_subtype.is_(None)),
+            )))
         if account is None:
-            raise HTTPException(404, "Interactive Brokers account not found")
+            raise HTTPException(404, "Investment account not found")
         state = db.get(InvestmentSnapshot, (profile_id, account_id))
         rows = list(db.scalars(select(InvestmentTrade).where(
             InvestmentTrade.profile_id == profile_id, InvestmentTrade.account_id == account_id,

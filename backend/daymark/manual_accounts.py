@@ -72,8 +72,12 @@ def apply_balance_change(db, account, day, amount):
                .values(balance=BalanceSnapshot.balance + amount)
                .execution_options(synchronize_session=False))
     if previous.date != day:
-        db.add(BalanceSnapshot(profile_id=account.profile_id, account_id=account.id, date=day,
-                               balance=previous.balance + amount, currency=account.currency, source=MANUAL_SOURCE))
+        closing = db.get(BalanceSnapshot, (account.profile_id, account.id, day))
+        if closing is None:
+            db.add(BalanceSnapshot(profile_id=account.profile_id, account_id=account.id, date=day,
+                                   balance=previous.balance + amount, currency=account.currency, source=MANUAL_SOURCE))
+        else:
+            closing.balance, closing.currency, closing.source = previous.balance + amount, account.currency, MANUAL_SOURCE
     account.balance += amount
 
 
