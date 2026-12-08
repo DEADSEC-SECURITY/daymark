@@ -79,7 +79,7 @@ const accountSections = [
           }
         </div>
         @if (store.isOwner() && nameEdit()?.id === account.id) {
-          <form class="form-stack account-rename" (submit)="$event.preventDefault(); saveName(account.id, name.value)">
+          <form class="form-stack account-rename" data-defer-pwa-update (submit)="$event.preventDefault(); saveName(account.id, name.value)">
             <label for="account-nickname">Account name</label>
             <input id="account-nickname" #name type="text" maxlength="120" [value]="account.name" autocomplete="off">
             <div class="inline-actions">

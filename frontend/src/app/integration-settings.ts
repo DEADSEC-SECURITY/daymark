@@ -68,14 +68,14 @@ class CopyField {
       </div>
       <h3>{{ config.plural }}</h3>
       @if (store.live) {
-        <form class="integration-form" (submit)="create($event, label)">
+        <form class="integration-form" [attr.data-defer-pwa-update]="busy() ? '' : null" (submit)="create($event, label)">
           <label class="form-stack">{{ isApi ? 'Key name' : 'Token name' }}
-            <input #label required maxlength="80" [placeholder]="config.example" autocomplete="off">
+            <input #label required maxlength="80" [placeholder]="config.example" autocomplete="off" data-pwa-draft>
           </label>
           <button type="submit" class="button primary" [disabled]="busy() || loading()">Create {{ config.name }}</button>
         </form>
         @if (issued(); as credential) {
-          <div class="integration-issued">
+          <div class="integration-issued" data-defer-pwa-update>
             <p class="secondary">Copy this {{ config.name }} now. Daymark displays it once. It expires {{ credential.expiresAt | date:'mediumDate' }}.</p>
             <daymark-copy-field fieldId="issued-credential" [label]="config.name" [value]="credential.secret" />
             <button type="button" class="text-action" (click)="oneTime.set(null)">Hide {{ isApi ? 'key' : 'token' }}</button>

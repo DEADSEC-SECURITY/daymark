@@ -190,7 +190,7 @@
 </ng-template>
 
 <ng-template #limitEditor let-row="row" let-kind="kind">
-  <form class="form-stack budget-edit" (submit)="$event.preventDefault(); saveBudget(row.id, target.value, kind)">
+  <form class="form-stack budget-edit" data-defer-pwa-update (submit)="$event.preventDefault(); saveBudget(row.id, target.value, kind)">
     <label [attr.for]="'limit-' + row.id">{{ kind === 'income' ? 'Monthly target' : 'Monthly limit' }} ({{ currency() }})</label>
     <input [id]="'limit-' + row.id" #target inputmode="decimal" maxlength="12" [value]="editor()?.value ?? ''">
     @if (kind === 'expense') {

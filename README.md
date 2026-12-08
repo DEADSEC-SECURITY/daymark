@@ -174,7 +174,7 @@ See [receipt storage](backend/README.md#receipt-storage) for bucket permissions 
 
 Run `npm run build` and serve `frontend/dist/daymark/browser/` over HTTPS. Route app pages to `index.html` and proxy `/api/*` and `/mcp` to FastAPI on the same origin. Update `DAYMARK_ORIGIN` and the Authentik redirect URI to match. Keep PostgreSQL and the broker private.
 
-Use your browser’s **Install** or **Add to Home Screen** option. Serve `ngsw.json` and `ngsw-worker.js` with revalidation so installed clients can check for updates. The offline cache contains the interface and static assets. Signing in, reading the latest balances, and syncing banks require a connection.
+Use your browser’s **Install** or **Add to Home Screen** option. While Daymark is open, it checks for updates about once a minute and when you return to the app or reconnect. Once the new build is ready, Daymark refreshes automatically after you finish any open edit. Serve `ngsw.json`, `ngsw-worker.js`, and `index.html` with revalidation so clients can discover releases. The offline cache contains the interface and static assets. Signing in, reading the latest balances, and syncing banks require a connection.
 
 For read-only agent access, see [Hermes setup](backend/README.md#hermes) and the [API contract](backend/API.md).
 

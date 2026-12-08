@@ -4,6 +4,7 @@ import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
 import { iconProviders } from './app/icon';
 import { PreviewStore } from './app/preview-store';
+import { PwaUpdates } from './app/pwa-updates';
 import { Shell } from './app/shell';
 
 @Component({ selector: 'daymark-root', imports: [RouterOutlet], template: '<router-outlet />' })
@@ -17,6 +18,7 @@ bootstrapApplication(Daymark, {
       registrationStrategy: 'registerWhenStable:10000',
     }),
     provideAppInitializer(() => inject(PreviewStore).initialize()),
+    provideAppInitializer(() => inject(PwaUpdates).start()),
     provideRouter([
       { path: 'sign-in', title: 'Sign in · Daymark', loadComponent: () => import('./app/sign-in') },
       {

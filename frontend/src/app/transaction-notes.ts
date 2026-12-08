@@ -12,7 +12,7 @@ interface Details { note: string | null; photos: string[] }
       <h3>Notes &amp; receipts</h3>
       @if (details(); as entry) {
         @if (editing()) {
-          <form class="form-stack" (submit)="$event.preventDefault(); saveNote(noteText.value)">
+          <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); saveNote(noteText.value)">
             <label for="transaction-note">Note</label>
             <textarea id="transaction-note" #noteText rows="3" maxlength="4000" [value]="entry.note ?? ''"></textarea>
             <div class="inline-actions">

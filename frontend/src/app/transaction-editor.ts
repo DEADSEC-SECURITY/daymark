@@ -31,7 +31,7 @@ interface Part { key: number; categoryId: string; amount: string }
             {{ row().reviewStatus === 'needs_review' ? 'Mark reviewed' : 'Flag for review' }}</button>
         </div>
         @if (editing() === 'details') {
-          <form class="form-stack workflow-form" (submit)="saveDetails($event, merchant.value, tags.value)">
+          <form class="form-stack workflow-form" data-defer-pwa-update (submit)="saveDetails($event, merchant.value, tags.value)">
             <label class="workflow-field">Merchant name <input #merchant maxlength="120" [value]="row().merchant"></label>
             @if (row().merchantOverride) { <p class="secondary">Original merchant {{ row().originalMerchant }}</p> }
             <label class="workflow-field">Tags <input #tags [value]="(row().tags ?? []).join(', ')" placeholder="Separate tags with commas"></label>
@@ -44,7 +44,7 @@ interface Part { key: number; categoryId: string; amount: string }
           </form>
         }
         @if (editing() === 'splits') {
-          <form #splitForm class="form-stack workflow-form" (submit)="saveSplits($event, splitForm)">
+          <form #splitForm class="form-stack workflow-form" data-defer-pwa-update (submit)="saveSplits($event, splitForm)">
             <p class="secondary">Split {{ money(row().amount, true, row().currency) }} between categories. Enter each portion as a positive amount.</p>
             @for (part of parts(); track part.key; let i = $index) {
               <div class="split-part">
