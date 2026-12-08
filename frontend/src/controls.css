@@ -1,0 +1,149 @@
+:root {
+  --field-height: 44px;
+  --control-radius: 8px;
+  --button-height: 40px;
+  --icon-button-size: 34px;
+  --control-hover: #efedeb;
+  --control-danger: #a23a2d;
+}
+
+:where(button, input, select, textarea) { font: inherit; color: inherit; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+
+:where(input:not([type]), input:is([type="text"], [type="search"], [type="email"],
+  [type="password"], [type="url"], [type="tel"], [type="number"], [type="date"],
+  [type="month"], [type="file"]), textarea, daymark-select > select) {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--field-height);
+  padding: 9px 12px;
+  border: 1px solid var(--strong-line);
+  border-radius: var(--control-radius);
+  background: var(--panel);
+  color: inherit;
+  font-size: var(--field-font-size, 1rem);
+  font-weight: var(--field-font-weight, 450);
+
+  &:is(:disabled, [readonly]) {
+    background: var(--background);
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  &:disabled { cursor: not-allowed; }
+  &:is([aria-invalid="true"], :user-invalid) { border-color: var(--control-danger); }
+  &::placeholder { color: var(--muted); opacity: 1; }
+}
+
+textarea { min-block-size: var(--textarea-height, 66px); resize: vertical; }
+input:is([type="checkbox"], [type="radio"]) { accent-color: var(--teal); }
+
+input:is([type="date"], [type="month"]) {
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+
+input:is([type="date"], [type="month"])::-webkit-date-and-time-value { text-align: start; }
+input:is([type="date"], [type="month"]):not(:disabled):not([readonly])::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-block-size: var(--button-height);
+  padding: 7px 14px;
+  border: 1px solid var(--action-border, var(--strong-line));
+  border-radius: var(--control-radius);
+  background: var(--action-background, var(--panel));
+  color: var(--action-text, var(--ink));
+  font-weight: 555;
+  white-space: nowrap;
+}
+
+.button.primary {
+  --action-background: var(--teal);
+  --action-border: var(--teal);
+  --action-text: white;
+  --action-hover: var(--teal-dark);
+}
+
+.button.soft-primary {
+  --action-background: var(--teal-soft);
+  --action-border: var(--teal-soft);
+  --action-hover: #d0e8e1;
+}
+
+.button.danger {
+  --action-background: var(--control-danger);
+  --action-border: var(--control-danger);
+  --action-text: white;
+  --action-hover: #873025;
+}
+
+.button:where(:not(:disabled)):hover { background: var(--action-hover, var(--control-hover)); }
+.button svg { inline-size: 20px; block-size: 20px; }
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--icon-button-size);
+  min-block-size: var(--icon-button-size);
+  padding: 5px;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--ink);
+}
+
+.icon-button:where(:not(:disabled)):hover { background: var(--control-hover); }
+
+.text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 28px;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--teal-dark);
+  font-weight: 500;
+}
+
+.text-action:where(:not(:disabled)):hover { text-decoration: underline; }
+.text-action svg { inline-size: 19px; block-size: 19px; }
+
+.segments {
+  display: inline-flex;
+  align-items: stretch;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--background);
+}
+
+.segments button {
+  min-block-size: 32px;
+  padding: 4px 11px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  font-size: .87rem;
+  white-space: nowrap;
+}
+
+.segments button:where(:not(:disabled)):hover { background: var(--control-hover); }
+.segments button[aria-pressed="true"] {
+  border-color: var(--line);
+  background: var(--teal-soft);
+  color: var(--teal-dark);
+  font-weight: 620;
+}
+
+@media (max-width: 640px) {
+  :root { --button-height: 44px; }
+}

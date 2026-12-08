@@ -1,4 +1,5 @@
 import { FormSelect } from './form-select';
+import { FormSwitch } from './form-switch';
 import { Component, effect, inject, signal } from '@angular/core';
 import { Icon } from './icon';
 import { Categories } from './categories';
@@ -11,7 +12,7 @@ interface RulePreview { preview: string; count: number; categoryId: string; rows
 
 @Component({
   selector: 'daymark-category-settings',
-  imports: [FormSelect, Modal, Categories, Icon],
+  imports: [FormSelect, FormSwitch, Modal, Categories, Icon],
   template: `
       <div class="settings-layout">
         <daymark-categories />
@@ -31,9 +32,9 @@ interface RulePreview { preview: string; count: number; categoryId: string; rows
                   @if (rule.fromCorrection) { <p class="secondary">Saved from a correction</p> }
                 </div>
                 <div class="rule-actions">
-                  <button type="button" class="rule-switch" role="switch" [attr.aria-checked]="rule.enabled"
-                    [attr.aria-label]="'Rule for ' + rule.phrase" [title]="rule.enabled ? 'Turn rule off' : 'Turn rule on'"
-                    (click)="toggleRule(rule)"><span>{{ rule.enabled ? 'On' : 'Off' }}</span><i></i></button>
+                  <button daymarkSwitch [checked]="rule.enabled"
+                    [attr.aria-label]="'Rule for ' + (rule.phrase || 'account or amount')"
+                    [title]="rule.enabled ? 'Turn rule off' : 'Turn rule on'" (click)="toggleRule(rule)"></button>
                   <button type="button" class="icon-button setting-icon-button" [attr.aria-label]="'Edit rule for ' + rule.phrase"
                     [title]="'Edit rule for ' + rule.phrase" (click)="open(rule)"><svg lucideIcon="edit"></svg></button>
                   <button type="button" class="icon-button setting-icon-button delete-icon" [attr.aria-label]="'Delete rule for ' + rule.phrase"

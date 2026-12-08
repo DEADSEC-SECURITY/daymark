@@ -48,8 +48,6 @@
 .debt-document-editor :is(.workflow-list, .panel-heading), .debt-document-queue { margin: 0; }
 .debt-document-queue > li { padding-block: 5px; }
 .repayment-form { padding: 12px; border: 1px solid var(--line); border-radius: 8px; margin-top: 0; }
-.workflow-field textarea { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--strong-line);
-  border-radius: 8px; background: var(--panel); resize: vertical; }
 @media (max-width: 520px) {
   .debt-row { gap: 7px; }
   .debt-row > svg { display: none; }

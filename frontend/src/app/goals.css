@@ -73,12 +73,11 @@
 .goal-editor-basics, .goal-editor-funding { min-width: 0; padding: 22px 24px; }
 .goal-editor-basics { display: grid; align-content: start; gap: 14px; }
 .goal-editor h3 { font-size: 1rem; letter-spacing: -.015em; }
-.goal-editor .workflow-field input { min-height: 42px; border-radius: 8px; }
 .goal-field-caption { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
 .goal-field-caption small { font-weight: 450; }
 .goal-money-field { position: relative; }
 .goal-money-field input { padding-inline-end: 54px; font-variant-numeric: tabular-nums; }
-.goal-money-field > span { position: absolute; inset: auto 10px 0 auto; height: 42px; display: grid; align-items: center;
+.goal-money-field > span { position: absolute; inset: auto 10px 0 auto; height: var(--field-height); display: grid; align-items: center;
   color: var(--muted); pointer-events: none; font-size: .75rem; font-weight: 600; }
 .goal-currencies { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .goal-currencies legend { margin-bottom: 5px; padding: 0; font-size: .85rem; font-weight: 580; }
