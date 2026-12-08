@@ -15,6 +15,7 @@ from xml.etree import ElementTree
 from sqlalchemy import func, select
 
 from .db import Account, BalanceSnapshot, BankItem, Profile, now
+from .investments import save_investments
 from .ledger import money_minor, sync_item
 
 IBKR_SOURCE = "ibkr"
@@ -152,6 +153,7 @@ def save_valuations(db, item, entries):
                                    balance=entry.balance, currency=entry.currency, source=IBKR_SOURCE))
         elif snapshot.source == IBKR_SOURCE:
             snapshot.balance, snapshot.currency = entry.balance, entry.currency
+    return accounts
 
 
 def sync_connection(factory, plaid, item_id):
@@ -178,7 +180,8 @@ def sync_connection(factory, plaid, item_id):
     failure = None
     try:
         args = json.loads(plaid.open(credential))
-        entries = valuations(report(args["token"], args["query"]))
+        document = report(args["token"], args["query"])
+        entries = valuations(document)
     except FlexError as error:
         failure = error
     with factory.begin() as db:
@@ -189,7 +192,8 @@ def sync_connection(factory, plaid, item_id):
             return False
         if failure is None:
             try:
-                save_valuations(db, item, entries)
+                accounts = save_valuations(db, item, entries)
+                save_investments(db, document, accounts, entries)
             except FlexError as error:
                 failure = error
         if failure is not None:

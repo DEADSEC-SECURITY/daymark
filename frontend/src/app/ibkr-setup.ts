@@ -20,6 +20,18 @@ import { PreviewStore } from './preview-store';
     </ol>
     <a class="button ibkr-help" href="https://www.interactivebrokers.com/docs/web-api/flex-web-service/client-portal-configuration"
       target="_blank" rel="noopener noreferrer"><svg lucideIcon="book-open"></svg>Official IBKR setup guide</a>
+    <details class="ibkr-investment-setup">
+      <summary>Add holdings and trades to the report</summary>
+      <p>Edit the same <b>Activity Flex Query</b> in Client Portal and keep your existing NAV settings and account selection.</p>
+      <ul>
+        <li><b>Open Positions</b> · Choose <b>Summary</b>. Include Account ID, Currency, Symbol, Description, Conid,
+          Quantity, Mark Price, Position Value, Cost Basis Money, FIFO Unrealized PNL, Side, and Level of Detail.</li>
+        <li><b>Trades</b> · Choose <b>Executions</b>. Include Account ID, Currency, Symbol, Description, Trade ID,
+          Trade Date, Buy/Sell, Quantity, Trade Price, Net Cash, Realized PNL, and Level of Detail.</li>
+      </ul>
+      <p>Choose <b>Last 30 Calendar Days</b> for recent trade history. Save the report, then select <b>Sync now</b> under
+        <b>Accounts → Connections</b>. Your existing Query ID and token still work.</p>
+    </details>
     @if (store.live) {
       <form class="form-stack ibkr-form" autocomplete="off"
           (submit)="$event.preventDefault(); save(query.value, token.value)">
@@ -49,6 +61,9 @@ import { PreviewStore } from './preview-store';
     .ibkr-steps li { padding-inline-start: 3px; }
     .ibkr-steps a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
     .ibkr-help { margin-block: 0 17px; }
+    .ibkr-investment-setup { margin: 0 0 17px; color: var(--muted); line-height: 1.5; }
+    .ibkr-investment-setup summary { color: var(--ink); cursor: pointer; font-weight: 600; }
+    .ibkr-investment-setup p, .ibkr-investment-setup ul { margin-top: 8px; }
     .ibkr-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
     .ibkr-form > :not(label) { grid-column: 1 / -1; }
     .ibkr-actions { margin-top: 9px; }

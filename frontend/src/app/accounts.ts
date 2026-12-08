@@ -6,6 +6,7 @@ import { BalanceHistory } from './balance-history';
 import { CardRewardEditor } from './card-reward-editor';
 import { isCreditCard } from './card-rewards';
 import { Icon } from './icon';
+import { InvestmentActivity } from './investment-activity';
 import { accountIcon } from './fixtures';
 import { dateLabel, money, type Account, type AccountSectionKind } from './finance';
 import { ManualEntry } from './manual-account';
@@ -26,7 +27,7 @@ const accountSections = [
 
 @Component({
   selector: 'daymark-accounts',
-  imports: [BalanceHistory, CardRewardEditor, ManualEntry, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
+  imports: [BalanceHistory, CardRewardEditor, InvestmentActivity, ManualEntry, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
   template: `
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
@@ -106,6 +107,11 @@ const accountSections = [
         @if (store.isOwner() && isCreditCard(account)) {
           @for (card of [account]; track card.id) { <daymark-card-reward-editor [account]="card" /> }
         }
+        @if (account.hasInvestmentFeed && store.isOwner()) {
+          @for (brokerage of [account]; track brokerage.id) {
+            <daymark-investment-activity [accountId]="brokerage.id" (setup)="openInvestmentSetup()" />
+          }
+        } @else {
         <h3>{{ isCreditCard(account) ? 'Recent card activity' : 'Recent activity' }}</h3>
         @if (activity().length) {
           <ul class="account-activity">
@@ -121,6 +127,7 @@ const accountSections = [
         }
         @if (activity().length || account.isManual) {
           <a class="text-action" routerLink="/transactions" [queryParams]="{account: account.id}">View transactions <svg lucideIcon="arrow-right"></svg></a>
+        }
         }
         @if (store.live) { <daymark-balance-history [accountId]="account.id" /> }
       }
@@ -202,6 +209,13 @@ export default class Accounts {
   }
 
   timestamp(value: string): string { return new Date(value).toLocaleString(); }
+
+  openInvestmentSetup(): void {
+    const connection = this.store.bankStatus().find(item => item.environment === 'ibkr');
+    if (!connection) return;
+    if (this.phoneLayout()) this.selection.set(null);
+    this.shell.openConnection(connection);
+  }
 
   refreshBalanceHistory(): void {
     const history = this.balanceHistory();

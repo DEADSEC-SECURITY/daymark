@@ -366,7 +366,8 @@ def account_json(account, item):
             "mask": account.mask or "", "kind": account.kind,
             "balance": account.balance, "currency": account.currency, "isCreditCard": is_credit_card(account),
             "isCrypto": account.provider_subtype in {"crypto exchange", "non-custodial wallet"},
-            "isManual": item.environment == MANUAL_SOURCE}
+            "isManual": item.environment == MANUAL_SOURCE,
+            **({"hasInvestmentFeed": True} if item.environment == "ibkr" else {})}
 
 
 def transaction_json(row, *, include_import_details=False):
