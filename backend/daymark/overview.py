@@ -1,9 +1,11 @@
 from collections import defaultdict
 from datetime import timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import and_, func, or_, select
 
 from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Transaction, now
+from .fx import reference_rates
 from .ledger import transaction_json
 from .recurring import list_series, upcoming
 from .review import needs_review_condition
@@ -47,12 +49,54 @@ def history(db, profile_id, today):
     return series
 
 
+def converted_total(values, rates, base):
+    amount = sum((Decimal(balance) * rates[base] / rates[currency] for currency, balance in values.items()), Decimal(0))
+    return int(amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def combined_net_worth(db, profile_id, today, native_history):
+    assets, liabilities = defaultdict(int), defaultdict(int)
+    currencies = set()
+    for currency, kind, balance in db.execute(select(Account.currency, Account.kind, Account.balance).where(
+        Account.profile_id == profile_id, Account.balance.is_not(None),
+    )):
+        currencies.add(currency)
+        group = liabilities if kind in {"credit", "loan"} else assets
+        group[currency] += balance
+    if len(currencies) < 2:
+        return None
+
+    base = next((currency for currency in ("USD", "EUR") if currency in currencies), min(currencies))
+    table = reference_rates(today)
+    current = table.reference(today, currencies)
+    if current is None:
+        return None
+    rate_date, rates = current
+    cash = converted_total(assets, rates, base)
+    cards = converted_total(liabilities, rates, base)
+
+    changes = defaultdict(dict)
+    for currency in currencies:
+        for point in native_history.get(currency, []):
+            changes[point["date"]][currency] = point["balance"]
+    balances, points = {}, []
+    for day, daily in sorted(changes.items()):
+        balances.update(daily)
+        if currencies <= balances.keys():
+            reference = table.reference(day, currencies)
+            if reference:
+                points.append({"date": day, "balance": converted_total(balances, reference[1], base)})
+    return {"currency": base, "cash": cash, "cards": cards, "netWorth": cash - cards,
+            "rateDate": rate_date, "history": points}
+
+
 def mount_overview_routes(app, Database, ReadUser):
     @app.get("/api/profiles/{profile_id}/overview-insights")
     def insights(profile_id: str, db: Database, user: ReadUser):
         profile = require_profile(db, user, profile_id)
         today = now().date()
-        result = {"history": history(db, profile_id, today),
+        native_history = history(db, profile_id, today)
+        result = {"history": native_history, "combined": combined_net_worth(db, profile_id, today, native_history),
                   "events": upcoming(list_series(db, profile_id), today, today + timedelta(days=30))[:5],
                   "review": None}
         if profile.owner_id == user.id:

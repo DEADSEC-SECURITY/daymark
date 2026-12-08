@@ -20,7 +20,7 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
       </div>
       <div class="plot" (pointermove)="updatePoint($event)">
         <svg viewBox="0 0 1000 184" preserveAspectRatio="none" role="img"
-          [attr.aria-label]="'Net worth ends at ' + money(netWorth(), false, currency())">
+          [attr.aria-label]="'Net worth ends at ' + money(history()?.at(-1)?.balance ?? netWorth(), false, currency())">
           <defs>
             <linearGradient id="worth-fill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stop-color="#489775" stop-opacity=".26" />

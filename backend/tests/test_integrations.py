@@ -1566,3 +1566,64 @@ async def test_ibkr_sync_imports_two_balances_without_exposing_token(runtime, mo
         snapshot = (await client.get(profile + "/snapshot")).json()
         assert len(snapshot["accounts"]) == 2
         assert snapshot["connections"][0]["status"] == "reconnect"
+
+
+@pytest.mark.asyncio
+async def test_overview_combines_native_currencies_at_dated_reference_rates(runtime, monkeypatch):
+    from decimal import Decimal
+
+    from daymark import overview
+    from daymark.fx import ReferenceRates
+
+    settings, factory = runtime
+    owner = login(runtime, "owner")
+    today = now().date()
+    first, second, third, latest = [today - timedelta(days=offset) for offset in (4, 3, 2, 1)]
+    table = ReferenceRates({
+        first: {"EUR": Decimal(1), "USD": Decimal("1.10")},
+        second: {"EUR": Decimal(1), "USD": Decimal("1.25")},
+        latest: {"EUR": Decimal(1), "USD": Decimal("1.40")},
+    })
+    monkeypatch.setattr(overview, "reference_rates", lambda _: table)
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="ibkr", provider_id="multi-currency", institution="Sample",
+                        token_ciphertext="fixture-data")
+        db.add(item)
+        db.flush()
+        for key, kind, currency, snapshots in (
+            ("checking", "checking", "USD", [(first, 30000), (third, 40000)]),
+            ("card", "credit", "USD", [(first, 6000), (latest, 7000)]),
+            ("personal", "investment", "EUR", [(second, 12000), (latest, 12100)]),
+            ("research", "investment", "EUR", [(second, 8000)]),
+        ):
+            account = Account(profile_id=owner[2], item_id=item.id, provider_id=key, name=key,
+                              kind=kind, currency=currency, balance=snapshots[-1][1])
+            db.add(account)
+            db.flush()
+            for day, balance in snapshots:
+                db.add(BalanceSnapshot(profile_id=owner[2], account_id=account.id, date=day, balance=balance,
+                                       currency=currency, source="ibkr"))
+
+    url = f"/api/profiles/{owner[2]}/overview-insights"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        response = await client.get(url)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["combined"] == {
+            "currency": "USD", "cash": 68140, "cards": 7000, "netWorth": 61140, "rateDate": latest.isoformat(),
+            "history": [
+                {"date": second.isoformat(), "balance": 49000},
+                {"date": third.isoformat(), "balance": 59000},
+                {"date": latest.isoformat(), "balance": 61140},
+            ],
+        }
+        assert data["history"]["EUR"][-1]["balance"] == 20100
+        assert data["history"]["USD"][-1]["balance"] == 33000
+
+        monkeypatch.setattr(overview, "reference_rates", lambda _: ReferenceRates({
+            today - timedelta(days=8): {"EUR": Decimal(1), "USD": Decimal("1.25")},
+        }))
+        fallback = (await client.get(url)).json()
+        assert fallback["combined"] is None
+        assert fallback["history"] == data["history"]
