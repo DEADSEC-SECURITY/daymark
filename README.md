@@ -141,9 +141,11 @@ Go to **Accounts → Add account → Manual account** and enter the opening bala
 
 ## Track a refund
 
-Open a posted purchase in **Transactions** and choose **Track a refund**. Enter the full or partial amount you expect. Add a statement name if the refund may appear under a different merchant label.
+Open a posted purchase in **Transactions** and choose **Track a refund**. Enter the full or partial amount you expect.
 
 Daymark links a posted credit automatically when the account, currency, merchant evidence, and outstanding amount identify one matching purchase within 180 days. Different amounts, amount-only matches, and competing purchases appear under **Possible refunds**. Use **Link refund** to confirm a credit or **Dismiss** to remove it from the suggestions. The purchase shows amounts returned and still due, with links to the individual credits. Each credit links back to its purchase.
+
+If the credit has already posted, choose **Link a transaction** to find it by amount, merchant, statement text, or account. You can select a credit in the same currency from another account in your profile.
 
 ## Import from Monarch
 

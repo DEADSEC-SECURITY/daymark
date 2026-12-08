@@ -1,15 +1,16 @@
 """Reconcile expected refunds without changing the underlying ledger entries."""
 
+import re
 from collections import Counter
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.orm import raiseload
 
-from .db import Category, RefundExpectation, RefundMatch, Transaction
+from .db import Account, Category, RefundExpectation, RefundMatch, Transaction
 from .ledger import normalize
 from .security import lock_owned_profile, require_profile
 
@@ -24,7 +25,6 @@ NON_REFUND_CATEGORIES = {"INCOME_WAGES", "INCOME_UNEMPLOYMENT", "TRANSFER_IN", "
 
 class RefundInput(BaseModel):
     expected: int = Field(strict=True, gt=0)
-    merchant_hint: str = Field(default="", max_length=120)
 
 
 class RefundDecision(BaseModel):
@@ -45,15 +45,26 @@ def purchase_eligible(db, row):
     return row.amount < 0 and not row.pending and not row.transfer and not (category and category.kind == "transfer")
 
 
-def usable_credit(db, expense, credit):
+def can_link_credit(db, expense, credit):
     memo = normalize(credit.description[:500]) + " " + normalize(credit.merchant)
     category = db.get(Category, credit.category_id) if credit.category_id else None
-    return (credit.amount > 0 and not credit.pending and not credit.transfer
+    return (credit.profile_id == expense.profile_id and credit.currency == expense.currency
+            and credit.amount > 0 and not credit.pending and not credit.transfer
             and not (category and category.kind == "transfer")
-            and credit.account_id == expense.account_id and credit.currency == expense.currency
-            and credit.date >= expense.date and credit.plaid_detail not in NON_REFUND_CATEGORIES
+            and credit.plaid_detail not in NON_REFUND_CATEGORIES
             and credit.plaid_primary not in NON_REFUND_CATEGORIES
             and not any(label in memo for label in NON_REFUND_PHRASES))
+
+
+def usable_credit(db, expense, credit):
+    return (credit.account_id == expense.account_id and credit.date >= expense.date
+            and can_link_credit(db, expense, credit))
+
+
+def valid_match(db, expense, link, credit):
+    if link.state == "confirmed":
+        return can_link_credit(db, expense, credit)
+    return usable_credit(db, expense, credit)
 
 
 def brand_words(text):
@@ -87,13 +98,20 @@ def matches(db, expense):
     ).order_by(Transaction.date, Transaction.id)))
 
 
-def credit_query(expense):
+def posted_credits(expense):
     return (select(Transaction).options(raiseload(Transaction.splits))
             .outerjoin(Category, and_(Category.profile_id == Transaction.profile_id, Category.id == Transaction.category_id))
-            .where(Transaction.profile_id == expense.profile_id, Transaction.account_id == expense.account_id,
-                   Transaction.currency == expense.currency, Transaction.date >= expense.date, Transaction.amount > 0,
-                   Transaction.pending.is_(False), Transaction.transfer.is_(False),
-                   or_(Category.id.is_(None), Category.kind != "transfer")))
+            .where(Transaction.profile_id == expense.profile_id, Transaction.currency == expense.currency,
+                   Transaction.amount > 0, Transaction.pending.is_(False), Transaction.transfer.is_(False),
+                   or_(Category.id.is_(None), Category.kind != "transfer"),
+                   or_(Transaction.plaid_primary.is_(None), Transaction.plaid_primary.not_in(NON_REFUND_CATEGORIES)),
+                   or_(Transaction.plaid_detail.is_(None), Transaction.plaid_detail.not_in(NON_REFUND_CATEGORIES)),
+                   *(~field.icontains(phrase, autoescape=True)
+                     for field in (Transaction.description, Transaction.merchant) for phrase in NON_REFUND_PHRASES)))
+
+
+def credit_query(expense):
+    return posted_credits(expense).where(Transaction.account_id == expense.account_id, Transaction.date >= expense.date)
 
 
 def suggestions(db, expense, tracking, returned):
@@ -131,7 +149,7 @@ def reconcile_refunds(db, profile_id, account_ids):
             continue
         valid = []
         for link, credit in linked:
-            if usable_credit(db, expense, credit):
+            if valid_match(db, expense, link, credit):
                 valid.append(credit)
             else:
                 db.delete(link)
@@ -152,24 +170,54 @@ def summary(row):
             "amount": row.amount, "currency": row.currency}
 
 
+def available_credits(db, expense, tracking, query, offset, limit):
+    returned = sum(credit.amount for link, credit in matches(db, expense) if valid_match(db, expense, link, credit))
+    linked = select(RefundMatch.credit_id).where(
+        RefundMatch.profile_id == expense.profile_id, RefundMatch.state != "dismissed",
+    )
+    credits = posted_credits(expense).add_columns(Account).join(Account, and_(
+        Account.profile_id == Transaction.profile_id, Account.id == Transaction.account_id,
+    )).where(Transaction.id.not_in(linked), Transaction.amount <= -expense.amount - returned)
+    term = query.strip()
+    if term:
+        fields = (Transaction.merchant, Transaction.merchant_override, Transaction.description, Account.name, Account.nickname)
+        filters = [column.icontains(term, autoescape=True) for column in fields]
+        amount = re.fullmatch(r"\$?([0-9,]{1,18})(?:\.([0-9]{1,2}))?", term)
+        if amount and (whole := amount[1].replace(",", "")):
+            cents = int(whole) * 100 + int((amount[2] or "").ljust(2, "0"))
+            if cents <= -expense.amount - returned:
+                filters.append(Transaction.amount == cents)
+        credits = credits.where(or_(*filters))
+    rows = db.execute(credits.order_by(
+        case((Transaction.amount == tracking.expected - returned, 0), else_=1),
+        Transaction.date.desc(), Transaction.id,
+    ).offset(offset).limit(limit + 1)).all()
+    return {"rows": [{**summary(credit), "accountName": account.nickname or account.name,
+                      "description": credit.description[:160]} for credit, account in rows[:limit]],
+            "nextOffset": offset + limit if len(rows) > limit else None}
+
+
 def refund_state(db, row):
     if row.amount > 0:
-        original = db.scalar(select(Transaction).options(raiseload(Transaction.splits)).join(RefundMatch, and_(
+        result = db.execute(select(Transaction, RefundMatch).options(raiseload(Transaction.splits)).join(RefundMatch, and_(
             RefundMatch.profile_id == Transaction.profile_id, RefundMatch.expense_id == Transaction.id,
         )).where(RefundMatch.profile_id == row.profile_id, RefundMatch.credit_id == row.id,
-                 RefundMatch.state != "dismissed"))
-        return {"original": summary(original) if original and usable_credit(db, original, row) and purchase_eligible(db, original) else None}
+                 RefundMatch.state != "dismissed")).one_or_none()
+        if result is None:
+            return {"original": None}
+        original, link = result
+        return {"original": summary(original) if valid_match(db, original, link, row) and purchase_eligible(db, original) else None}
     tracking = db.get(RefundExpectation, (row.profile_id, row.id))
     eligible = purchase_eligible(db, row)
     if not tracking or not eligible:
         return {"eligible": eligible, "tracking": None}
-    linked = [(link, credit) for link, credit in matches(db, row) if usable_credit(db, row, credit)]
+    linked = [(link, credit) for link, credit in matches(db, row) if valid_match(db, row, link, credit)]
     returned = sum(credit.amount for _, credit in linked)
     candidates = suggestions(db, row, tracking, returned)
     order = {"exact": 0, "merchant": 1, "amount": 2, "statement": 3}
     candidates.sort(key=lambda item: (order[item[1]], -item[0].date.toordinal(), item[0].id))
     return {"eligible": True, "tracking": {"expected": tracking.expected, "active": tracking.active,
-            "merchantHint": tracking.merchant_hint, "returned": returned, "remaining": max(0, tracking.expected - returned),
+            "returned": returned, "remaining": max(0, tracking.expected - returned),
             "credits": [{**summary(credit), "linkedBy": link.state} for link, credit in linked],
             "candidates": [{**summary(credit), "reason": confidence} for credit, confidence in candidates[:8]]}}
 
@@ -192,7 +240,7 @@ def mount_refunds(app, Database, ReadUser, WriteUser):
         if tracking is None:
             tracking = RefundExpectation(profile_id=profile_id, expense_id=transaction_id)
             db.add(tracking)
-        tracking.expected, tracking.merchant_hint, tracking.active = body.expected, body.merchant_hint.strip(), True
+        tracking.expected, tracking.active = body.expected, True
         reconcile_refunds(db, profile_id, {row.account_id})
         db.commit()
         return refund_state(db, row)
@@ -205,6 +253,17 @@ def mount_refunds(app, Database, ReadUser, WriteUser):
             tracking.active = False
         db.commit()
 
+    @app.get(path + "/credits")
+    def find_credits(profile_id: str, transaction_id: str, db: Database, user: ReadUser,
+                     query: str = Query("", max_length=120), offset: int = Query(0, ge=0),
+                     limit: int = Query(30, ge=1, le=100)):
+        require_profile(db, user, profile_id, owner=True)
+        expense = transaction(db, profile_id, transaction_id)
+        tracking = db.get(RefundExpectation, (profile_id, transaction_id))
+        if tracking is None or not purchase_eligible(db, expense):
+            raise HTTPException(404, "Tracked purchase not found.")
+        return available_credits(db, expense, tracking, query, offset, limit)
+
     @app.put(path + "/matches/{credit_id}")
     def decide(profile_id: str, transaction_id: str, credit_id: str, body: RefundDecision, db: Database, user: WriteUser):
         lock_owned_profile(db, user, profile_id)
@@ -214,15 +273,15 @@ def mount_refunds(app, Database, ReadUser, WriteUser):
             raise HTTPException(404, "Tracked purchase not found.")
         link = db.get(RefundMatch, (profile_id, transaction_id, credit_id))
         if body.action == "link" and (link is None or link.state == "dismissed"):
-            credit = db.scalar(credit_query(expense).where(Transaction.id == credit_id))
-            if credit is None or not usable_credit(db, expense, credit):
-                raise HTTPException(422, "Choose a posted credit on the same account and in the same currency.")
+            credit = db.scalar(posted_credits(expense).where(Transaction.id == credit_id))
+            if credit is None or not can_link_credit(db, expense, credit):
+                raise HTTPException(422, "Choose a posted refund credit in the same currency.")
             existing = db.scalar(select(RefundMatch.expense_id).where(
                 RefundMatch.profile_id == profile_id, RefundMatch.credit_id == credit_id, RefundMatch.state != "dismissed",
             ))
             if existing is not None:
                 raise HTTPException(409, "This credit is already linked to another purchase.")
-            returned = sum(credit.amount for _, credit in matches(db, expense) if usable_credit(db, expense, credit))
+            returned = sum(row.amount for match, row in matches(db, expense) if valid_match(db, expense, match, row))
             if credit.amount + returned > -expense.amount:
                 raise HTTPException(422, "The linked refunds would exceed the original purchase.")
         if link is None:

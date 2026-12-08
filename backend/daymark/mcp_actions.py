@@ -22,6 +22,7 @@ READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotent
 READ_ROUTES = (
     ("search_transactions", "GET", "/transactions", "Search the ledger using account ID, category, text, dates, currency or flow. Omit filters for all accounts. Return rows and nextAfter; pass that cursor as after."),
     ("get_refund_status", "GET", "/transactions/{transaction_id}/refund", "Read tracked refund amounts, linked credits, and possible matches. For a linked credit, return its original purchase."),
+    ("find_refund_credits", "GET", "/transactions/{transaction_id}/refund/credits", "Search existing posted credits to manually link them to a tracked purchase. Search by amount, merchant, statement text, or account name."),
     ("get_balance_history", "GET", "/accounts/{account_id}/balance-history", "Read an account's historical balances. Use nextBefore as before for the next page."),
     ("get_card_rewards", "GET", "/accounts/{account_id}/rewards", "Read the reward terms, rates and recorded rewards balance for a credit card."),
     ("list_card_rewards", "GET", "/card-rewards", "List credit card rewards across this profile."),
@@ -66,7 +67,7 @@ WRITE_ROUTES = (
     ("update_transaction_review", "PATCH", "/review", "Update merchant names, tags or review status for the selected transactions."),
     ("set_transaction_splits", "PUT", "/transactions/{transaction_id}/splits", "Replace or clear a transaction's category splits."),
     ("set_transaction_note", "PUT", "/transactions/{transaction_id}/note", "Save or clear a transaction's private note."),
-    ("track_refund", "PUT", "/transactions/{transaction_id}/refund", "Track an expected refund on a posted purchase. Set expected to the full or partial amount in integer minor units. An optional merchant hint matches alternate statement text."),
+    ("track_refund", "PUT", "/transactions/{transaction_id}/refund", "Track an expected refund on a posted purchase. Set expected to the full or partial amount in integer minor units."),
     ("stop_refund_tracking", "DELETE", "/transactions/{transaction_id}/refund", "Pause refund matching for a purchase. Keep any credits already linked."),
     ("decide_refund_match", "PUT", "/transactions/{transaction_id}/refund/matches/{credit_id}", "Confirm or dismiss a possible refund, or unlink a credit by dismissing its match."),
     ("attach_receipt_photo", "POST", "/transactions/{transaction_id}/photos", "Attach a JPEG, PNG or WebP receipt using base64 file data."),

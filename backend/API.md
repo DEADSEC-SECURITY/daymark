@@ -93,7 +93,7 @@ Tools that change records or open private notes and files require a read-and-wri
 
 Use `list_manual_holdings` and `search_market_assets` for manual investment accounts. `save_manual_holding` takes the account ID, a UUID for the holding, and quantity. Money fields in the holding body are decimal currency amounts. Set `market_symbol` with `asset_type` of `equity` or `commodity`, or send `name` and `unit_price` for a manual value. `cost_basis` is the total amount paid for that position. `refresh_manual_market_quotes` refreshes listed positions and preserves values for any unavailable quotes.
 
-Use `track_refund` with a posted purchase ID, an `expected` amount in minor units, and an optional `merchant_hint`. `get_refund_status` returns linked credits, remaining amounts, and candidates. Use `decide_refund_match` to link or dismiss a credit and `stop_refund_tracking` to pause matching while keeping linked credits.
+Use `track_refund` with a posted purchase ID and an `expected` amount in minor units. `get_refund_status` returns linked credits, remaining amounts, and candidates. Use `find_refund_credits` to search existing posted credits in the same currency, then `decide_refund_match` to link or dismiss a credit. `stop_refund_tracking` pauses matching and keeps linked credits.
 
 ## Browser workflows
 
