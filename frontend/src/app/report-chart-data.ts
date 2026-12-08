@@ -90,24 +90,48 @@ export function sankey(income: ChartDatum[], spending: ChartDatum[]) {
   if (balance > 0) outgoing.push({id: 'net', label: 'Net cash retained', value: balance, link: null});
   if (balance < 0) incoming.push({id: 'net', label: 'Cash shortfall', value: -balance, link: null});
   const total = sum(incoming);
-  const scale = total ? 138 / total : 0;
+  const labelGap = 54;
+  const labelInset = labelGap / 2;
+  const height = Math.max(246, labelGap * Math.max(incoming.length, outgoing.length));
+  const hubHeight = 158;
+  const hubY = (height - hubHeight) / 2;
+  const scale = total ? hubHeight / total : 0;
 
   function edges(rows: ChartDatum[], side: 'in' | 'out') {
     let offset = 0;
-    const gap = 9;
-    const top = 33 - Math.max(0, rows.length - 1) * gap / 2;
-    return rows.map((row, index) => {
+    const gap = 13;
+    const top = hubY - Math.max(0, rows.length - 1) * gap / 2;
+    const left = side === 'in';
+    const branches = rows.map((row, index) => {
       const branch = top + offset + index * gap;
-      const center = 33 + offset;
+      const center = hubY + offset;
       const size = row.value * scale;
       offset += size;
-      const [x1, y1, x2, y2] = side === 'in' ? [12, branch, 295, center] : [305, center, 588, branch];
-      const curve = (a: number, b: number) => `C ${x1 + 112} ${a},${x2 - 112} ${b},${x2} ${b}`;
-      const reverse = `C ${x2 - 112} ${y2 + size},${x1 + 112} ${y1 + size},${x1} ${y1 + size}`;
+      const [x1, y1, x2, y2] = left ? [40, branch, 295, center] : [305, center, 560, branch];
+      const curve = (a: number, b: number) => `C ${x1 + 100} ${a},${x2 - 100} ${b},${x2} ${b}`;
+      const reverse = `C ${x2 - 100} ${y2 + size},${x1 + 100} ${y1 + size},${x1} ${y1 + size}`;
       const path = `M ${x1} ${y1} ${curve(y1, y2)} V ${y2 + size} ${reverse} Z`;
-      return {...row, path, size, x: side === 'in' ? x1 - 6 : x2, y: branch,
-        color: row.id === 'net' ? '#756287' : palette[(index + (side === 'in' ? 0 : 1)) % palette.length]};
+      const midpoint = branch + size / 2;
+      const markerHeight = Math.max(1.5, size);
+      return {...row, path, midpoint, markerHeight, x: left ? x1 - 6 : x2, y: midpoint - markerHeight / 2,
+        color: row.id === 'net' ? '#756287' : palette[(index + Number(!left)) % palette.length]};
+    });
+    const labelYs: number[] = [];
+    // Keep labels in ribbon order and space out adjacent small flows.
+    branches.forEach((edge, index) => {
+      labelYs.push(Math.max(edge.midpoint, index ? labelYs[index - 1] + labelGap : labelInset));
+    });
+    let latest = height - labelInset;
+    for (let index = labelYs.length - 1; index >= 0; index--) {
+      labelYs[index] = Math.min(labelYs[index], latest);
+      latest = labelYs[index] - labelGap;
+    }
+    return branches.map((edge, index) => {
+      const labelY = labelYs[index];
+      const guide = left ? `M 0 ${labelY} H 10 L 29 ${edge.midpoint} H 34`
+        : `M 566 ${edge.midpoint} H 571 L 590 ${labelY} H 600`;
+      return {...edge, labelY, guide};
     });
   }
-  return {incoming: edges(incoming, 'in'), outgoing: edges(outgoing, 'out'), total};
+  return {incoming: edges(incoming, 'in'), outgoing: edges(outgoing, 'out'), total, height, hubY, hubHeight};
 }
