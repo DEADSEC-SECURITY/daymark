@@ -75,9 +75,10 @@ class CopyField {
             <input #label required maxlength="80" [placeholder]="config.example" autocomplete="off" data-pwa-draft>
           </label>
           @if (!isApi) {
-            <label class="form-stack">Access
+            <label class="form-stack"><span id="mcp-token-access-label">Access</span>
               <daymark-select>
-                <select #permission [value]="access()" [disabled]="busy()" (change)="access.set(permission.value === 'read_write' ? 'read_write' : 'read')">
+                <select #permission aria-labelledby="mcp-token-access-label" [value]="access()" [disabled]="busy()"
+                  (change)="access.set(permission.value === 'read_write' ? 'read_write' : 'read')">
                   <option value="read">Read only</option>
                   <option value="read_write">Read and write</option>
                 </select>
