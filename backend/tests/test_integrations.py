@@ -1699,7 +1699,7 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
 
 
 @pytest.mark.asyncio
-async def test_mcp_account_search_pagination_and_budget_write_permissions(runtime, photo_storage):
+async def test_mcp_account_search_pagination_and_budget_write_permissions(runtime, photo_storage, caplog):
     settings, factory = runtime
     owner, other = [login(runtime, name) for name in ("mcp-owner", "mcp-other")]
     with factory.begin() as db:
@@ -1756,7 +1756,9 @@ async def test_mcp_account_search_pagination_and_budget_write_permissions(runtim
         assert (await call(read, "get_account", {"account_id": other_card}))["isError"] is True
         legacy = (await call(read, "list_transactions", {"account_id": checking}))["structuredContent"]["result"]
         assert [row["accountId"] for row in legacy] == [checking]
-        one = (await call(read, "search_transactions", {"account": card, "query": "grocer"}))["structuredContent"]
+        with caplog.at_level("INFO", logger="httpx"):
+            one = (await call(read, "search_transactions", {"account": card, "query": "grocer"}))["structuredContent"]
+        assert "grocer" not in caplog.text
         assert [row["accountId"] for row in one["rows"]] == [card]
         assert "monarchDetails" not in one["rows"][0]
         all_first = (await call(read, "search_transactions", {"limit": 1}))["structuredContent"]

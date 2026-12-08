@@ -266,8 +266,15 @@ class ProfileActions:
             await self.app(scope, receive, send)
 
         transport = httpx.ASGITransport(app=delegate, raise_app_exceptions=False)
-        async with httpx.AsyncClient(transport=transport, base_url=self.origin) as client:
-            result = await client.request(action.method, path.format(**path_args), params=query, **request_data)
+        url = httpx.URL(self.origin + path.format(**path_args), params=query)
+        request = httpx.Request(action.method, url, **request_data)
+        # Call the in-process transport directly to keep ledger search terms out of HTTPX request logs.
+        async with transport:
+            result = await transport.handle_async_request(request)
+            try:
+                await result.aread()
+            finally:
+                await result.aclose()
         if result.is_error or result.is_redirect:
             if result.status_code >= 500:
                 raise ToolError("Daymark could not complete this tool call.")
