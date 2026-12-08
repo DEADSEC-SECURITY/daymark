@@ -85,12 +85,14 @@ export class Shell {
     this.showConnection.set(true);
   }
 
-  accountAdded(): void {
+  accountAdded(result: { provider: 'plaid' | 'ibkr' | 'manual'; accountId?: string }): void {
     this.showConnection.set(false);
-    const message = this.reconnectTarget() ? 'Bank reconnected. A new sync was requested.'
+    const message = result.provider === 'ibkr' ? 'Interactive Brokers saved. The first sync was requested.'
+      : result.provider === 'manual' ? 'Manual account added.'
+      : this.reconnectTarget() ? 'Bank reconnected. A new sync was requested.'
       : this.store.live ? 'Bank connected. The first sync may take a few minutes.' : 'Sample accounts added.';
     this.message.set(message);
-    void this.router.navigate(['/accounts']);
+    void this.router.navigate(['/accounts'], result.accountId ? { queryParams: { selected: result.accountId } } : {});
   }
 
   async signOut(): Promise<void> {

@@ -3,7 +3,7 @@ from sqlalchemy import delete, select
 
 from .config import get_settings
 from .db import BankItem, BrowserSession, LinkSession, now, session_factory
-from .ledger import sync_item
+from .ibkr import IBKR_SOURCE, sync_connection
 from .plaid import Plaid
 from .receipt_storage import ReceiptStorage, clean_receipt_objects
 
@@ -22,14 +22,14 @@ celery.conf.update(
 
 @celery.task(name="daymark.sync", autoretry_for=(OSError,), retry_backoff=True, max_retries=3)
 def sync(item_id):
-    return sync_item(factory, plaid, item_id)
+    return sync_connection(factory, plaid, item_id)
 
 
 @celery.task(name="daymark.sweep")
 def sweep():
     with factory.begin() as db:
         ids = list(db.scalars(select(BankItem.id).where(
-            BankItem.environment == settings.plaid_environment, BankItem.next_sync_at <= now(),
+            BankItem.environment.in_((settings.plaid_environment, IBKR_SOURCE)), BankItem.next_sync_at <= now(),
             BankItem.status != "reconnect",
         ).order_by(BankItem.next_sync_at).limit(200)))
         db.execute(delete(BrowserSession).where(BrowserSession.expires_at <= now()))

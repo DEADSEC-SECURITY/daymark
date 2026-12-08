@@ -1496,3 +1496,73 @@ async def test_recurring_review_splits_planning_goals_and_reports(runtime):
         assert (await client.get(review_url)).status_code == 403
         assert (await client.get(url + "/overview-insights")).json()["review"] is None
         assert (await client.post(url + "/goals", headers=viewer[1], json=goal)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_ibkr_sync_imports_two_balances_without_exposing_token(runtime, monkeypatch):
+    from xml.etree import ElementTree
+
+    from daymark import ibkr
+
+    settings, factory = runtime
+    owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
+    profile = f"/api/profiles/{owner[2]}"
+    day = date(2026, 11, 5)
+    token = "676767676767676767676767"
+    query = "123456"
+    account_report = ElementTree.fromstring("""
+        <FlexQueryResponse><FlexStatements>
+          <FlexStatement accountId="U100001"><EquitySummaryInBase>
+            <EquitySummaryByReportDateInBase acctAlias="Individual" currency="USD" reportDate="20261105" total="4500.17"/>
+            <EquitySummaryByReportDateInBase acctAlias="Individual" currency="USD" reportDate="20261104" total="4430"/>
+          </EquitySummaryInBase></FlexStatement>
+          <FlexStatement accountId="U100002"><EquitySummaryInBase>
+            <EquitySummaryByReportDateInBase acctAlias="Research" currency="EUR" reportDate="2026-11-05" total="103.78"/>
+          </EquitySummaryInBase></FlexStatement>
+        </FlexStatements></FlexQueryResponse>
+    """)
+    requests = []
+
+    def upstream(path, credential, source):
+        requests.append((path, credential, source))
+        if path == "SendRequest":
+            if credential != token:
+                return ElementTree.fromstring("<FlexStatementResponse><ErrorCode>1015</ErrorCode></FlexStatementResponse>")
+            return ElementTree.fromstring("""<FlexStatementResponse><Status>Success</Status><ReferenceCode>15</ReferenceCode>
+                <url>https://example.invalid/untrusted</url></FlexStatementResponse>""")
+        if len(requests) == 2:
+            return ElementTree.fromstring("<FlexStatementResponse><ErrorCode>1019</ErrorCode></FlexStatementResponse>")
+        return account_report
+
+    monkeypatch.setattr(ibkr, "read_xml", upstream)
+    monkeypatch.setattr(ibkr, "sleep", lambda _: None)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.post(profile + "/viewers", headers=owner[1], json={"email": "viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        endpoint = profile + "/connections/ibkr"
+        body = {"query": query, "token": token}
+        assert (await client.put(endpoint, headers=viewer[1], json=body)).status_code == 403
+        use_identity(client, owner)
+        response = await client.put(endpoint, headers=owner[1], json=body)
+        assert response.status_code == 202
+        assert token not in response.text and query not in response.text
+        assert requests == [("SendRequest", token, query), ("GetStatement", token, "15"), ("GetStatement", token, "15")]
+        snapshot = (await client.get(profile + "/snapshot")).json()
+        assert {row["name"]: (row["balance"], row["currency"], row["kind"]) for row in snapshot["accounts"]} == {
+            "Individual": (450017, "USD", "investment"), "Research": (10378, "EUR", "investment")}
+        connection = snapshot["connections"][0]
+        assert connection["status"] == "ready" and connection["sourceUpdatedAt"].startswith(day.isoformat())
+        assert (await client.post(profile + "/sync", headers=owner[1])).json() == {"queued": 1}
+        with factory() as db:
+            item = db.get(BankItem, connection["id"])
+            assert token not in item.token_ciphertext
+            expected = {("Individual", date(2026, 11, 4)), ("Individual", day), ("Research", day)}
+            assert set(db.execute(select(Account.name, BalanceSnapshot.date)
+                                  .join(BalanceSnapshot, BalanceSnapshot.account_id == Account.id))) == expected
+        invalid = await client.put(endpoint, headers=owner[1], json={"query": query, "token": "invalid-credential"})
+        assert invalid.status_code == 422 and "invalid-credential" not in invalid.text
+        assert (await client.put(endpoint, headers=owner[1], json={"query": query, "token": "77"})).status_code == 202
+        snapshot = (await client.get(profile + "/snapshot")).json()
+        assert len(snapshot["accounts"]) == 2
+        assert snapshot["connections"][0]["status"] == "reconnect"
