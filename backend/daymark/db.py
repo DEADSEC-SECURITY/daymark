@@ -62,6 +62,7 @@ class ProfileCredentialFields:
 
 class McpCredential(ProfileCredentialFields, Base):
     __tablename__ = "mcp_credentials"
+    can_write: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class ApiCredential(ProfileCredentialFields, Base):

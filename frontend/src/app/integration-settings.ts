@@ -1,12 +1,14 @@
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
+import { FormSelect } from './form-select';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
 import { errorText } from './workflow-tools';
 
-interface Credential { id: string; label: string; expiresAt: string }
+type CredentialAccess = 'read' | 'read_write';
+interface Credential { id: string; label: string; expiresAt: string; access?: CredentialAccess }
 interface IssuedCredential { id: string; key?: string; token?: string; expiresAt: string }
 
 const integrations = {
@@ -54,7 +56,7 @@ class CopyField {
 
 @Component({
   selector: 'daymark-integration-settings',
-  imports: [CopyField, DatePipe, Modal],
+  imports: [CopyField, DatePipe, FormSelect, Modal],
   template: `
     <section class="panel settings-panel integration-panel" aria-labelledby="integration-heading">
       <header class="integration-intro">
@@ -72,8 +74,21 @@ class CopyField {
           <label class="form-stack">{{ isApi ? 'Key name' : 'Token name' }}
             <input #label required maxlength="80" [placeholder]="config.example" autocomplete="off" data-pwa-draft>
           </label>
+          @if (!isApi) {
+            <label class="form-stack">Access
+              <daymark-select>
+                <select #permission [value]="access()" [disabled]="busy()" (change)="access.set(permission.value === 'read_write' ? 'read_write' : 'read')">
+                  <option value="read">Read only</option>
+                  <option value="read_write">Read and write</option>
+                </select>
+              </daymark-select>
+            </label>
+          }
           <button type="submit" class="button primary" [disabled]="busy() || loading()">Create {{ config.name }}</button>
         </form>
+        @if (!isApi && access() === 'read_write') {
+          <p class="secondary">This token lets the client change records for this profile, including budgets, transactions, and goals.</p>
+        }
         @if (issued(); as credential) {
           <div class="integration-issued" data-defer-pwa-update>
             <p class="secondary">Copy this {{ config.name }} now. Daymark displays it once. It expires {{ credential.expiresAt | date:'mediumDate' }}.</p>
@@ -88,7 +103,10 @@ class CopyField {
           <ul class="rule-list integration-credentials">
             @for (credential of credentials(); track credential.id) {
               <li class="rule-row">
-                <div><strong>{{ credential.label }}</strong><p class="secondary">Expires {{ credential.expiresAt | date:'mediumDate' }}</p></div>
+                <div>
+                  <strong>{{ credential.label }}</strong>
+                  <p class="secondary">@if (!isApi) { {{ credential.access === 'read_write' ? 'Read and write' : 'Read only' }} · }Expires {{ credential.expiresAt | date:'mediumDate' }}</p>
+                </div>
                 <button class="text-action" type="button" [attr.aria-label]="'Revoke ' + credential.label"
                   [disabled]="busy()" (click)="revoking.set(credential)">Revoke</button>
               </li>
@@ -119,6 +137,7 @@ export default class IntegrationSettings {
   readonly config = this.isApi ? integrations.api : integrations.mcp;
   readonly endpoint = location.origin + this.config.path;
   readonly credentials = signal<Credential[]>([]);
+  readonly access = signal<CredentialAccess>('read');
   readonly oneTime = signal<{id: string; profile: string; secret: string; expiresAt: string} | null>(null);
   readonly issued = computed(() => {
     const credential = this.oneTime();
@@ -136,6 +155,7 @@ export default class IntegrationSettings {
       const profile = this.store.activeId();
       const session = ++this.session;
       this.credentials.set([]);
+      this.access.set('read');
       this.oneTime.set(null);
       this.revoking.set(null);
       this.error.set('');
@@ -150,13 +170,15 @@ export default class IntegrationSettings {
     const name = label.value.trim();
     if (!name) { this.error.set('Enter a name for this credential.'); return; }
     await this.change(async (profile, session) => {
-      const response = await this.store.api.profile<IssuedCredential>(profile, 'POST', this.config.manage, {label: name});
+      const response = await this.store.api.profile<IssuedCredential>(profile, 'POST', this.config.manage,
+        this.isApi ? {label: name} : {label: name, access: this.access()});
       if (!this.current(profile, session)) return;
       const secret = this.isApi ? response.key : response.token;
       if (!secret) throw new Error('The server did not return a credential.');
       this.oneTime.set({id: response.id, profile, secret, expiresAt: response.expiresAt});
       this.status.set(this.config.name + ' created.');
       label.value = '';
+      this.access.set('read');
     });
   }
 
