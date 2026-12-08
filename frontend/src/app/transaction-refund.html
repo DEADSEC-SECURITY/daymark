@@ -1,0 +1,79 @@
+@let data = resource.data();
+@if (data?.eligible || data?.original || resource.error()) {
+  <section class="refund-section" aria-label="Refund tracking">
+    <div class="refund-header">
+      <h3>Refund</h3>
+      @if (data?.tracking; as tracking) {
+        <strong class="refund-status">{{ status(tracking) }}</strong>
+      }
+    </div>
+    @if (data?.original; as original) {
+      <p>This credit is linked to {{ original.merchant }} on {{ date(original.date, true) }}.</p>
+      <button type="button" class="text-action" (click)="opened.emit(original.id)">View original purchase</button>
+    }
+    @if (data?.eligible) {
+      @if (data?.tracking; as refund) {
+        <dl class="refund-summary">
+          <div><dt>Expected</dt><dd>{{ money(refund.expected, false, row().currency) }}</dd></div>
+          <div><dt>Returned</dt><dd>{{ money(refund.returned, false, row().currency) }}</dd></div>
+          <div><dt>Still due</dt><dd>{{ money(refund.remaining, false, row().currency) }}</dd></div>
+        </dl>
+        @for (credit of refund.credits; track credit.id) {
+          <div class="refund-item">
+            <div><strong>{{ money(credit.amount, true, credit.currency) }}</strong>
+              <small>{{ credit.merchant }} · {{ date(credit.date, true) }}</small></div>
+            <div class="refund-actions">
+              <button type="button" class="text-action" (click)="opened.emit(credit.id)">View refund transaction</button>
+              <button type="button" class="icon-button" [disabled]="resource.saving()"
+                [attr.aria-label]="'Unlink refund from ' + credit.merchant" (click)="decide(credit.id, 'dismiss', true)">
+                <svg lucideIcon="x"></svg>
+              </button>
+            </div>
+          </div>
+        }
+        @if (refund.candidates.length) {
+          <h4>Possible refunds</h4>
+          @for (candidate of refund.candidates; track candidate.id) {
+            <div class="refund-item">
+              <div><strong>{{ money(candidate.amount, true, candidate.currency) }}</strong>
+                <small>{{ candidate.merchant }} · {{ date(candidate.date, true) }}</small>
+                <small>{{ reasons[candidate.reason] }}</small>
+              </div>
+              <div class="refund-actions">
+                <button type="button" class="button primary" [disabled]="resource.saving()" (click)="decide(candidate.id, 'link')">Link refund</button>
+                <button type="button" class="button" [disabled]="resource.saving()" (click)="decide(candidate.id, 'dismiss')">Dismiss</button>
+              </div>
+            </div>
+          }
+        }
+      }
+      @if (editing()) {
+        <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); save(amount.value, hint.value)">
+          <label>Expected refund{{ row().currency ? ' (' + row().currency + ')' : '' }}
+            <input #amount required inputmode="decimal" maxlength="12"
+              [value]="((data?.tracking?.expected ?? -row().amount) / 100).toFixed(2)">
+          </label>
+          <label>Refund statement name (optional)
+            <input #hint maxlength="120" [value]="data?.tracking?.merchantHint ?? ''" placeholder="e.g. newegg.com">
+          </label>
+          @if (editError()) { <p class="form-error" role="alert">{{ editError() }}</p> }
+          <div class="refund-actions">
+            <button type="submit" class="button primary" [disabled]="resource.saving()">Save refund</button>
+            <button type="button" class="button" [disabled]="resource.saving()" (click)="editing.set(false)">Cancel</button>
+          </div>
+        </form>
+      } @else {
+        <div class="refund-actions">
+          <button type="button" class="text-action" (click)="edit()">
+            {{ data?.tracking ? (data?.tracking?.active ? 'Edit expected refund' : 'Resume tracking') : 'Track a refund' }}
+          </button>
+          @if (data?.tracking?.active && data?.tracking?.remaining) {
+            <button type="button" class="text-action" [disabled]="resource.saving()" (click)="stop()">Pause tracking</button>
+          }
+        </div>
+      }
+    }
+    @if (resource.error()) { <p class="form-error" role="alert">{{ resource.error() }}</p> }
+    @if (resource.status()) { <p class="change-status" role="status">{{ resource.status() }}</p> }
+  </section>
+}

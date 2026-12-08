@@ -281,6 +281,17 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         return {"rows": [transaction_json(row, include_import_details=include_private) for row in rows[:limit]],
                 "nextAfter": f"{rows[limit - 1].date}/{rows[limit - 1].id}" if len(rows) > limit else None}
 
+    @app.get("/api/profiles/{profile_id}/transactions/{transaction_id}")
+    def transaction_by_id(profile_id: str, transaction_id: str, db: Database, user: ReadUser, request: Request):
+        profile = require_profile(db, user, profile_id)
+        row = db.scalar(select(Transaction).where(Transaction.profile_id == profile_id, Transaction.id == transaction_id))
+        if row is None:
+            raise HTTPException(404, "Transaction not found")
+        access = request.scope.get(TOOL_SCOPE_KEY)
+        return transaction_json(row, include_import_details=profile.owner_id == user.id and (
+            access is None or access.access.can_write
+        ))
+
     @app.patch("/api/profiles/{profile_id}/accounts/{account_id}")
     def rename_account(profile_id: str, account_id: str, body: AccountNickname, db: Database, user: WriteUser):
         require_profile(db, user, profile_id, owner=True, lock=True)
@@ -474,6 +485,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .overview import mount_overview_routes
     from .portfolio import mount_portfolio
     from .recurring import mount_recurring_routes
+    from .refunds import mount_refunds
     from .reports import mount_reports_routes
     from .review import mount_review_routes
 
@@ -490,6 +502,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_overview_routes(app, Database, ReadUser)
     mount_portfolio(app, Database, ReadUser, settings)
     mount_recurring_routes(app, Database, ReadUser, WriteUser)
+    mount_refunds(app, Database, ReadUser, WriteUser)
     mount_reports_routes(app, Database, ReadUser, WriteUser)
     mount_review_routes(app, Database, ReadUser, WriteUser)
     mcp = create_mcp(app, factory, settings.origin)

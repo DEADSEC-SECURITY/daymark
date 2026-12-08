@@ -160,5 +160,8 @@ def mount_manual_accounts(app, Database, WriteUser):
         assign_category(db, entry, body)
         apply_balance_change(db, account, body.date, -amount if account.kind in {"credit", "loan"} else amount)
         db.add(entry)
+        if entry.amount > 0 and not entry.transfer:
+            from .refunds import reconcile_refunds
+            reconcile_refunds(db, profile_id, {account.id})
         db.commit()
         return {"transaction": transaction_json(entry, include_import_details=True)}

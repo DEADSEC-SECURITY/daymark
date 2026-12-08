@@ -245,11 +245,13 @@ def persist_transactions(db, item, accounts, pages, history=()):
     provider_choices = provider_categories(db, item.profile_id)
     enrich_transactions(rows, history, rules, provider_choices)
     removed = set()
+    changed_accounts = {accounts[entry["account_id"]].id for entry in history if entry.get("account_id") in accounts}
     for page in pages:
         for entry in [*page.get("added", []), *page.get("modified", [])]:
             account = accounts.get(entry["account_id"])
             if not account:
                 raise PlaidError("PLAID_ACCOUNT_MISSING")
+            changed_accounts.add(account.id)
             key = entry["transaction_id"]
             row = rows.get(key)
             if not row:
@@ -291,7 +293,11 @@ def persist_transactions(db, item, accounts, pages, history=()):
     db.flush()
     for key in removed:
         if key in rows:
+            changed_accounts.add(rows[key].account_id)
             db.delete(rows[key])
+    if changed_accounts:
+        from .refunds import reconcile_refunds
+        reconcile_refunds(db, item.profile_id, changed_accounts)
 
 
 def sync_item(factory, plaid, item_id):

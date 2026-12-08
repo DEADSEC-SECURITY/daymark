@@ -274,6 +274,7 @@ def write_import(db, profile_id, body, result, specs):
         raise HTTPException(422, "Only rows marked as possible duplicates can be included manually.")
     accepted = {entry["row"] for entry in result["rows"] if entry["status"] == "ready"} | body.include_possible
     rules = profile_rules(db, profile_id) if body.kind == "transactions" else []
+    credit_accounts = set()
     for number in sorted(accepted):
         if body.kind == "balances":
             row, account = specs[number]
@@ -293,6 +294,11 @@ def write_import(db, profile_id, body, result, specs):
             else:
                 classify(entry, rules)
             db.add(entry)
+            if entry.amount > 0 and not entry.transfer:
+                credit_accounts.add(account.id)
+    if credit_accounts:
+        from .refunds import reconcile_refunds
+        reconcile_refunds(db, profile_id, credit_accounts)
     db.commit()
     return {"imported": len(accepted), "skipped": len(result["rows"]) - len(accepted)}
 

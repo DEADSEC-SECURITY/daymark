@@ -2,7 +2,7 @@ from datetime import date as DateValue
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, String, Text, UniqueConstraint, create_engine, event, false
+from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, String, Text, UniqueConstraint, create_engine, event, false, text, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 
@@ -246,6 +246,34 @@ class Transaction(Base):
         UniqueConstraint("item_id", "provider_id"),
         UniqueConstraint("profile_id", "id", name="uq_transactions_profile_id_id"),
         Index("ix_transactions_profile_date", "profile_id", "date", "id"),
+    )
+
+
+class RefundExpectation(Base):
+    __tablename__ = "refund_expectations"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    expense_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    expected: Mapped[int] = mapped_column(BigInteger)
+    merchant_hint: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "expense_id"], ["transactions.profile_id", "transactions.id"], ondelete="CASCADE"),
+        CheckConstraint("expected > 0", name="ck_refund_expectations_positive"),
+    )
+
+
+class RefundMatch(Base):
+    __tablename__ = "refund_matches"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    expense_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    credit_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    state: Mapped[str] = mapped_column(String(12))
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "expense_id"], ["refund_expectations.profile_id", "refund_expectations.expense_id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["profile_id", "credit_id"], ["transactions.profile_id", "transactions.id"], ondelete="CASCADE"),
+        CheckConstraint("state IN ('automatic', 'confirmed', 'dismissed')", name="ck_refund_matches_state"),
+        Index("uq_refund_matches_linked_credit", "profile_id", "credit_id", unique=True,
+              postgresql_where=text("state <> 'dismissed'"), sqlite_where=text("state <> 'dismissed'")),
     )
 
 
