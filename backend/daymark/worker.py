@@ -31,8 +31,8 @@ def sync(item_id):
 
 @celery.task(name="daymark.refresh_market_quotes")
 def refresh_market_quotes():
-    if settings.fmp_api_key:
-        refresh_scheduled_quotes(factory, settings.fmp_api_key.get_secret_value())
+    if settings.finnhub_api_key:
+        refresh_scheduled_quotes(factory, settings.finnhub_api_key.get_secret_value())
 
 
 @celery.task(name="daymark.sweep")

@@ -51,25 +51,19 @@
         <button type="button" [attr.aria-pressed]="pricing() === 'manual'" (click)="pricing.set('manual')">Manual value</button>
       </div>
       @if (pricing() === 'market') {
-        @if (!resource.data()?.marketConfigured) {
-          <p class="secondary">Market lookup requires a Financial Modeling Prep key. You can enter a manual value here.</p>
+        @if (account().currency !== 'USD' || entry.position?.assetType === 'commodity') {
+          <p class="secondary">Finnhub quotes are available for U.S.-listed stocks and ETFs in USD. Use Manual value for this holding.</p>
+        } @else if (!resource.data()?.marketConfigured) {
+          <p class="secondary">Market lookup requires a Finnhub key. You can enter a manual value here.</p>
         } @else if (choice(); as selected) {
           <div class="holding-row">
             <span><strong>{{ selected.symbol }}</strong><small>{{ selected.name }} · {{ selected.currency }}</small></span>
             <button type="button" class="button" (click)="choice.set(null); clearSearch()">{{ entry.position ? 'Change ticker' : 'Change asset' }}</button>
           </div>
         } @else {
-          <label class="workflow-field">Asset type
-            <daymark-select>
-              <select #assetType [value]="kind()" (change)="kind.set(assetType.value === 'commodity' ? 'commodity' : 'equity'); clearSearch()">
-                <option value="equity">Stocks and ETFs</option>
-                <option value="commodity">Commodities</option>
-              </select>
-            </daymark-select>
-          </label>
           <label class="workflow-field" for="manual-asset-search">Symbol or name</label>
           <div class="asset-search">
-            <input id="manual-asset-search" #query type="search" placeholder="Search in {{ account().currency }}" maxlength="80"
+            <input id="manual-asset-search" #query type="search" placeholder="Search U.S. stocks and ETFs" maxlength="80"
               (keydown.enter)="$event.preventDefault(); search(query.value)">
             <button type="button" class="button" [disabled]="searching()" (click)="search(query.value)">{{ searching() ? 'Searching…' : 'Search' }}</button>
           </div>
@@ -112,7 +106,7 @@
           <button type="button" class="button danger" [disabled]="resource.saving()" (click)="remove.set(position); close()">Remove</button>
         }
         <button type="button" class="button" [disabled]="resource.saving()" (click)="close()">Cancel</button>
-        <button type="submit" class="button primary" [disabled]="resource.saving() || (pricing() === 'market' && !choice())">
+        <button type="submit" class="button primary" [disabled]="resource.saving() || (pricing() === 'market' && (!canPriceDraft() || !choice()))">
           {{ resource.saving() ? 'Saving…' : 'Save holding' }}
         </button>
       </div>

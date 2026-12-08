@@ -175,12 +175,11 @@
         @if (company()?.profile; as profile) {
           <strong>{{ profile.companyName }}</strong>
           @if (companySummary(profile); as summary) { <p class="secondary">{{ summary }}</p> }
-          @if (profile.description) { <p>{{ profile.description }}</p> }
-          @if (profile.ceo) { <p class="secondary">CEO · {{ profile.ceo }}</p> }
+          @if (profile.ipoDate) { <p class="secondary">Listed {{ date(profile.ipoDate, true) }}</p> }
           @if (profile.website) { <a [href]="profile.website" target="_blank" rel="noopener noreferrer">Company website</a> }
-          <small class="secondary">Company data from Financial Modeling Prep</small>
+          <small class="secondary">Company data from Finnhub</small>
         } @else if (company()?.status === 'unconfigured') {
-          <p class="secondary">Company data requires a Financial Modeling Prep key on the Daymark server.</p>
+          <p class="secondary">Company data requires a Finnhub key on the Daymark server.</p>
         } @else if (company()?.status === 'unavailable') {
           <p class="secondary">A matching company profile is unavailable from the data provider.</p>
         } @else {
