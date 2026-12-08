@@ -12,7 +12,7 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
 @Component({
   selector: 'daymark-net-worth-chart',
   template: `
-    <figure class="net-chart" [attr.aria-label]="history() ? 'Net worth history' : 'Sample net worth history'" (pointerleave)="hovered.set(null)">
+    <figure class="net-chart" [attr.aria-label]="(history() ? '' : 'Sample ') + label() + ' history'" (pointerleave)="hovered.set(null)">
       <div class="axis-labels" aria-hidden="true">
         @for (tick of plot().ticks; track tick.value) {
           <span [style.top.%]="tick.top">{{ formatAxis(tick.value) }}</span>
@@ -20,7 +20,7 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
       </div>
       <div class="plot" (pointermove)="updatePoint($event)">
         <svg viewBox="0 0 1000 184" preserveAspectRatio="none" role="img"
-          [attr.aria-label]="'Net worth ends at ' + money(history()?.at(-1)?.balance ?? netWorth(), false, currency())">
+          [attr.aria-label]="label() + ' ends at ' + money(history()?.at(-1)?.balance ?? netWorth(), false, currency())">
           <defs>
             <linearGradient id="worth-fill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stop-color="#489775" stop-opacity=".26" />
@@ -52,6 +52,7 @@ export class NetWorthChart {
   readonly range = input.required<number>();
   readonly history = input<{date: string; balance: number}[] | null>(null);
   readonly currency = input('USD');
+  readonly label = input('Net worth');
   readonly money = money;
   readonly hovered = signal<number | null>(null);
   readonly plot = computed(() => {

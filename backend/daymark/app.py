@@ -451,6 +451,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .investments import mount_investments
     from .manual_accounts import mount_manual_accounts
     from .overview import mount_overview_routes
+    from .portfolio import mount_portfolio
     from .recurring import mount_recurring_routes
     from .reports import mount_reports_routes
     from .review import mount_review_routes
@@ -465,6 +466,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_investments(app, Database, ReadUser)
     mount_manual_accounts(app, Database, WriteUser)
     mount_overview_routes(app, Database, ReadUser)
+    mount_portfolio(app, Database, ReadUser, settings)
     mount_recurring_routes(app, Database, ReadUser, WriteUser)
     mount_reports_routes(app, Database, ReadUser, WriteUser)
     mount_review_routes(app, Database, ReadUser, WriteUser)

@@ -26,6 +26,7 @@ bootstrapApplication(Daymark, {
         }], children: [
           { path: 'overview', title: 'Overview · Daymark', loadComponent: () => import('./app/overview') },
           { path: 'accounts', title: 'Accounts · Daymark', loadComponent: () => import('./app/accounts') },
+          { path: 'investments', title: 'Investments · Daymark', loadComponent: () => import('./app/investments') },
           { path: 'transactions', title: 'Transactions · Daymark', loadComponent: () => import('./app/transactions') },
           { path: 'cash-flow', title: 'Cash flow · Daymark', data: {cashFlow: true}, loadComponent: () => import('./app/reports') },
           { path: 'budget', title: 'Budget · Daymark', loadComponent: () => import('./app/planning') },

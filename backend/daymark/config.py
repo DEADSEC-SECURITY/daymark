@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     plaid_client_id: SecretStr | None = None
     plaid_secret: SecretStr | None = None
     broker_url: SecretStr | None = None
+    fmp_api_key: SecretStr | None = None
     receipt_s3_endpoint: str | None = None
     receipt_s3_bucket: str | None = None
     receipt_s3_access_key: SecretStr | None = None
