@@ -192,23 +192,46 @@
         }
       }
       <label class="workflow-field">Note (optional)<textarea name="note" rows="2" maxlength="2000" [value]="entry.note"></textarea></label>
+      <section class="debt-document-editor" aria-label="Debt documents">
+        <header class="panel-heading debt-list-heading">
+          <div><h3>Documents</h3><p class="secondary">Optional · PDF, JPEG, or PNG up to 5 MB each</p></div>
+          <input #editDocuments type="file" hidden multiple accept=".pdf,.jpg,.jpeg,.png" (change)="chooseDocuments(entry, editDocuments)">
+          <button class="button" type="button" [disabled]="busy()" (click)="editDocuments.click()">
+            <svg lucideIcon="plus"></svg>Attach documents
+          </button>
+        </header>
+        @if (entry.documents.length) {
+          <ul class="workflow-list debt-activity" aria-label="Saved documents">
+            @for (document of entry.documents; track document.id) {
+              <li><a class="document-name" [href]="documentLink(entry, document)" download>{{ document.name }}</a></li>
+            }
+          </ul>
+        }
+        @if (pendingDocuments().length) {
+          <p class="secondary debt-help">These documents upload when you save the debt.</p>
+          <ng-container [ngTemplateOutlet]="documentQueue" />
+        }
+        @if (documentError()) { <p class="form-error" role="alert">{{ documentError() }}</p> }
+      </section>
       @if (error() || resource.error()) { <p class="form-error" role="alert">{{ error() || resource.error() }}</p> }
       @if (confirmRemove()) { <p class="secondary">Remove this debt, its documents, and its repayment history?</p> }
       <div class="modal-actions">
         @if (debt()) {
           @if (confirmRemove()) {
-            <button class="button danger" type="button" [disabled]="resource.saving()" (click)="removeDebt(entry)">Confirm removal</button>
-          } @else { <button class="text-action" type="button" (click)="confirmRemove.set(true)">Remove debt</button> }
+            <button class="button danger" type="button" [disabled]="busy()" (click)="removeDebt(entry)">Confirm removal</button>
+          } @else { <button class="text-action" type="button" [disabled]="busy()" (click)="confirmRemove.set(true)">Remove debt</button> }
         }
-        <button class="button" type="button" (click)="cancelEditor()" [disabled]="resource.saving()">Cancel</button>
-        <button class="button primary" type="submit" [disabled]="resource.saving()">Save debt</button>
+        <button class="button" type="button" (click)="cancelEditor()" [disabled]="busy()">Cancel</button>
+        <button class="button primary" type="submit" [disabled]="busy()">
+          {{ documentsSaving() ? 'Uploading documents…' : resource.saving() ? 'Saving debt…' : 'Save debt' }}
+        </button>
       </div>
     </form>
   </daymark-modal>
 }
 
 @if (dialog() === 'detail' && debt(); as entry) {
-  <daymark-modal [title]="entry.counterparty" (dismissed)="!resource.saving() && close()">
+  <daymark-modal [title]="entry.counterparty" (dismissed)="!busy() && close()">
     <div class="debt-detail">
       <div class="debt-detail-title">
         <div class="metric"><span>{{ entry.direction === 'lent' ? 'Owed to you' : 'You owe' }} · {{ entry.currency }}</span>
@@ -216,7 +239,7 @@
           <small>Outstanding as of {{ displayDate(entry.asOf) }}</small>
         </div>
         @if (!entry.ownerProfileId) {
-          <button class="button" type="button" [disabled]="resource.saving()" (click)="openEditor(entry)">
+          <button class="button" type="button" [disabled]="busy()" (click)="openEditor(entry)">
             <svg lucideIcon="edit"></svg>Edit debt
           </button>
         }
@@ -240,7 +263,7 @@
       <header class="panel-heading debt-list-heading">
         <h3>Repayments</h3>
         @if (!entry.ownerProfileId && entry.outstanding && !repaymentEdit()) {
-          <button class="button" type="button" (click)="openRepayment()"><svg lucideIcon="plus"></svg>Record repayment</button>
+          <button class="button" type="button" [disabled]="busy()" (click)="openRepayment()"><svg lucideIcon="plus"></svg>Record repayment</button>
         }
       </header>
       @if (repaymentEdit(); as draft) {
@@ -275,7 +298,7 @@
               @if (row.note) { <p class="debt-note secondary">{{ row.note }}</p> }
             </div>
             @if (!entry.ownerProfileId) {
-              <button class="icon-button" type="button" [disabled]="resource.saving()"
+              <button class="icon-button" type="button" [disabled]="busy()"
                 [attr.aria-label]="'Edit repayment on ' + displayDate(row.paidOn)" (click)="openRepayment(row)"><svg lucideIcon="edit"></svg></button>
             }
           </li>
@@ -284,9 +307,9 @@
       @if (!entry.ownerProfileId) {
         <header class="panel-heading debt-list-heading">
           <h3>Documents</h3>
-          <input #documentFile type="file" hidden accept=".pdf,.jpg,.jpeg,.png" (change)="attachDocument(entry, documentFile)">
-          <button class="button" type="button" [disabled]="resource.saving()" (click)="documentFile.click()">
-            <svg lucideIcon="plus"></svg>Attach document
+          <input #documentFile type="file" hidden multiple accept=".pdf,.jpg,.jpeg,.png" (change)="chooseDocuments(entry, documentFile, true)">
+          <button class="button" type="button" [disabled]="busy()" (click)="documentFile.click()">
+            <svg lucideIcon="plus"></svg>Attach documents
           </button>
         </header>
         <ul class="workflow-list debt-activity">
@@ -295,16 +318,26 @@
               <a class="document-name" [href]="documentLink(entry, document)" download>{{ document.name }}</a>
               @if (documentToRemove() === document.id) {
                 <div class="inline-actions">
-                  <button class="button danger" type="button" [disabled]="resource.saving()" (click)="removeDocument(entry, document)">Remove</button>
-                  <button class="text-action" type="button" [disabled]="resource.saving()" (click)="documentToRemove.set('')">Cancel</button>
+                  <button class="button danger" type="button" [disabled]="busy()" (click)="removeDocument(entry, document)">Remove</button>
+                  <button class="text-action" type="button" [disabled]="busy()" (click)="documentToRemove.set('')">Cancel</button>
                 </div>
               } @else {
-                <button class="icon-button" type="button" [disabled]="resource.saving()"
-                  [attr.aria-label]="'Remove ' + document.name" (click)="documentToRemove.set(document.id)"><svg lucideIcon="trash-2"></svg></button>
+                <button class="icon-button" type="button" [disabled]="busy()"
+                  [attr.aria-label]="'Remove ' + document.name" (click)="documentToRemove.set(document.id)"><svg lucideIcon="delete"></svg></button>
               }
             </li>
           } @empty { <li class="empty">Attach a contract or supporting document. PDF, JPEG, or PNG up to 5 MB.</li> }
         </ul>
+        @if (pendingDocuments().length) {
+          <ng-container [ngTemplateOutlet]="documentQueue" />
+          @if (!documentsSaving()) {
+            <div class="inline-actions">
+              <button class="button" type="button" [disabled]="busy()" (click)="uploadDocuments(entry.id)">Upload pending documents</button>
+            </div>
+          }
+        }
+        @if (documentsSaving()) { <p class="secondary" role="status">Uploading documents…</p> }
+        @if (documentError()) { <p class="form-error" role="alert">{{ documentError() }}</p> }
         @if (!repaymentEdit() && (error() || resource.error())) {
           <p class="form-error" role="alert">{{ error() || resource.error() }}</p>
         } @else if (resource.status()) {
@@ -314,3 +347,17 @@
     </div>
   </daymark-modal>
 }
+
+<ng-template #documentQueue>
+  <ul class="workflow-list debt-activity debt-document-queue" aria-label="Pending documents">
+    @for (item of pendingDocuments(); track item.id) {
+      <li>
+        <span class="document-name">{{ item.file.name }}</span>
+        <button class="icon-button" type="button" [disabled]="busy()"
+          [attr.aria-label]="'Remove pending ' + item.file.name" (click)="discardPendingDocument(item.id)">
+          <svg lucideIcon="x"></svg>
+        </button>
+      </li>
+    }
+  </ul>
+</ng-template>
