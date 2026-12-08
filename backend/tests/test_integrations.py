@@ -2,7 +2,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from importlib import import_module
 from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
@@ -1502,12 +1502,13 @@ async def test_recurring_review_splits_planning_goals_and_reports(runtime):
 async def test_ibkr_sync_imports_two_accounts_without_exposing_token(runtime, monkeypatch):
     from xml.etree import ElementTree
 
-    from daymark import ibkr
+    from daymark import ibkr, portfolio
 
     settings, factory = runtime
     owner, viewer = [login(runtime, name) for name in ("owner", "viewer")]
     profile = f"/api/profiles/{owner[2]}"
     day = date(2026, 11, 5)
+    monkeypatch.setattr(portfolio, "now", lambda: datetime.combine(day, time.min, tzinfo=timezone.utc))
     token = "676767676767676767676767"
     query = "123456"
     account_report = ElementTree.fromstring("""
@@ -1583,8 +1584,26 @@ async def test_ibkr_sync_imports_two_accounts_without_exposing_token(runtime, mo
         assert research["holdings"] == []
         assert [(trade["symbol"], trade["currency"]) for trade in research["trades"]] == [("SAMPLE", "EUR")]
         assert (await client.get(endpoints["Research"], params={"offset": 1})).json()["trades"] == []
+        portfolio_url = profile + "/investments"
+        combined = (await client.get(portfolio_url)).json()
+        assert {row["name"] for row in combined["accounts"]} == {"Individual", "Research"}
+        assert combined["tradeCount"] == 2
+        assert combined["realized"] == {"USD": "4.00"}
+        assert combined["unrealized"] == {"USD": "5.00"}
+        assert {entry["currency"]: entry["balance"] for entry in combined["balances"]} == {"USD": 450017, "EUR": 10378}
+        assert combined["holdings"][0]["accountName"] == "Individual"
+        research_id = next(row["id"] for row in combined["accounts"] if row["name"] == "Research")
+        single = (await client.get(portfolio_url, params={"account": research_id})).json()
+        assert single["holdings"] == [] and single["tradeCount"] == 1 and set(single["history"]) == {"EUR"}
+        assert (await client.get(portfolio_url, params={"account": "missing"})).status_code == 404
+        company_params = {"symbol": "EXAMPLE", "currency": "USD"}
+        assert (await client.get(portfolio_url + "/company", params=company_params)).json() == {
+            "status": "unconfigured", "profile": None,
+        }
         use_identity(client, viewer)
         assert (await client.get(endpoints["Individual"])).status_code == 403
+        assert (await client.get(portfolio_url)).status_code == 403
+        assert (await client.get(portfolio_url + "/company", params=company_params)).status_code == 403
         use_identity(client, owner)
         assert (await client.post(profile + "/sync", headers=owner[1])).json() == {"queued": 1}
         assert (await client.get(endpoints["Individual"])).json() == detail

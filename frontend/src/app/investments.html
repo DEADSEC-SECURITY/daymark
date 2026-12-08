@@ -1,0 +1,161 @@
+<daymark-page-title title="Investments" context="Track brokerage value, gains and holdings.">
+  @if (store.live && store.isOwner() && accounts().length > 1) {
+    <label class="portfolio-selector">
+      <span>Portfolio</span>
+      <select [value]="account()" (change)="chooseAccount($any($event.target).value)">
+        <option value="">All accounts</option>
+        @for (item of accounts(); track item.id) { <option [value]="item.id">{{ item.name }}</option> }
+      </select>
+    </label>
+  }
+</daymark-page-title>
+
+@if (!store.live || !store.isOwner()) {
+  <section class="panel investments-empty">
+    <h2>Your brokerage portfolio</h2>
+    <p class="secondary">Investment details are available to the profile owner after connecting Interactive Brokers.</p>
+    <a class="button" routerLink="/accounts">Go to Accounts</a>
+  </section>
+} @else if (detail.error()) {
+  <section class="panel investments-empty" role="alert">
+    <p>{{ detail.error() }}</p>
+    <button class="button" type="button" (click)="detail.load()">Retry</button>
+  </section>
+} @else if (data(); as portfolio) {
+  @if (!portfolio.accounts.length) {
+    <section class="panel investments-empty">
+      <h2>Connect a brokerage account</h2>
+      <p class="secondary">Connect Interactive Brokers in Accounts to see your portfolio here.</p>
+      <a class="button" routerLink="/accounts">Go to Accounts</a>
+    </section>
+  } @else {
+    <div class="investment-page">
+      <section class="panel performance-panel" aria-labelledby="performance-title">
+        <div class="section-heading">
+          <div>
+            <h2 id="performance-title">Portfolio value</h2>
+            <p class="secondary">Daily closing account value, including cash and transfers.</p>
+          </div>
+          @if (currencies().length > 1) {
+            <label class="chart-currency"><span>Currency</span>
+              <select [value]="currency()" (change)="chartCurrency.set($any($event.target).value)">
+                @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
+              </select>
+            </label>
+          }
+        </div>
+        @if (history().at(-1); as latest) {
+          <div class="chart-head">
+            <div><strong>{{ money(latest.balance, false, currency()) }}</strong><small>As of {{ date(latest.date, true) }}</small></div>
+            <div class="segments" role="group" aria-label="Portfolio value range">
+              @for (item of charts; track item.days) {
+                <button type="button" [attr.aria-pressed]="range() === item.days" (click)="range.set(item.days)">{{ item.label }}</button>
+              }
+            </div>
+          </div>
+          @if (history().length > 1) {
+            <daymark-net-worth-chart label="Portfolio value" [currency]="currency()" [history]="history()"
+              [netWorth]="latest.balance" [range]="range()" />
+          } @else {
+            <p class="chart-empty secondary">A second closing balance is needed to draw the chart.</p>
+          }
+        } @else {
+          <p class="chart-empty secondary">No matching closing balances for this selection yet.</p>
+        }
+      </section>
+
+      <div class="gains">
+        <section class="panel gain-panel" aria-labelledby="realized-title">
+          <h2 id="realized-title">Realized gain or loss</h2>
+          <p class="secondary">Broker-reported gains on imported executions</p>
+          <div class="gain-values">
+            @for (entry of entries(portfolio.realized); track entry[0]) {
+              <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ price(entry[1], entry[0], true) }} <small>{{ entry[0] }}</small></strong>
+            } @empty { <strong>—</strong> }
+          </div>
+          <small>{{ portfolio.tradeCount }} imported {{ portfolio.tradeCount === 1 ? 'execution' : 'executions' }}
+            @if (portfolio.earliestTrade) { · from {{ date(portfolio.earliestTrade, true) }} }</small>
+        </section>
+        <section class="panel gain-panel" aria-labelledby="unrealized-title">
+          <h2 id="unrealized-title">Unrealized gain or loss</h2>
+          <p class="secondary">Broker-reported gains on open positions</p>
+          <div class="gain-values">
+            @for (entry of entries(portfolio.unrealized); track entry[0]) {
+              <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ price(entry[1], entry[0], true) }} <small>{{ entry[0] }}</small></strong>
+            } @empty { <strong>—</strong> }
+          </div>
+          <small>{{ portfolio.holdings.length }} open {{ portfolio.holdings.length === 1 ? 'position' : 'positions' }}</small>
+        </section>
+      </div>
+
+      <section class="panel holdings-panel" aria-labelledby="holdings-title">
+        <div class="section-heading">
+          <div><h2 id="holdings-title">Holdings</h2><p class="secondary">Select a security to see its position and company profile.</p></div>
+        </div>
+        @if (portfolio.holdings.length) {
+          <div class="holdings-list" role="table" aria-label="Brokerage holdings">
+            <div class="holding-header" role="row">
+              <span role="columnheader">Security</span><span role="columnheader">Market value</span><span role="columnheader">Unrealized gain or loss</span>
+            </div>
+            @for (holding of portfolio.holdings; track holding.account + holding.id) {
+              <div class="holding-row" role="row">
+                <div role="cell"><button type="button" class="security-link" (click)="openHolding(holding)"><strong>{{ holding.symbol }}</strong>
+                  @if (holding.description && holding.description !== holding.symbol) { <span>{{ holding.description }}</span> }
+                  <small>{{ holding.accountName }} · {{ holding.quantity }} units</small></button></div>
+                <div role="cell"><span class="mobile-label">Market value</span><strong>{{ price(holding.marketValue, holding.currency) }}</strong></div>
+                <div role="cell"><span class="mobile-label">Unrealized</span><strong [class.gain-positive]="+(holding.unrealizedPnl ?? 0) > 0"
+                  [class.gain-negative]="+(holding.unrealizedPnl ?? 0) < 0">{{ price(holding.unrealizedPnl, holding.currency, true) }}</strong></div>
+              </div>
+            }
+          </div>
+        } @else {
+          <p class="secondary holdings-empty">No open positions in the available statements.</p>
+        }
+        <ul class="coverage">
+          @for (item of portfolio.coverage; track item.account) {
+            <li><strong>{{ item.name }}</strong>
+              <span>Positions {{ item.holdingsDate ? date(item.holdingsDate, true) : 'awaiting report' }}</span>
+              <span>Trades {{ item.tradesThrough ? 'through ' + date(item.tradesThrough, true) : 'awaiting report' }}</span>
+              @if (item.issue) { <span>Some report fields need attention</span> }
+            </li>
+          }
+        </ul>
+      </section>
+    </div>
+  }
+} @else {
+  <p class="panel investments-empty secondary" role="status">Loading portfolio…</p>
+}
+
+@if (activeHolding(); as asset) {
+  <daymark-modal [title]="asset.symbol" (dismissed)="closeHolding()">
+    <div class="company-detail">
+      <p class="secondary">{{ asset.description || asset.symbol }} · {{ asset.accountName }} · {{ date(asset.asOf, true) }}</p>
+      <dl class="company-facts">
+        <div><dt>Quantity</dt><dd>{{ asset.quantity }}</dd></div>
+        <div><dt>Closing price</dt><dd>{{ price(asset.quote, asset.currency) }}</dd></div>
+        <div><dt>Market value</dt><dd>{{ price(asset.marketValue, asset.currency) }}</dd></div>
+        <div><dt>Cost basis</dt><dd>{{ price(asset.costBasis, asset.currency) }}</dd></div>
+        <div><dt>Unrealized gain or loss</dt><dd>{{ price(asset.unrealizedPnl, asset.currency, true) }}</dd></div>
+      </dl>
+      <section aria-labelledby="company-title" class="company-section">
+        <h3 id="company-title">Company profile</h3>
+        @if (company()?.profile; as profile) {
+          <strong>{{ profile.companyName }}</strong>
+          @if (companySummary(profile); as summary) { <p class="secondary">{{ summary }}</p> }
+          @if (profile.description) { <p>{{ profile.description }}</p> }
+          @if (profile.ceo) { <p class="secondary">CEO · {{ profile.ceo }}</p> }
+          @if (profile.website) { <a [href]="profile.website" target="_blank" rel="noopener noreferrer">Company website</a> }
+          <small class="secondary">Company data from Financial Modeling Prep</small>
+        } @else if (company()?.status === 'unconfigured') {
+          <p class="secondary">Company data requires a Financial Modeling Prep key on the Daymark server.</p>
+        } @else if (company()?.status === 'unavailable') {
+          <p class="secondary">A matching company profile is unavailable from the data provider.</p>
+        } @else {
+          <button class="button" type="button" [disabled]="companyLoading()" (click)="loadCompany()">{{ companyLoading() ? 'Loading…' : 'Load company data' }}</button>
+        }
+      </section>
+    </div>
+  </daymark-modal>
+}
+

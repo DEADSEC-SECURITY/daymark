@@ -30,6 +30,7 @@ export class Shell {
   readonly items = computed(() => ([
     { route: '/overview', label: 'Overview', icon: 'house' },
     { route: '/accounts', label: 'Accounts', icon: 'accounts' },
+    { route: '/investments', label: 'Investments', icon: 'cash-flow' },
     { route: '/transactions', label: 'Transactions', icon: 'arrow-left-right' },
     { route: '/review', label: 'Review', icon: 'review' },
     { route: '/recurring', label: 'Recurring', icon: 'calendar' },
