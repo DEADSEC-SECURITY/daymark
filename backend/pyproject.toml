@@ -1,7 +1,7 @@
 [project]
 name = "daymark-backend"
 version = "0.1.0"
-description = "Self-hosted personal finance API and read-only MCP server"
+description = "Self-hosted personal finance API and scoped MCP server"
 requires-python = ">=3.12"
 license = "MIT"
 dependencies = [

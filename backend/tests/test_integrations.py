@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 from contextlib import asynccontextmanager
 import os
@@ -152,7 +153,11 @@ async def test_sharing_revocation_and_read_only_mcp(runtime):
         assert (await client.get(url + "/mcp-tokens")).status_code == 403
         assert (await request_mcp(client, "tools/list", {})).status_code == 401
         tools = (await request_mcp(client, "tools/list", {}, token["token"])).json()["result"]["tools"]
-        assert {tool["name"] for tool in tools} == {"list_accounts", "list_transactions", "spending_summary", "sync_status"}
+        assert {tool["name"] for tool in tools} >= {
+            "list_accounts", "list_transactions", "spending_summary", "sync_status",
+            "search_accounts", "get_account", "search_transactions", "get_budget",
+        }
+        assert "set_budget" not in {tool["name"] for tool in tools}
         assert all(tool["annotations"]["readOnlyHint"] for tool in tools)
         result = (await request_mcp(client, "tools/call", {"name": "list_accounts", "arguments": {}}, token["token"])).json()
         assert result["result"]["structuredContent"]["result"] == []
@@ -1691,3 +1696,102 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
         fallback = (await client.get(url)).json()
         assert fallback["combined"] is None
         assert fallback["history"] == data["history"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_account_search_pagination_and_budget_write_permissions(runtime, photo_storage):
+    settings, factory = runtime
+    owner, other = [login(runtime, name) for name in ("mcp-owner", "mcp-other")]
+    with factory.begin() as db:
+        ids = []
+        for identity, name, kind in ((owner, "Everyday Card", "credit"), (owner, "Checking", "checking"),
+                                     (other, "Other Card", "credit")):
+            item = BankItem(profile_id=identity[2], environment="sandbox", provider_id=name,
+                            token_ciphertext="demo", institution="Example Bank")
+            db.add(item)
+            db.flush()
+            account = Account(profile_id=identity[2], item_id=item.id, provider_id=name, name=name,
+                              kind=kind, currency="USD", balance=1100, mask="0199")
+            db.add(account)
+            db.flush()
+            ids.append(account.id)
+            db.add(Transaction(profile_id=identity[2], item_id=item.id, account_id=account.id, provider_id=name,
+                               date=date(2026, 12, 4), merchant="Grocer", description="Groceries",
+                               currency="USD", amount=-1000, pending=False, note="Private note",
+                               monarch_details={"notes": "Private Monarch note"}))
+        card, checking, other_card = ids
+        category = db.scalar(select(Category).where(Category.profile_id == owner[2], Category.kind == "expense",
+                                                    Category.group.is_(False))).id
+        transaction_id = db.scalar(select(Transaction.id).where(Transaction.account_id == card))
+
+    profile = "/api/profiles/" + owner[2]
+    budget = {"category_id": category, "body": {"month": "2026-12", "currency": "USD", "amount": 45000}}
+    async with api_client(create_app(settings, factory=factory, receipt_storage=photo_storage), settings.origin) as client:
+        use_identity(client, owner)
+        read = (await client.post(profile + "/mcp-tokens", headers=owner[1], json={"label": "Read"})).json()
+        write = (await client.post(profile + "/mcp-tokens", headers=owner[1],
+                                   json={"label": "Manage", "access": "read_write"})).json()
+        assert read["access"] == "read" and write["access"] == "read_write"
+        listed = (await client.get(profile + "/mcp-tokens")).json()
+        assert {row["access"] for row in listed} == {"read", "read_write"}
+        assert all("token" not in row for row in listed)
+        client.cookies.clear()
+
+        async def call(credential, name, arguments):
+            response = await request_mcp(client, "tools/call", {"name": name, "arguments": arguments}, credential["token"])
+            assert response.status_code == 200
+            return response.json()["result"]
+
+        tools = (await request_mcp(client, "tools/list", {}, write["token"])).json()["result"]["tools"]
+        tools = {tool["name"]: tool for tool in tools}
+        assert tools["set_budget"]["annotations"]["readOnlyHint"] is False
+        assert {"category_id", "body"} == set(tools["set_budget"]["inputSchema"]["required"])
+        for permission_tool in ("grant_profile_access", "create_api_key", "create_mcp_token", "link_bank"):
+            assert permission_tool not in tools
+        found = (await call(read, "search_accounts", {"query": "0199", "credit_cards_only": True}))["structuredContent"]["result"]
+        assert [row["id"] for row in found] == [card]
+        account = await call(read, "get_account", {"account_id": card})
+        assert not account["isError"], account
+        assert account["structuredContent"]["id"] == card
+        assert (await call(read, "get_account", {"account_id": other_card}))["isError"] is True
+        legacy = (await call(read, "list_transactions", {"account_id": checking}))["structuredContent"]["result"]
+        assert [row["accountId"] for row in legacy] == [checking]
+        one = (await call(read, "search_transactions", {"account": card, "query": "grocer"}))["structuredContent"]
+        assert [row["accountId"] for row in one["rows"]] == [card]
+        assert "monarchDetails" not in one["rows"][0]
+        all_first = (await call(read, "search_transactions", {"limit": 1}))["structuredContent"]
+        all_next = (await call(read, "search_transactions", {"limit": 1, "after": all_first["nextAfter"]}))["structuredContent"]
+        assert {all_first["rows"][0]["accountId"], all_next["rows"][0]["accountId"]} == {card, checking}
+        assert not all_next["nextAfter"]
+        assert (await call(read, "get_transaction_details", {"transaction_id": transaction_id}))["isError"] is True
+        assert (await call(write, "get_transaction_details", {"transaction_id": transaction_id}))["structuredContent"]["note"] == "Private note"
+        receipt = await call(write, "attach_receipt_photo", {
+            "transaction_id": transaction_id, "file_base64": base64.b64encode(receipt_fixture()).decode(),
+        })
+        image = await call(write, "get_receipt_photo", {
+            "transaction_id": transaction_id, "photo_id": receipt["structuredContent"]["id"],
+        })
+        assert image["content"][0]["mimeType"] == "image/jpeg"
+        assert base64.b64decode(image["content"][0]["data"]).startswith(b"\xff\xd8")
+
+        assert (await call(read, "set_budget", budget))["isError"] is True
+        assert (await call(write, "set_budget", {**budget, "profile_id": other[2]}))["isError"] is True
+        assert (await call(write, "set_budget", {**budget, "category_id": "../../snapshot"}))["isError"] is True
+        assert (await call(write, "set_budget", {**budget, "body": {**budget["body"], "month": "invalid"}}))["isError"] is True
+        period = {"month": "2026-12", "currency": "USD"}
+        assert (await call(read, "get_budget", period))["structuredContent"]["budgets"] == []
+        assert (await call(write, "set_budget", budget))["structuredContent"] == {"ok": True}
+        assert (await call(write, "set_budget", budget))["structuredContent"] == {"ok": True}
+        assert (await call(read, "get_budget", period))["structuredContent"]["budgets"][0]["amount"] == 45000
+        goal = (await call(write, "create_goal", {
+            "body": {"name": "Emergency savings", "currency": "USD", "target": 100000, "linked_accounts": [checking]},
+        }))["structuredContent"]
+        assert (await call(read, "get_goal", {"goal_id": goal["id"]}))["structuredContent"]["linkedAccounts"] == [checking]
+        assert (await call(write, "delete_goal", {"goal_id": goal["id"]}))["structuredContent"] == {"ok": True}
+        direct = await client.put(profile + "/budgets/" + category, json=budget["body"],
+                                  headers={"Authorization": "Bearer " + write["token"], "Daymark-Mcp-Action": "set_budget"})
+        assert direct.status_code == 401
+        use_identity(client, owner)
+        assert (await client.get(profile + "/monthly-report", params=period)).json()["budgets"][0]["amount"] == 45000
+        assert (await client.delete(profile + "/mcp-tokens/" + write["id"], headers=owner[1])).status_code == 204
+        assert (await request_mcp(client, "tools/list", {}, write["token"])).status_code == 401

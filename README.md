@@ -1,6 +1,6 @@
 # Daymark
 
-Daymark is an MIT-licensed, self-hosted personal finance dashboard. It connects bank accounts and cards through Plaid, stores a ledger in PostgreSQL, and gives Hermes scoped, read-only MCP access. Authentik OIDC provides separate sign-ins. Profile owners can share balances and transactions with other Daymark users.
+Daymark is an MIT-licensed, self-hosted personal finance dashboard. It connects bank accounts and cards through Plaid, stores a ledger in PostgreSQL, and gives Hermes profile-scoped MCP access with optional write permissions. Authentik OIDC provides separate sign-ins. Profile owners can share balances and transactions with other Daymark users.
 
 Use **Recurring** to confirm patterns in posted activity and see an estimated schedule. **Review** supports bulk categorization, merchant names, tags, and splits while notes and receipts stay private to the owner. **Budget** supports category limits, rollovers, and shared flexible spending limits. **Reports** saves date ranges and filters with transaction drilldowns. Overview net-worth history uses recorded balances from bank syncs and imported balance history.
 
@@ -176,7 +176,7 @@ Run `npm run build` and serve `frontend/dist/daymark/browser/` over HTTPS. Route
 
 Use your browser’s **Install** or **Add to Home Screen** option. While Daymark is open, it checks for updates about once a minute and when you return to the app or reconnect. Once the new build is ready, Daymark refreshes automatically after you finish any open edit. Serve `ngsw.json`, `ngsw-worker.js`, and `index.html` with revalidation so clients can discover releases. The offline cache contains the interface and static assets. Signing in, reading the latest balances, and syncing banks require a connection.
 
-For read-only agent access, see [Hermes setup](backend/README.md#hermes) and the [API contract](backend/API.md).
+For agent access, see [Hermes setup](backend/README.md#hermes) and the [MCP contract](backend/API.md#mcp).
 
 ## Contributing
 

@@ -47,7 +47,7 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | POST /api/profiles/{profile}/mcp-tokens | Issue a scoped credential, returned once |
 | GET /api/profiles/{profile}/mcp-tokens | List the owner's credentials without their secrets |
 | DELETE /api/profiles/{profile}/mcp-tokens/{token} | Revoke a credential |
-| POST /mcp | Run the read-only MCP over Streamable HTTP using a Daymark bearer token |
+| POST /mcp | Discover or call profile-scoped MCP tools over Streamable HTTP using a Daymark bearer token |
 
 Anonymous requests receive HTTP 401. A nonexistent or inaccessible profile receives HTTP 404. Viewers get HTTP 403 from owner operations on a profile they can view. External provider failures return a safe error. Auth responses and financial data use no-store.
 
@@ -65,6 +65,32 @@ In **Settings → API**, create an API key and copy the API base URL. Send `Auth
 
 Use `YYYY-MM-DD` dates. Amounts are in minor currency units. Read endpoints do not return attached photos or private notes.
 
+## MCP
+
+Use **Settings → MCP** to issue a token for the selected profile. Set `access` to `read` or `read_write` when creating a token through the browser API. The default is `read`, including for tokens created before write access was added. Send `Authorization: Bearer <token>` to `/mcp`. Tool discovery reflects the token's access. MCP credentials are usable only at `/mcp`.
+
+| Workflow | Tools |
+| --- | --- |
+| Find an account or credit card | `search_accounts`, `get_account`, `get_balance_history`, `get_card_rewards` |
+| Find transactions | `search_transactions`, `list_transactions`, `get_transaction` |
+| Read a budget | `get_budget` with a month and currency, `list_categories` for category IDs |
+| Create or edit a budget | `set_budget`, `set_flexible_budget`, `set_budget_rollover`, `set_savings_contribution` |
+| Maintain financial records | Manual accounts and entries, categories and rules, transaction details and receipts, goals, debts and attachments, recurring schedules, saved reports, and CSV imports |
+| Review financial data | Dashboard insights, investments, spending, reports, and sync status |
+
+`search_transactions` supports account ID as `account`, category, amount flow, currency, dates, merchant, and general search. Omit filters to query all transactions for the connected profile. Pass the returned `nextAfter` as `after` until it is null. The older `list_transactions` retains its array response and accepts `account_id`.
+
+`set_budget` uses the same month and category rules as the web app. This example sets an expense limit of USD 450 for December 2026.
+
+```json
+{
+  "category_id": "<category ID from list_categories>",
+  "body": {"month": "2026-12", "currency": "USD", "amount": 45000}
+}
+```
+
+Tools that change records or open private notes and files require a read-and-write token. File uploads take base64 file data and use the same size and type limits as the web app. New bank links, sign-in, profile sharing, and credential management are browser workflows. MCP writes update Daymark's records. Bank syncing is a separate tool that requests data from linked providers.
+
 ## Browser workflows
 
 Category management uses POST /categories, PATCH or DELETE /categories/{category}, and POST /categories/{category}/move under the profile route. Rule management uses POST /rules, PUT or DELETE /rules/{rule}, and POST /rules/apply. Every mutation is owner-only. Invalid or cross-profile category and rule references are rejected. GET /rules/{rule}/preview returns a fingerprint and the matches for that rule. POST /rules/{rule}/apply accepts the fingerprint as `preview` and returns 409 if the matches or rule changed. Manual category choices and splits are preserved.
@@ -73,7 +99,7 @@ Category management uses POST /categories, PATCH or DELETE /categories/{category
 
 For CSV import, send `kind` (`transactions` or `balances`), UTF-8 `csv`, and `accounts` (source name to destination account ID). Use the empty string as the source name for a file with no account column. Commit by resending that payload with `preview_token` from the response's `previewToken` and any `include_possible` row numbers the owner explicitly chose to keep. The API returns 409 if a change to the input or ledger invalidates the preview. Existing imported rows are preserved and exact re-imports are skipped. The write is atomic and serialized with a Plaid sync for the same profile.
 
-Use `nextAfter` as the `after` query parameter for transaction history and `nextBefore` as the `before` parameter for balance history. Both cursors advance toward older dates. Imported notes and tags are returned only to profile owners through the browser API.
+Use `nextAfter` as the `after` query parameter for transaction history and `nextBefore` as the `before` parameter for balance history. Both cursors advance toward older dates. Imported notes and tags require a profile owner session or a read-and-write MCP token.
 
 The owner can save a `note` of up to 4,000 characters and attach up to five photos per transaction. Send each image as a raw request body no larger than 1 MiB. Daymark validates the image, converts it to JPEG, and strips embedded metadata. Notes and photos are accessible only to the profile owner.
 

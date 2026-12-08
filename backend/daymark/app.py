@@ -16,13 +16,14 @@ from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Settings, get_settings
-from .credentials import MCP_PREFIX, credential_profile, mount_credential_routes
+from .credentials import MCP_PREFIX, mcp_credential, mount_credential_routes
 from .integration_api import mount_integration_api
 from .integration_reads import item_json
 from .receipt_storage import ReceiptStorage, ReceiptStorageError, logger as receipt_logger
-from .db import MANUAL_SOURCE, Account, BankItem, BrowserSession, Category, LinkSession, McpCredential, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
+from .db import MANUAL_SOURCE, Account, BankItem, BrowserSession, Category, LinkSession, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
 from .ibkr import IBKR_SOURCE, sync_connection
 from .ledger import account_json, category_json, find_category, remember, rule_json, time_value, transaction_json
+from .mcp_actions import TOOL_SCOPE_KEY, DelegatedAction, McpAccess
 from .mcp_server import create_mcp
 from .plaid import Plaid, PlaidError
 from .reporting_ledger import effective_ledger, income_part, valid_split_ids
@@ -53,9 +54,6 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     oauth = oauth or create_oauth(settings)
     if receipt_storage is None:
         receipt_storage = ReceiptStorage.from_settings(settings)
-    mcp = create_mcp(factory, settings.origin)
-    mcp_routes = mcp.streamable_http_app().routes
-
     @asynccontextmanager
     async def lifespan(_):
         async with mcp.session_manager.run():
@@ -64,7 +62,6 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     app = FastAPI(title="Daymark", version="0.1.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.add_middleware(SessionMiddleware, secret_key=settings.session_secret.get_secret_value(),
                        session_cookie="daymark_oidc", max_age=600, same_site="lax", https_only=settings.secure_cookie)
-    app.router.routes.extend(mcp_routes)
 
     def database():
         with factory() as db:
@@ -72,10 +69,30 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
 
     Database = Annotated[object, Depends(database)]
 
+    def delegated_user(request, db, *, write=False):
+        delegated = request.scope.get(TOOL_SCOPE_KEY)
+        if delegated is None:
+            return None
+        if (not isinstance(delegated, DelegatedAction)
+                or request.scope["route"].path != delegated.action.api_path
+                or request.method != delegated.action.method
+                or request.path_params.get("profile_id") != delegated.access.profile_id
+                or ((write or delegated.action.write_access) and not delegated.access.can_write)):
+            raise HTTPException(403, "MCP credential is not authorized for this operation")
+        owner = db.scalar(select(User).join(Profile, Profile.owner_id == User.id)
+                          .where(Profile.id == delegated.access.profile_id))
+        if owner is None:
+            raise HTTPException(404, "Profile not found")
+        return owner
+
     def read_user(request: Request, db: Database):
+        if owner := delegated_user(request, db):
+            return owner
         return signed_in(request, db)
 
     def write_user(request: Request, db: Database):
+        if owner := delegated_user(request, db, write=True):
+            return owner
         user = signed_in(request, db)
         require_csrf(request, settings)
         return user
@@ -87,21 +104,22 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     async def privacy(request, call_next):
         if request.url.path == "/mcp":
             bearer = request.headers.get("Authorization", "")
-            profile_id = None
+            access = None
             if bearer.startswith("Bearer " + MCP_PREFIX) and len(bearer) <= 200:
                 from starlette.concurrency import run_in_threadpool
 
                 def authorized():
                     with factory() as db:
-                        return credential_profile(db, McpCredential, bearer[7:], MCP_PREFIX)
-                profile_id = await run_in_threadpool(authorized)
-            if not profile_id:
+                        credential = mcp_credential(db, bearer[7:])
+                        return McpAccess(credential.profile_id, credential.can_write) if credential else None
+                access = await run_in_threadpool(authorized)
+            if not access:
                 return JSONResponse({"detail": "A valid Daymark credential is required"}, status_code=401,
                                     headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})
             origin = request.headers.get("Origin")
             if origin and origin != settings.origin:
                 return JSONResponse({"detail": "Invalid request origin"}, status_code=403)
-            request.state.daymark_profile = profile_id
+            request.state.daymark_mcp_access = access
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -183,7 +201,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 "viewers": [{"id": person.id, "name": person.name} for person in viewers]}
 
     @app.get("/api/profiles/{profile_id}/transactions")
-    def history(profile_id: str, db: Database, user: ReadUser, limit: int = Query(100, ge=1, le=100),
+    def history(profile_id: str, db: Database, user: ReadUser, request: Request, limit: int = Query(100, ge=1, le=100),
                 account: str = Query("", max_length=36), category: str = Query("", max_length=36),
                 query: str = Query("", max_length=250), month: str = Query("", pattern=r"^(?:[0-9]{4}-(?:0[1-9]|1[0-2]))?$"),
                 currency: str = Query("", max_length=12), posted_only: bool = False,
@@ -192,6 +210,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 flow: Literal["income", "spending"] | None = None,
                 after: str = Query("", max_length=47)):
         profile = require_profile(db, user, profile_id)
+        access = request.scope.get(TOOL_SCOPE_KEY)
+        include_private = profile.owner_id == user.id and (access is None or access.access.can_write)
         conditions = [Transaction.profile_id == profile_id]
         if start and end and end < start:
             raise HTTPException(422, "Choose an end date after the start date")
@@ -236,7 +256,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 Transaction.account_id.in_(select(Account.id).where(Account.profile_id == profile_id, or_(
                     Account.nickname.icontains(query, autoescape=True), Account.name.icontains(query, autoescape=True)))),
                 Transaction.category_id.in_(select(Category.id).where(Category.profile_id == profile_id, Category.name.icontains(query, autoescape=True)))]
-            if profile.owner_id == user.id:
+            if include_private:
                 common.append(cast(Transaction.tags, Text).icontains(query, autoescape=True))
             if query.lower() in "uncategorized":
                 common.append(Transaction.category_id.is_(None))
@@ -258,7 +278,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 raise HTTPException(422, "Invalid transaction page") from None
             conditions.append(or_(Transaction.date < day, (Transaction.date == day) & (Transaction.id > row_id)))
         rows = list(db.scalars(select(Transaction).where(*conditions).order_by(Transaction.date.desc(), Transaction.id).limit(limit + 1)))
-        return {"rows": [transaction_json(row, include_import_details=profile.owner_id == user.id) for row in rows[:limit]],
+        return {"rows": [transaction_json(row, include_import_details=include_private) for row in rows[:limit]],
                 "nextAfter": f"{rows[limit - 1].date}/{rows[limit - 1].id}" if len(rows) > limit else None}
 
     @app.patch("/api/profiles/{profile_id}/accounts/{account_id}")
@@ -470,4 +490,6 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_recurring_routes(app, Database, ReadUser, WriteUser)
     mount_reports_routes(app, Database, ReadUser, WriteUser)
     mount_review_routes(app, Database, ReadUser, WriteUser)
+    mcp = create_mcp(app, factory, settings.origin)
+    app.router.routes.extend(mcp.streamable_http_app().routes)
     return app

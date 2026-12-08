@@ -1,5 +1,6 @@
 import secrets
 from datetime import timedelta, timezone
+from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -16,6 +17,7 @@ MCP_PREFIX = "daymark_"
 class CredentialRequest(BaseModel):
     label: str = Field(min_length=1, max_length=80)
     days: int = Field(default=30, ge=1, le=90)
+    access: Literal["read", "read_write"] = "read"
 
 
 def active(model):
@@ -28,6 +30,12 @@ def credential_profile(db, model, token, prefix):
     return db.scalar(select(model.profile_id).where(model.digest == digest(token), *active(model)))
 
 
+def mcp_credential(db, token):
+    if not token.startswith(MCP_PREFIX) or len(token) > 193:
+        return None
+    return db.scalar(select(McpCredential).where(McpCredential.digest == digest(token), *active(McpCredential)))
+
+
 def mount_credential_routes(app, Database, ReadUser, WriteUser):
     def mount(resource, model, prefix, secret_field):
         path = f"/api/profiles/{{profile_id}}/{resource}"
@@ -38,12 +46,19 @@ def mount_credential_routes(app, Database, ReadUser, WriteUser):
             label = body.label.strip()
             if not label:
                 raise HTTPException(422, "Enter a name for this credential")
+            if model is ApiCredential and body.access != "read":
+                raise HTTPException(422, "API keys are read-only")
             raw = prefix + secrets.token_urlsafe(32)
             row = model(profile_id=profile_id, label=label, digest=digest(raw),
                         expires_at=now() + timedelta(days=body.days))
+            if model is McpCredential:
+                row.can_write = body.access == "read_write"
             db.add(row)
             db.commit()
-            return {"id": row.id, secret_field: raw, "expiresAt": row.expires_at}
+            result = {"id": row.id, secret_field: raw, "expiresAt": row.expires_at}
+            if model is McpCredential:
+                result["access"] = body.access
+            return result
 
         @app.get(path)
         def credentials(profile_id: str, db: Database, user: ReadUser):
@@ -52,7 +67,9 @@ def mount_credential_routes(app, Database, ReadUser, WriteUser):
                               .order_by(model.expires_at.desc(), model.id))
             return [{"id": row.id, "label": row.label,
                      "expiresAt": row.expires_at.astimezone(timezone.utc) if row.expires_at.tzinfo
-                     else row.expires_at.replace(tzinfo=timezone.utc)} for row in rows]
+                     else row.expires_at.replace(tzinfo=timezone.utc),
+                     **({"access": "read_write" if row.can_write else "read"} if model is McpCredential else {})}
+                    for row in rows]
 
         @app.delete(path + "/{token_id}", status_code=204)
         def revoke(profile_id: str, token_id: str, db: Database, user: WriteUser):

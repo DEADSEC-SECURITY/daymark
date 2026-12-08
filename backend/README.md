@@ -37,7 +37,7 @@ The worker removes unreferenced objects during the scheduled sweep. For an insta
 
 ## Hermes
 
-In **Settings → MCP**, create an MCP bearer token and copy the MCP URL. Daymark shows the token once, stores its digest, and binds it to one profile. The owner can revoke it at any time. Add the deployed HTTPS MCP URL and token to Hermes as a Streamable HTTP server. Use **Settings → API** for script integrations. See the [read-only API contract](API.md#read-only-api).
+In **Settings → MCP**, choose **Read only** or **Read and write**, create a bearer token, and copy the MCP URL. Daymark shows the token once, stores its digest, and binds it to the current profile. The owner can revoke it at any time. Add the deployed HTTPS MCP URL and token to Hermes as a Streamable HTTP server. Existing tokens keep read-only access. Use **Settings → API** for read-only script integrations. See the [MCP contract](API.md#mcp).
 
 ```yaml
 mcp_servers:
@@ -47,7 +47,7 @@ mcp_servers:
       Authorization: Bearer <your-Daymark-credential>
 ```
 
-Use a protected Hermes configuration or secret injection. The server exposes account balances, transaction reads with date bounds, spending grouped by category and currency, and sync status. Each request validates the MCP credential independently. A browser SSO session or a human view grant alone does not enable Hermes access.
+Use a protected Hermes configuration or secret injection. After changing the token, reconnect the MCP server in Hermes so it discovers the tools available to that credential. Each call checks that the token is active and uses the profile tied to it. Bank sign-in, profile sharing, and issuing or revoking credentials continue through Daymark Settings.
 
 ## Upstream documentation
 

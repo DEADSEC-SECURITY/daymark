@@ -1,4 +1,4 @@
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 
 from .db import MANUAL_SOURCE, Account, BankItem, Category, Transaction
 from .ledger import account_json, transaction_json
@@ -11,18 +11,43 @@ def item_json(item):
             "errorCode": item.error_code}
 
 
+def account_query(profile_id):
+    return (select(Account, BankItem)
+            .join(BankItem, and_(Account.item_id == BankItem.id, BankItem.profile_id == profile_id))
+            .where(Account.profile_id == profile_id))
+
+
 def accounts(db, profile_id):
     return [account_json(account, item) for account, item in db.execute(
-        select(Account, BankItem).join(BankItem, Account.item_id == BankItem.id)
-        .where(Account.profile_id == profile_id).order_by(Account.name, Account.id))]
+        account_query(profile_id).order_by(Account.name, Account.id))]
 
 
-def transactions(db, profile_id, start, end, limit, offset):
+def get_account(db, profile_id, account_id):
+    row = db.execute(account_query(profile_id).where(Account.id == account_id)).one_or_none()
+    return account_json(*row) if row else None
+
+
+def search_accounts(db, profile_id, query, credit_cards_only, limit):
+    accounts = account_query(profile_id)
+    if query.strip():
+        accounts = accounts.where(or_(*(column.icontains(query.strip(), autoescape=True) for column in (
+            Account.name, Account.nickname, Account.mask, BankItem.institution,
+        ))))
+    if credit_cards_only:
+        accounts = accounts.where(Account.kind == "credit",
+                                  Account.provider_subtype.is_(None) | (Account.provider_subtype == "credit card"))
+    return [account_json(account, item) for account, item in
+            db.execute(accounts.order_by(Account.name, Account.id).limit(limit))]
+
+
+def transactions(db, profile_id, start, end, limit, offset, account=None):
     conditions = [Transaction.profile_id == profile_id]
     if start:
         conditions.append(Transaction.date >= start)
     if end:
         conditions.append(Transaction.date <= end)
+    if account:
+        conditions.append(Transaction.account_id == account)
     rows = db.scalars(select(Transaction).where(*conditions).order_by(Transaction.date.desc(), Transaction.id)
                       .limit(limit).offset(offset))
     return [transaction_json(row) for row in rows]
