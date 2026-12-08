@@ -95,7 +95,7 @@ small { font-size: .85em; color: var(--muted); }
 .metric strong { font-size: clamp(17px, 2.02vw, 31px); font-weight: 600; letter-spacing: -.035em; line-height: 1.12; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hero-metric > span { color: var(--ink); font-weight: 520; }
 .hero-metric strong { font-size: clamp(25px, 3.16vw, 48px); font-weight: 705; }
-.worth-head .metric + .metric, .account-facts .metric + .metric { border-left: 1px solid var(--strong-line); padding-left: clamp(9px,2.7vw,42px); margin-top: 7px; }
+.worth-head .metric + .metric { border-left: 1px solid var(--strong-line); padding-left: clamp(9px,2.7vw,42px); margin-top: 7px; }
 .select-field { display: grid; min-width: 0; }
 .chart-range { margin-top: 7px; min-width: 121px; }
 .net-chart { margin-top: clamp(34px,4.4vw,69px); display: grid; grid-template-columns: clamp(57px, 5.6vw, 86px) minmax(0,1fr); padding-bottom: 22px; }
@@ -131,31 +131,58 @@ small { font-size: .85em; color: var(--muted); }
 .merchant-button .transaction-compact-date { display: none; }
 .category-with-icon { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 
-.account-layout { display: grid; grid-template-columns: minmax(0,.42fr) minmax(0,.58fr); gap: var(--panel-gap); align-items: start; }
-.account-detail { position: sticky; top: 20px; }
-.account-picker, .account-detail { padding: clamp(17px, 2vw, 28px); }
-.account-picker h2 { margin-bottom: 19px; }
-.account-section + .account-section { margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--line); }
-.account-section h3 { padding-inline: 7px; margin-bottom: 4px; color: var(--muted); font-size: .94rem; letter-spacing: 0; }
-.account-list li { padding-block: 3px; }
-.account-list li + li { border-top: 1px solid var(--line); }
-.account-row { border: 0; position: relative; width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 13px; padding: 11px 7px; min-height: 70px; text-align: left; background: transparent; border-radius: 8px; }
+.account-layout { display: grid; grid-template-columns: clamp(300px, 34%, 400px) minmax(0,1fr); gap: var(--panel-gap); align-items: start; }
+.account-side { display: grid; gap: var(--panel-gap); min-width: 0; }
+.account-detail { position: sticky; top: 20px; padding: clamp(17px, 2vw, 24px); }
+.account-picker { padding: clamp(15px, 1.6vw, 20px) 12px 12px; }
+.account-picker-head { display: grid; gap: 4px; padding: 0 8px 14px; }
+.account-picker h2, .account-connections h2 { font-size: clamp(1.05rem, 1.3vw, 1.2rem); }
+.account-picker-head p { font-size: .87rem; font-variant-numeric: tabular-nums; }
+.account-picker-head strong { color: var(--ink); font-weight: 600; }
+.account-section + .account-section { margin-top: 12px; }
+.account-section h3 { padding-inline: 8px; margin-bottom: 4px; color: var(--muted); font-size: .8rem; font-weight: 620; letter-spacing: 0; }
+.account-list li { padding-block: 1px; }
+.account-row { border: 0; width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 8px; min-height: 60px; text-align: left; background: transparent; border-radius: 10px; }
 .account-row:hover { background: #f1efed; }
 .account-row.active { background: var(--teal-soft); }
-.account-row.active::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; border-radius: 8px 0 0 8px; background: var(--teal); }
-.account-row svg { width: clamp(18px,2.15vw,30px); height: clamp(18px,2.15vw,30px); }
-.account-name { display: grid; gap: 3px; min-width: 0; }
-.account-name strong { overflow-wrap: anywhere; }
-.account-detail > h2 { font-size: clamp(25px,2.4vw,36px); overflow-wrap: anywhere; }
-.account-meta { margin-top: 5px; }
+.account-symbol { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--sidebar); color: var(--muted); }
+.account-symbol svg { width: 18px; height: 18px; }
+.account-row.active .account-symbol { background: var(--panel); color: var(--teal-dark); }
+.account-symbol.large { width: 48px; height: 48px; border-radius: 12px; background: var(--teal-soft); color: var(--teal-dark); }
+.account-symbol.large svg { width: 24px; height: 24px; }
+.account-name { display: grid; gap: 2px; min-width: 0; }
+.account-name strong { font-weight: 620; overflow-wrap: anywhere; }
+.account-name small { display: block; overflow-wrap: anywhere; }
+.account-head { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 14px; }
+.account-head h2 { font-size: clamp(20px, 1.9vw, 26px); overflow-wrap: anywhere; }
+:is(.account-head, .account-meta) .button { gap: 7px; padding-inline: 12px; font-size: .88rem; }
+:is(.account-head, .account-meta) .button svg { width: 16px; height: 16px; }
 .account-rename { margin-top: 12px; }
-.account-facts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 13px; padding: 34px 0; border-bottom: 1px solid var(--line); margin-bottom: 21px; }
-.account-facts .metric { margin: 0 !important; padding-left: 0; }
-.account-facts .metric + .metric { padding-left: clamp(6px,1.7vw,25px); }
-.account-facts .metric strong { font-size: clamp(16px,1.85vw,28px); }
-.account-activity { margin: 15px 0 18px; }
-.account-activity li { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 13px; padding: 14px 0; border-bottom: 1px solid var(--line); }
-.account-activity .secondary { white-space: nowrap; font-size: .9rem; }
+.account-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 20px 0 22px; font-variant-numeric: tabular-nums; }
+.account-fact { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 10px; background: var(--background); }
+.account-fact dt { color: var(--muted); font-size: .87rem; }
+.account-fact dd { font-size: clamp(20px, 2vw, 26px); font-weight: 710; letter-spacing: -.035em; line-height: 1.15; overflow-wrap: anywhere; }
+.account-fact dd.fact-note { color: var(--muted); font-size: .83rem; font-weight: 400; letter-spacing: 0; line-height: 1.4; }
+.account-fact.notice { background: var(--amber-soft); }
+.account-fact.notice :is(dt, .fact-note) { color: var(--amber-ink); }
+.account-columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; margin-top: 22px; }
+.account-column { display: block; flex: 1 1 250px; min-width: 0; }
+.account-columns > daymark-card-reward-editor:has(form) { flex-basis: 100%; }
+.account-columns h3 { font-size: clamp(1rem, 1.2vw, 1.1rem); }
+.account-columns .card-reward-editor { margin: 0; padding: 0; border: 0; }
+.account-columns .reward-summary { gap: 0; }
+.account-columns .reward-summary div { align-items: center; min-height: 44px; padding-block: 6px; border-top: 1px solid var(--line); }
+.account-columns .reward-summary dd { font-weight: 620; }
+.account-activity { margin-top: 8px; }
+.account-activity li { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px; min-height: 58px; border-top: 1px solid var(--line); }
+.account-column > .text-action { width: 100%; min-height: 44px; border-top: 1px solid var(--line); }
+.account-connections { padding: clamp(14px, 1.6vw, 20px); }
+.connection-list { margin-top: 10px; }
+.connection-list li { display: grid; gap: 4px; padding-block: 12px; border-top: 1px solid var(--line); }
+.connection-list li:last-child { padding-bottom: 0; }
+.connection-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.connection-list p { font-size: .85rem; }
+.connection-list .button { justify-self: start; margin-top: 4px; }
 
 .filters { display: grid; grid-template-columns: minmax(0,2.2fr) repeat(3,minmax(0,1fr)); gap: 12px; margin-bottom: 27px; }
 .search-field { display: flex; position: relative; align-items: center; }
@@ -331,8 +358,6 @@ daymark-transaction-notes { display: block; }
 @media (max-width: 1240px) {
   .sidebar { padding-inline: 16px; }
   .worth-panel { padding: 25px 23px; }
-  .account-picker, .account-detail { padding-inline: 16px; }
-  .account-row { gap: 8px; }
   .transaction-table.detail-open .date-col { display: none; }
 }
 @media (max-width: 1080px) {
@@ -353,8 +378,7 @@ daymark-transaction-notes { display: block; }
   .mobile-open .sidebar-head { margin-bottom: 20px; }
   .mobile-open .sidebar nav { margin: 20px 0; }
   .sidebar-backdrop { display: block; position: fixed; z-index: 4; inset: 0; border: 0; background: #12222553; }
-  .account-picker, .account-detail, .ledger-panel { min-height: 0; }
-  .account-layout { grid-template-columns: minmax(0,.43fr) minmax(0,.57fr); }
+  .ledger-panel { min-height: 0; }
   .worth-head { grid-template-columns: repeat(3,minmax(0,1fr)) auto; }
   .chart-range { margin-top: 3px; }
 }
@@ -364,8 +388,6 @@ daymark-transaction-notes { display: block; }
 @media (max-width: 860px) {
   .transaction-layout.with-detail { grid-template-columns: minmax(0,1fr); }
   .transaction-table.detail-open .date-col { display: table-cell; }
-  .account-facts .metric + .metric { padding-left: 0; border: 0; }
-  .account-activity li { gap: 7px; }
   .worth-head { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .filters { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 }
@@ -411,10 +433,7 @@ daymark-transaction-notes { display: block; }
   .merchant-button { min-height: 44px; }
   .transaction-table .date-col, .transaction-table.detail-open .date-col { display: none; }
   .merchant-button .transaction-compact-date { display: inline; }
-  .account-facts { padding: 19px 0; gap: 6px; }
-  .account-facts .metric + .metric { padding-left: 0; border: 0; }
-  .account-activity li { gap: 6px; }
-  .account-activity li svg { width: 16px; height: 16px; }
+  .account-facts { margin-block: 14px 18px; gap: 8px; }
   .person { gap: 7px; }
   .person .avatar { min-width: 28px; height: 28px; font-size: .82rem; }
   .sharing-table .text-action { font-size: .85rem; }
@@ -427,10 +446,7 @@ daymark-transaction-notes { display: block; }
   .category-actions { gap: 2px; }
   .metric strong { font-size: 16px; }
   .hero-metric strong { font-size: 27px; }
-  .account-row { gap: 6px; grid-template-columns: minmax(0,1fr) auto; }
-  .account-row svg, .account-activity li > svg, .account-activity li .secondary { display: none; }
-  .account-activity li { grid-template-columns: minmax(0,1fr) auto; }
-  .account-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .account-row, .account-activity li { gap: 8px; }
   .merchant-button { gap: 5px; padding-left: 0; }
   .merchant-button > daymark-category-symbol svg { width: 16px; height: 16px; }
   .merchant-button small { gap: 3px; }

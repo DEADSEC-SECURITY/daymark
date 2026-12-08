@@ -8,22 +8,23 @@ import { isCreditCard } from './card-rewards';
 import { Icon } from './icon';
 import { InvestmentActivity } from './investment-activity';
 import { accountIcon } from './fixtures';
-import { dateLabel, money, type Account, type AccountSectionKind } from './finance';
+import { dateLabel, money, totals, type Account, type AccountSectionKind } from './finance';
 import { ManualEntry } from './manual-account';
 import { ManualHoldings } from './manual-holdings';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
 import { viewportMatches } from './viewport';
+import { dateKey } from './workflow-tools';
 
 const accountSections = [
-  { kind: 'credit', title: 'Credit cards' },
   { kind: 'checking', title: 'Bank accounts' },
   { kind: 'savings', title: 'Savings' },
   { kind: 'investment', title: 'Investments' },
   { kind: 'crypto', title: 'Crypto' },
-  { kind: 'loan', title: 'Loans & other credit' },
   { kind: 'other', title: 'Other accounts' },
+  { kind: 'credit', title: 'Credit cards' },
+  { kind: 'loan', title: 'Loans & other credit' },
 ] as const;
 
 @Component({
@@ -38,47 +39,96 @@ const accountSections = [
       }
     </daymark-page-title>
     <div class="account-layout">
-      <section class="panel account-picker">
-        <h2>{{ store.isOwner() ? 'Your accounts' : 'Shared accounts' }}</h2>
-        @for (section of sections(); track section.kind) {
-          <section class="account-section" [attr.aria-labelledby]="'account-group-' + section.kind">
-            <h3 [id]="'account-group-' + section.kind">{{ section.title }}</h3>
-            <ul class="account-list">
-              @for (account of section.accounts; track account.id) {
-                <li><button type="button" class="account-row" [class.active]="account.id === selected()?.id"
-                    [attr.aria-pressed]="account.id === selected()?.id" (click)="selection.set(account.id)">
-                  <svg [lucideIcon]="accountIcon(section.kind)"></svg>
-                  <span class="account-name"><strong>{{ account.name }}</strong>
-                    <small>{{ account.institution }}@if (account.mask) { · ••{{ account.mask }} }</small>
-                  </span>
-                  <strong class="amount">{{ account.balance === null ? '—' : money(account.balance, false, account.currency) }}</strong>
-                </button></li>
+      <div class="account-side">
+        <section class="panel account-picker">
+          <header class="account-picker-head">
+            <h2>{{ store.isOwner() ? 'Your accounts' : 'Shared accounts' }}</h2>
+            @for (row of summary(); track row.currency) {
+              <p class="secondary">@if (summary().length > 1) { {{ row.currency }} · }Assets <strong>{{ money(row.cash, false, row.currency) }}</strong>
+                · Owed <strong>{{ money(row.cards, false, row.currency) }}</strong></p>
+            }
+          </header>
+          @for (section of sections(); track section.kind) {
+            <section class="account-section" [attr.aria-labelledby]="'account-group-' + section.kind">
+              <h3 [id]="'account-group-' + section.kind">{{ section.title }}</h3>
+              <ul class="account-list">
+                @for (account of section.accounts; track account.id) {
+                  <li><button type="button" class="account-row" [class.active]="account.id === selected()?.id"
+                      [attr.aria-pressed]="account.id === selected()?.id" (click)="selection.set(account.id)">
+                    <span class="account-symbol"><svg [lucideIcon]="accountIcon(section.kind)"></svg></span>
+                    <span class="account-name"><strong>{{ account.name }}</strong>
+                      <small>{{ account.institution }}@if (account.mask) { · ••{{ account.mask }} }@if (owed(account)) { · owed }</small>
+                    </span>
+                    <strong class="amount">{{ account.balance === null ? '—' : money(account.balance, false, account.currency) }}</strong>
+                  </button></li>
+                }
+              </ul>
+            </section>
+          } @empty { <p class="empty">No accounts yet.</p> }
+        </section>
+        @if (store.live && store.bankStatus().length) {
+          <section class="panel account-connections" aria-labelledby="connections-title">
+            <header class="panel-heading"><h2 id="connections-title">Connections</h2>
+              <div class="account-actions">
+                @if (store.isOwner()) { <button type="button" class="button" (click)="sync()" [disabled]="syncing()">Sync now</button> }
+                <button type="button" class="text-action" (click)="store.refresh()">Refresh status</button>
+              </div>
+            </header>
+            <ul class="connection-list">
+              @for (item of store.bankStatus(); track item.id) {
+                <li>
+                  <div class="connection-head"><strong>{{ item.institution }}</strong>
+                    <span class="pill" [class.done]="item.status === 'ready'" [class.notice]="item.status === 'reconnect'">{{
+                      item.status === 'ready' ? 'Synced' : item.status === 'reconnect' ? 'Reconnect required' : item.status === 'retry' ? 'Sync will retry' : 'Sync queued' }}</span>
+                  </div>
+                  <p class="secondary">Last import {{ item.lastImportAt ? timestamp(item.lastImportAt) : 'pending' }} · {{ item.environment === 'ibkr' ? 'Statement date' : 'Bank updated' }}
+                    {{ item.sourceUpdatedAt ? (item.environment === 'ibkr' ? dateLabel(item.sourceUpdatedAt.slice(0, 10)) : timestamp(item.sourceUpdatedAt)) : 'unavailable' }}</p>
+                  @if (item.environment === 'ibkr' && store.isOwner()) {
+                    <button type="button" class="button" (click)="shell.openConnection(item)">Update connection</button>
+                  } @else if (item.status === 'reconnect' && store.isOwner() && item.environment === store.api.session()?.plaidEnvironment) {
+                    <button type="button" class="button" [attr.aria-label]="'Reconnect ' + item.institution" (click)="shell.openConnection(item)">Reconnect</button>
+                  }
+                </li>
               }
             </ul>
+            @if (note()) { <p class="secondary" role="status">{{ note() }}</p> }
           </section>
-        } @empty { <p class="empty">No accounts yet.</p> }
-      </section>
+        }
+      </div>
       @if (selected(); as account) {
         @if (phoneLayout()) {
           <daymark-modal [title]="account.name" [sheet]="true" (dismissed)="selection.set(null)">
+            <div class="panel-heading account-meta">
+              <ng-container [ngTemplateOutlet]="accountMeta" /><ng-container [ngTemplateOutlet]="renameAction" />
+            </div>
             <ng-container [ngTemplateOutlet]="accountContent" />
           </daymark-modal>
         } @else {
           <section class="panel account-detail" aria-live="polite">
-            <h2>{{ account.name }}</h2>
+            <header class="account-head">
+              <span class="account-symbol large"><svg [lucideIcon]="accountIcon(sectionKind(account))"></svg></span>
+              <div class="account-name"><h2>{{ account.name }}</h2><ng-container [ngTemplateOutlet]="accountMeta" /></div>
+              <ng-container [ngTemplateOutlet]="renameAction" />
+            </header>
             <ng-container [ngTemplateOutlet]="accountContent" />
           </section>
         }
       }
     </div>
+    <ng-template #accountMeta>
+      @if (selected(); as account) {
+        <p class="secondary">{{ account.institution }} @if (isCreditCard(account)) { · Credit card } @if (account.mask) { · ••{{ account.mask }} }</p>
+      }
+    </ng-template>
+    <ng-template #renameAction>
+      @if (selected(); as account) {
+        @if (store.isOwner() && nameEdit()?.id !== account.id) {
+          <button class="button" type="button" (click)="editName(account)"><svg lucideIcon="edit"></svg>Edit name</button>
+        }
+      }
+    </ng-template>
     <ng-template #accountContent>
       @if (selected(); as account) {
-        <div class="panel-heading account-meta">
-          <p class="secondary">{{ account.institution }} @if (isCreditCard(account)) { · Credit card } @if (account.mask) { · ••{{ account.mask }} }</p>
-          @if (store.isOwner() && nameEdit()?.id !== account.id) {
-            <button class="text-action" type="button" (click)="editName(account)"><svg lucideIcon="edit"></svg>Edit name</button>
-          }
-        </div>
         @if (store.isOwner() && nameEdit()?.id === account.id) {
           <form class="form-stack account-rename" data-defer-pwa-update (submit)="$event.preventDefault(); saveName(account.id, name.value)">
             <label for="account-nickname">Account name</label>
@@ -93,75 +143,61 @@ const accountSections = [
             @if (nameError()) { <p class="form-error" role="alert">{{ nameError() }}</p> }
           </form>
         }
-        <div class="account-facts">
-          <div class="metric"><span>Current balance</span><strong>{{ account.balance === null ? 'Sync pending' : money(account.balance, false, account.currency) }}</strong></div>
+        <dl class="account-facts">
+          <div class="account-fact"><dt>Current balance</dt>
+            <dd>{{ account.balance === null ? 'Sync pending' : money(account.balance, false, account.currency) }}</dd>
+            @if (owed(account) && account.balance !== null) { <dd class="fact-note">Owed on this account</dd> }
+          </div>
           @if (account.kind === 'credit' && !store.live) {
-            <div class="metric"><span>Statement balance</span><strong>{{ account.statement === undefined ? '—' : money(account.statement) }}</strong></div>
-            <div class="metric"><span>Payment due</span><strong>{{ account.due ? dateLabel(account.due) : '—' }}</strong></div>
+            @let due = dueNote(account);
+            <div class="account-fact"><dt>Statement balance</dt><dd>{{ account.statement === undefined ? '—' : money(account.statement) }}</dd></div>
+            <div class="account-fact" [class.notice]="!!due"><dt>Payment due</dt><dd>{{ account.due ? dateLabel(account.due) : '—' }}</dd>
+              @if (due) { <dd class="fact-note">{{ due }}</dd> }
+            </div>
           }
-        </div>
+        </dl>
         @if (store.isOwner() && account.isManual) {
           @for (manual of [account]; track manual.id) {
             <daymark-manual-entry [account]="manual" (saved)="refreshBalanceHistory()" />
           }
-        }
-        @if (store.isOwner() && isCreditCard(account)) {
-          @for (card of [account]; track card.id) { <daymark-card-reward-editor [account]="card" /> }
         }
         @if (account.isManual && account.hasInvestmentFeed && store.isOwner()) {
           @for (manual of [account]; track manual.id) {
             <daymark-manual-holdings [account]="manual" (changed)="refreshBalanceHistory()" />
           }
         }
-        @if (!account.isManual && account.hasInvestmentFeed && store.isOwner()) {
-          @for (brokerage of [account]; track brokerage.id) {
-            <daymark-investment-activity [accountId]="brokerage.id" (setup)="openInvestmentSetup()" />
-          }
-        } @else {
-        <h3>{{ isCreditCard(account) ? 'Recent card activity' : 'Recent activity' }}</h3>
-        @if (activity().length) {
-          <ul class="account-activity">
-            @for (row of activity(); track row.id) {
-              <li><svg [lucideIcon]="row.icon"></svg><strong>{{ row.merchant }}</strong>
-                <span class="secondary">{{ dateLabel(row.date) }}</span>
-                <span class="amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</span>
-              </li>
+        <div class="account-columns">
+          <div class="account-column">
+            @if (!account.isManual && account.hasInvestmentFeed && store.isOwner()) {
+              @for (brokerage of [account]; track brokerage.id) {
+                <daymark-investment-activity [accountId]="brokerage.id" (setup)="openInvestmentSetup()" />
+              }
+            } @else {
+              <h3>{{ isCreditCard(account) ? 'Recent card activity' : 'Recent activity' }}</h3>
+              @if (activity().length) {
+                <ul class="account-activity">
+                  @for (row of activity(); track row.id) {
+                    <li><span class="account-symbol"><svg [lucideIcon]="row.icon"></svg></span>
+                      <span class="account-name"><strong>{{ row.merchant }}</strong><small>{{ dateLabel(row.date) }}</small></span>
+                      <span class="amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</span>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p class="empty">{{ account.balance === null ? 'Awaiting the first sync.' : 'No transactions yet.' }}</p>
+              }
+              @if (activity().length || account.isManual) {
+                <a class="text-action" routerLink="/transactions" [queryParams]="{account: account.id}">View transactions <svg lucideIcon="arrow-right"></svg></a>
+              }
             }
-          </ul>
-        } @else {
-          <p class="empty">{{ account.balance === null ? 'Awaiting the first sync.' : 'No transactions yet.' }}</p>
-        }
-        @if (activity().length || account.isManual) {
-          <a class="text-action" routerLink="/transactions" [queryParams]="{account: account.id}">View transactions <svg lucideIcon="arrow-right"></svg></a>
-        }
-        }
+          </div>
+          @if (store.isOwner() && isCreditCard(account)) {
+            @for (card of [account]; track card.id) { <daymark-card-reward-editor class="account-column" [account]="card" /> }
+          }
+        </div>
         @if (store.live) { <daymark-balance-history [accountId]="account.id" /> }
       }
     </ng-template>
-    @if (store.live && store.bankStatus().length) {
-      <section class="panel settings-panel">
-        <header class="panel-heading"><h2>Connections</h2>
-          <div class="account-actions">
-            @if (store.isOwner()) { <button type="button" class="button" (click)="sync()" [disabled]="syncing()">Sync now</button> }
-            <button type="button" class="button" (click)="store.refresh()">Refresh status</button>
-          </div>
-        </header>
-        <ul class="rule-list">
-          @for (item of store.bankStatus(); track item.id) {
-            <li><div class="panel-heading"><strong>{{ item.institution }}</strong>
-              @if (item.environment === 'ibkr' && store.isOwner()) {
-                <button type="button" class="button" (click)="shell.openConnection(item)">Update connection</button>
-              } @else if (item.status === 'reconnect' && store.isOwner() && item.environment === store.api.session()?.plaidEnvironment) {
-                <button type="button" class="button" [attr.aria-label]="'Reconnect ' + item.institution" (click)="shell.openConnection(item)">Reconnect</button>
-              }
-              </div><p class="secondary">{{ item.status === 'ready' ? 'Synced' : item.status === 'reconnect' ? 'Reconnect required' : item.status === 'retry' ? 'Sync will retry' : 'Sync queued' }}</p>
-              <p class="secondary">Last import {{ item.lastImportAt ? timestamp(item.lastImportAt) : 'pending' }} · {{ item.environment === 'ibkr' ? 'Statement date' : 'Bank updated' }}
-                {{ item.sourceUpdatedAt ? (item.environment === 'ibkr' ? dateLabel(item.sourceUpdatedAt.slice(0, 10)) : timestamp(item.sourceUpdatedAt)) : 'unavailable' }}</p></li>
-          }
-        </ul>
-        @if (note()) { <p class="secondary" role="status">{{ note() }}</p> }
-      </section>
-    }
   `,
 })
 export default class Accounts {
@@ -179,9 +215,7 @@ export default class Accounts {
   readonly sections = computed(() => {
     const accountsByKind = new Map<AccountSectionKind, Account[]>();
     for (const account of this.store.profile().accounts) {
-      let kind: AccountSectionKind = account.kind;
-      if (account.isCrypto) kind = 'crypto';
-      else if (kind === 'credit' && !isCreditCard(account)) kind = 'loan';
+      const kind = this.sectionKind(account);
       const accounts = accountsByKind.get(kind) ?? [];
       accounts.push(account);
       accountsByKind.set(kind, accounts);
@@ -190,6 +224,12 @@ export default class Accounts {
       const accounts = accountsByKind.get(section.kind);
       return accounts ? [{ ...section, accounts }] : [];
     });
+  });
+  /** Assets and amounts owed across accounts with a balance, one row per currency. */
+  readonly summary = computed(() => {
+    const accounts = this.store.profile().accounts.filter(account => account.balance !== null);
+    return [...new Set(accounts.map(account => account.currency ?? 'USD'))]
+      .map(currency => ({currency, ...totals(accounts.filter(account => (account.currency ?? 'USD') === currency))}));
   });
   readonly selected = computed(() => {
     const entries = this.store.profile().accounts;
@@ -212,6 +252,19 @@ export default class Accounts {
       const id = this.selectionQuery().get('selected');
       this.selection.set(id);
     });
+  }
+
+  sectionKind(account: Account): AccountSectionKind {
+    if (account.isCrypto) return 'crypto';
+    return account.kind === 'credit' && !isCreditCard(account) ? 'loan' : account.kind;
+  }
+
+  owed(account: Account): boolean { return account.kind === 'credit' || account.kind === 'loan'; }
+
+  dueNote(account: Account): string {
+    if (!account.due) return '';
+    const days = Math.round((Date.parse(account.due + 'T12:00:00') - Date.parse(dateKey() + 'T12:00:00')) / 86400000);
+    return days < 0 || days > 60 ? '' : days ? days === 1 ? 'Tomorrow' : 'In ' + days + ' days' : 'Today';
   }
 
   timestamp(value: string): string { return new Date(value).toLocaleString(); }
