@@ -1,13 +1,15 @@
 import { FormSelect } from './form-select';
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, signal } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CategorySymbol } from './category-symbol';
 import { Icon } from './icon';
 import { categoryLabel, categoryMatches, dateLabel, money, type Profile, type Transaction } from './finance';
 import { PreviewStore } from './preview-store';
 import { TransactionNotes } from './transaction-notes';
 import { TransactionEditor } from './transaction-editor';
+import { TransactionRefund } from './transaction-refund';
 import { TransactionTable } from './transaction-table';
 import { Modal, PageTitle } from './ui';
 import { viewportMatches } from './viewport';
@@ -20,7 +22,7 @@ function validMonth(value: string): boolean {
 
 @Component({
   selector: 'daymark-transactions',
-  imports: [FormSelect, CategorySymbol, Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, TransactionEditor, RouterLink, Icon],
+  imports: [FormSelect, CategorySymbol, Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, TransactionEditor, TransactionRefund, RouterLink, Icon],
   template: `
     <daymark-page-title title="Transactions" [context]="context()">
       @if (store.live && store.isOwner()) { <a class="button" routerLink="/review"><svg lucideIcon="review"></svg>Review inbox</a> }
@@ -75,6 +77,7 @@ function validMonth(value: string): boolean {
         <daymark-transaction-table [profile]="store.profile()" [rows]="filtered()" [selected]="row?.id ?? null"
           (picked)="pick($event)" />
         @if (pageError()) { <p class="form-error" role="alert">{{ pageError() }}</p> }
+        @if (selection() && linkedError()) { <p class="form-error" role="alert">{{ linkedError() }}</p> }
         @if (loading()) { <p class="secondary" role="status">Loading transactions…</p> }
         @if (store.live && (loaded()?.nextAfter || pageError())) {
           <button type="button" class="button" [disabled]="loading()" (click)="loadHistory(loaded()?.nextAfter ?? null)">
@@ -158,6 +161,9 @@ function validMonth(value: string): boolean {
           }
           <p class="change-status" role="status">{{ status() }}</p>
           @if (store.live && store.isOwner()) {
+            @if (!row.pending && !row.transfer && row.amount) {
+              <daymark-transaction-refund [row]="row" (opened)="openRelated($event)" />
+            }
             <daymark-transaction-editor [row]="row" (changed)="updateRow($event)" />
             <daymark-transaction-notes [profileId]="store.activeId()" [transactionId]="row.id" />
           }
@@ -168,6 +174,8 @@ function validMonth(value: string): boolean {
 export default class Transactions {
   readonly store = inject(PreviewStore);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly routeParams = toSignal(this.route.queryParamMap, {initialValue: this.route.snapshot.queryParamMap});
   readonly money = money;
   readonly dateLabel = dateLabel;
   readonly query = signal('');
@@ -184,6 +192,8 @@ export default class Transactions {
   readonly reportFlow = signal(this.route.snapshot.queryParamMap.get('flow') ?? '');
   readonly sheetLayout = viewportMatches('(max-width: 860px)');
   readonly selection = signal<string | null>(this.route.snapshot.queryParamMap.get('selected'));
+  readonly linkedError = signal('');
+  private readonly linkedRow = signal<{profile: string; row: Transaction} | null>(null);
   readonly editing = signal(false);
   readonly categoryChoice = signal('');
   readonly remember = signal(false);
@@ -220,7 +230,12 @@ export default class Transactions {
         row.categoryId ? this.categoryName(row.categoryId) : 'Uncategorized']
         .some((value) => value.toLowerCase().includes(query))));
   });
-  readonly detail = computed(() => this.filtered().find((row) => row.id === this.selection()));
+  readonly detail = computed(() => {
+    const id = this.selection();
+    const remote = this.linkedRow();
+    return this.filtered().find(row => row.id === id)
+      ?? (remote?.row.id === id && remote.profile === this.store.activeId() ? remote.row : undefined);
+  });
 
   private matchesSampleReport(profile: Profile, row: Transaction): boolean {
     if (row.pending || (row.currency ?? 'USD') !== this.reportCurrency() ||
@@ -251,6 +266,23 @@ export default class Transactions {
       this.pick(null);
     });
     if (this.store.live) {
+      effect(() => {
+        const id = this.routeParams().get('selected');
+        untracked(() => this.pick(id));
+      });
+      effect(cleanup => {
+        const id = this.selection();
+        const profile = this.store.activeId();
+        if (!id || !profile || this.detail()) return;
+        let current = true;
+        cleanup(() => { current = false; });
+        void this.store.api.profile<Omit<Transaction, 'icon'>>(profile, 'GET', '/transactions/' + encodeURIComponent(id))
+          .then(row => {
+            if (current) this.linkedRow.set({profile, row: {...row, icon: row.transfer ? 'arrow-left-right' : 'wallet'}});
+          }).catch(() => {
+            if (current) this.linkedError.set('This transaction could not be opened.');
+          });
+      });
       effect(cleanup => {
         this.historyKey();
         if (!this.store.activeId()) return;
@@ -305,6 +337,12 @@ export default class Transactions {
     this.selection.set(id);
     this.editing.set(false);
     this.status.set('');
+    this.linkedError.set('');
+  }
+
+  openRelated(id: string): void {
+    this.pick(id);
+    void this.router.navigate([], {relativeTo: this.route, queryParams: {selected: id}, queryParamsHandling: 'merge'});
   }
 
   changeQuery(event: Event): void {
@@ -334,6 +372,7 @@ export default class Transactions {
 
   updateRow(updated: Omit<Transaction, 'icon'>): void {
     this.history.update(page => page && ({ ...page, rows: page.rows.map(row => row.id === updated.id ? { ...row, ...updated } : row) }));
+    this.linkedRow.update(entry => entry?.row.id === updated.id ? {...entry, row: {...entry.row, ...updated}} : entry);
     void this.store.refresh();
   }
 
@@ -360,8 +399,10 @@ export default class Transactions {
     if (key !== this.historyKey()) return;
     this.status.set(message);
     if (this.store.live && message === 'Category updated.') {
+      const patch = {categoryId: value || null, categorySource: 'manual' as const, categoryReason: undefined};
       this.history.update(page => page && ({ ...page, rows: page.rows.map(row => row.id === id
-        ? { ...row, categoryId: value || null, categorySource: 'manual', categoryReason: undefined } : row) }));
+        ? { ...row, ...patch } : row) }));
+      this.linkedRow.update(entry => entry?.row.id === id ? {...entry, row: {...entry.row, ...patch}} : entry);
     }
     this.editing.set(false);
   }

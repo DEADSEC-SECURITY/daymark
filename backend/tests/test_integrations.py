@@ -1889,3 +1889,124 @@ def test_market_symbol_and_commodity_search_preserve_currency(monkeypatch):
     assert market_prices.search_symbols("test", "ABC.L", "equity", "USD") == []
     assert market_prices.search_symbols("test", "gold", "commodity", "USD")[0]["symbol"] == "GCUSD"
     assert str(market_prices.market_quote("test", "GCUSD")[0]) == "2100.1"
+
+
+def refund_fixture(factory, owner):
+    with factory.begin() as db:
+        bank = BankItem(profile_id=owner[2], environment="sandbox", provider_id=owner[2], token_ciphertext="fixture",
+                        institution="Test card")
+        db.add(bank)
+        db.flush()
+        account = Account(profile_id=owner[2], item_id=bank.id, provider_id="card", name="Test card",
+                          kind="credit", currency="USD", balance=0)
+        db.add(account)
+        db.flush()
+        return bank.id, account.id
+
+
+def refund_row(db, identity, bank_id, account_id, name, amount, day, **flags):
+    row = Transaction(profile_id=identity[2], item_id=bank_id, account_id=account_id, provider_id=str(uuid4()),
+                      merchant=name, description=flags.pop("description", name), amount=amount, currency="USD",
+                      date=day, pending=flags.pop("pending", False), **flags)
+    db.add(row)
+    db.flush()
+    return row.id
+
+
+@pytest.mark.asyncio
+async def test_expected_partial_refund_auto_links_when_plaid_credit_posts(runtime):
+    from daymark.ledger import persist_transactions
+
+    settings, factory = runtime
+    owner = login(runtime, "refund-owner")
+    bank_id, account_id = refund_fixture(factory, owner)
+    purchase_date = date(2026, 11, 2)
+    with factory.begin() as db:
+        expense = refund_row(db, owner, bank_id, account_id, "Newegg", -12999, purchase_date)
+
+    profile = "/api/profiles/" + owner[2]
+    url = profile + "/transactions/" + expense + "/refund"
+    credit = {"account_id": "card", "transaction_id": "credit-pending", "date": "2026-11-10",
+              "name": "RETURN FROM NEWEGG.COM", "amount": -50, "iso_currency_code": "USD", "pending": True}
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        tracked = await client.put(url, headers=owner[1], json={"expected": 5000})
+        assert tracked.json()["tracking"]["remaining"] == 5000
+
+        with factory.begin() as db:
+            persist_transactions(db, db.get(BankItem, bank_id), {"card": db.get(Account, account_id)},
+                                 [{"added": [credit]}])
+        pending = (await client.get(url)).json()["tracking"]
+        assert pending["credits"] == [] and pending["candidates"] == []
+
+        posted = {**credit, "transaction_id": "credit-posted", "pending_transaction_id": "credit-pending", "pending": False}
+        with factory.begin() as db:
+            persist_transactions(db, db.get(BankItem, bank_id), {"card": db.get(Account, account_id)},
+                                 [{"added": [posted], "removed": [{"transaction_id": "credit-pending"}]}])
+            credit_id = db.scalar(select(Transaction.id).where(Transaction.provider_id == "credit-posted"))
+
+        linked = (await client.get(url)).json()["tracking"]
+        assert linked["expected"] == linked["returned"] == 5000 and linked["remaining"] == 0
+        assert linked["credits"] == [{"id": credit_id, "merchant": "RETURN FROM NEWEGG.COM",
+                                      "date": "2026-11-10", "amount": 5000, "currency": "USD", "linkedBy": "automatic"}]
+        purchase = (await client.get(profile + "/transactions/" + credit_id + "/refund")).json()
+        assert purchase["original"]["id"] == expense
+        assert (await client.get(profile + "/transactions/" + credit_id)).json()["amount"] == 5000
+        assert (await client.get(profile + "/transactions/" + expense)).json()["amount"] == -12999
+        with factory.begin() as db:
+            persist_transactions(db, db.get(BankItem, bank_id), {"card": db.get(Account, account_id)},
+                                 [{"modified": [posted]}])
+        assert (await client.get(url)).json()["tracking"]["credits"] == linked["credits"]
+
+
+@pytest.mark.asyncio
+async def test_refund_suggestions_require_confirmation_and_cannot_be_reused_across_purchases(runtime):
+    from daymark.refunds import reconcile_refunds
+
+    settings, factory = runtime
+    owner, other = [login(runtime, user) for user in ("refund-account", "refund-other")]
+    bank_id, account_id = refund_fixture(factory, owner)
+    foreign_bank, foreign_account = refund_fixture(factory, other)
+    first, later = date(2026, 11, 2), date(2026, 11, 6)
+    with factory.begin() as db:
+        expense = refund_row(db, owner, bank_id, account_id, "Newegg", -10000, first)
+        second = refund_row(db, owner, bank_id, account_id, "New Egg", -10000, first)
+        foreign = refund_row(db, other, foreign_bank, foreign_account, "NEWEGG", 4000, later)
+
+    base = "/api/profiles/" + owner[2] + "/transactions/"
+    url = base + expense + "/refund"
+    second_url = base + second + "/refund"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        for path in (url, second_url):
+            assert (await client.put(path, headers=owner[1], json={"expected": 6000})).status_code == 200
+
+        with factory.begin() as db:
+            partial = refund_row(db, owner, bank_id, account_id, "Newegg", 4000, later)
+            ambiguous = refund_row(db, owner, bank_id, account_id, "Card processor", 6000, later,
+                                   description="Refund from NEWEGG.COM")
+            unknown = refund_row(db, owner, bank_id, account_id, "Unidentified credit", 6000, later)
+            payment = refund_row(db, owner, bank_id, account_id, "Payment thank you", 6000, later)
+            reconcile_refunds(db, owner[2], {account_id})
+        pending = (await client.get(url)).json()["tracking"]
+        assert pending["credits"] == []
+        assert {candidate["id"]: candidate["reason"] for candidate in pending["candidates"]} == {
+            partial: "merchant", ambiguous: "exact", unknown: "amount",
+        }
+        assert (await client.get(second_url)).json()["tracking"]["credits"] == []
+        assert (await client.put(url + "/matches/" + payment, headers=owner[1], json={"action": "link"})).status_code == 422
+        assert (await client.put(url + "/matches/" + foreign, headers=owner[1], json={"action": "link"})).status_code == 422
+
+        decision = await client.put(url + "/matches/" + partial, headers=owner[1], json={"action": "link"})
+        tracked = decision.json()["tracking"]
+        assert tracked["returned"] == 4000 and tracked["remaining"] == 2000
+        assert tracked["credits"][0]["linkedBy"] == "confirmed"
+        assert (await client.put(second_url + "/matches/" + partial, headers=owner[1], json={"action": "link"})).status_code == 409
+
+        dismissed = await client.put(url + "/matches/" + partial, headers=owner[1], json={"action": "dismiss"})
+        assert dismissed.json()["tracking"]["returned"] == 0
+        assert partial not in [candidate["id"] for candidate in dismissed.json()["tracking"]["candidates"]]
+        assert (await client.delete(url, headers=owner[1])).status_code == 204
+        assert (await client.get(url)).json()["tracking"]["active"] is False
+        use_identity(client, other)
+        assert (await client.get(url)).status_code == 404

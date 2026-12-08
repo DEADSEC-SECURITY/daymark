@@ -139,6 +139,12 @@ Set `DAYMARK_FMP_API_KEY` to enable market lookup and refresh. Searches show lis
 
 Go to **Accounts → Add account → Manual account** and enter the opening balance before the first transaction you plan to record. Manual accounts work without Plaid credentials. Open the account and select **Record transaction** to log an expense, income, a deposit, or a withdrawal. Deposits and withdrawals are treated as transfers. Expenses and income appear in cash flow and reports. Each entry updates the account balance and its history from the transaction date onward.
 
+## Track a refund
+
+Open a posted purchase in **Transactions** and choose **Track a refund**. Enter the full or partial amount you expect. Add a statement name if the refund may appear under a different merchant label.
+
+Daymark links a posted credit automatically when the account, currency, merchant evidence, and outstanding amount identify one matching purchase within 180 days. Different amounts, amount-only matches, and competing purchases appear under **Possible refunds**. Use **Link refund** to confirm a credit or **Dismiss** to remove it from the suggestions. The purchase shows amounts returned and still due, with links to the individual credits. Each credit links back to its purchase.
+
 ## Import from Monarch
 
 1. In Monarch on the web, open **Settings → Data** and download your transactions or your account balances. You can also export from an individual account. [Monarch history export](https://help.monarch.com/hc/en-us/articles/15526600975764-Downloading-Transaction-or-Account-History)
