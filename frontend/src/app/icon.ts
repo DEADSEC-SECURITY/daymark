@@ -1,8 +1,8 @@
 import {
   LucideArrowLeftRight, LucideArrowRight, LucideBookOpen, LucideBriefcaseBusiness,
   LucideBusFront, LucideCalendarDays, LucideCheck, LucideInbox, LucideTarget, LucideChartColumn, LucideChartNoAxesCombined, LucideChevronDown, LucideChevronsLeft, LucideChevronsRight, LucideCoffee,
-  LucideCopy, LucideCreditCard, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMenu, LucideMove, LucidePencil,
-  LucidePiggyBank, LucidePlus, LucideSearch, LucideSettings, LucideShoppingCart, LucideTramFront,
+  LucideCopy, LucideCreditCard, LucideFlag, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMenu, LucideMove, LucidePencil,
+  LucidePiggyBank, LucidePlus, LucideSearch, LucideSettings, LucideShoppingCart, LucideSplit, LucideTramFront,
   LucideTrash2, LucideUsersRound, LucideUtensils, LucideWallet, LucideX, LucideZap,
   provideLucideConfig, provideLucideIcons,
 } from '@lucide/angular';
@@ -47,6 +47,8 @@ const icons = {
   edit: LucidePencil,
   move: LucideMove,
   delete: LucideTrash2,
+  flag: LucideFlag,
+  split: LucideSplit,
 };
 
 export type IconName = keyof typeof icons;

@@ -278,8 +278,14 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 raise HTTPException(422, "Invalid transaction page") from None
             conditions.append(or_(Transaction.date < day, (Transaction.date == day) & (Transaction.id > row_id)))
         rows = list(db.scalars(select(Transaction).where(*conditions).order_by(Transaction.date.desc(), Transaction.id).limit(limit + 1)))
-        return {"rows": [transaction_json(row, include_import_details=include_private) for row in rows[:limit]],
-                "nextAfter": f"{rows[limit - 1].date}/{rows[limit - 1].id}" if len(rows) > limit else None}
+        page = [transaction_json(row, include_import_details=include_private) for row in rows[:limit]]
+        if include_private:
+            from .refunds import ledger_refunds
+            badges = ledger_refunds(db, profile_id, rows[:limit])
+            for item in page:
+                if item["id"] in badges:
+                    item["refund"] = badges[item["id"]]
+        return {"rows": page, "nextAfter": f"{rows[limit - 1].date}/{rows[limit - 1].id}" if len(rows) > limit else None}
 
     @app.get("/api/profiles/{profile_id}/transactions/{transaction_id}")
     def transaction_by_id(profile_id: str, transaction_id: str, db: Database, user: ReadUser, request: Request):

@@ -15,6 +15,9 @@
   --teal-dark: #14513f;
   --teal-soft: #e3eee7;
   --focus: #17604b;
+  --amber-soft: #fdf3dd;
+  --amber-line: #ecd9a8;
+  --amber-ink: #6f4a00;
   --panel-gap: clamp(16px, 2.1vw, 28px);
   --page-gutter: clamp(18px, 3vw, 48px);
   --rail: clamp(232px, 18vw, 260px);
@@ -115,10 +118,16 @@ small { font-size: .85em; color: var(--muted); }
 .transaction-table tbody tr.selected-row { background: var(--teal-soft); }
 .transaction-table tbody tr.selected-row td:first-child { border-radius: 7px 0 0 7px; }
 .transaction-table tbody tr.selected-row td:last-child { border-radius: 0 7px 7px 0; }
+.transaction-table tbody tr.month-row { cursor: default; }
+.transaction-table tbody tr.month-row:hover { background: none; }
+.transaction-table .month-row th { padding: 14px 10px 6px; border-bottom: 0; color: var(--muted); font-size: .8rem; font-weight: 620; }
+.pill { display: inline-flex; align-items: center; padding: 2px 9px; border: 1px solid var(--strong-line); border-radius: 999px; color: var(--muted); font-size: .8rem; font-weight: 560; line-height: 1.35; white-space: nowrap; }
+.pill.notice { border-color: transparent; background: var(--amber-soft); color: var(--amber-ink); }
+.pill.done { border-color: transparent; background: var(--teal-soft); color: var(--teal-dark); }
 .merchant-button { display: flex; align-items: center; width: 100%; gap: 10px; min-width: 0; padding: 0; text-align: start; border: 0; background: transparent; }
 .merchant-button > daymark-category-symbol { width: clamp(19px,2vw,28px); }
 .merchant-button > span { min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
-.merchant-button small { display: flex; align-items: center; gap: 7px; }
+.merchant-button small { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; }
 .merchant-button .transaction-compact-date { display: none; }
 .category-with-icon { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 
@@ -153,18 +162,41 @@ small { font-size: .85em; color: var(--muted); }
 .search-field svg { position: absolute; left: 13px; width: 19px; pointer-events: none; }
 .search-field input { padding-left: 41px; }
 .month-field input { padding-left: 12px; }
+.month-filter { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.month-filter .month-field { flex: 1 1 auto; min-width: 0; }
+.month-filter .icon-button { min-width: 44px; min-height: 44px; }
+.month-placeholder { position: absolute; left: 13px; pointer-events: none; }
+.month-field.unset:not(:focus-within) input::-webkit-datetime-edit { color: transparent; }
+.month-field.unset:focus-within .month-placeholder { display: none; }
 .transaction-layout { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: var(--panel-gap); }
-.transaction-layout.with-detail { grid-template-columns: minmax(0,1.93fr) minmax(0,1fr); }
-.ledger-panel, .transaction-detail { padding: 23px 20px; min-height: clamp(370px,69vh,710px); }
-.transaction-detail { min-height: 0; position: sticky; top: 20px; }
-.transaction-detail .panel-heading { margin-bottom: 29px; flex-wrap: nowrap; }
-.transaction-detail h2 { font-size: clamp(18px,1.75vw,26px); }
-.detail-merchant { display: flex; align-items: center; gap: 10px; font-size: clamp(17px,1.8vw,25px); }
-.detail-merchant svg { width: 26px; height: 26px; }
-.transaction-amount { text-align: left; font-size: clamp(29px,3vw,46px); font-weight: 670; letter-spacing: -.045em; margin: 10px 0 5px; }
-.detail-facts { margin: 24px 0 12px; border-top: 1px solid var(--line); }
-.detail-facts div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.transaction-layout.with-detail { grid-template-columns: minmax(0,1fr) clamp(320px,38%,420px); }
+.ledger-panel, .transaction-detail { padding: 20px; }
+.ledger-panel { display: grid; gap: 12px; align-content: start; }
+.ledger-panel > .button { justify-self: start; }
+.ledger-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 18px; }
+.ledger-totals { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: .87rem; font-variant-numeric: tabular-nums; }
+.ledger-totals strong { color: var(--ink); }
+.transaction-detail { position: sticky; top: 20px; }
+.transaction-detail .panel-heading { margin-bottom: 16px; flex-wrap: nowrap; }
+.transaction-detail h2 { font-size: .87rem; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.detail-head { display: flex; align-items: center; gap: 12px; }
+.detail-symbol { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 11px; background: var(--teal-soft); --category-icon-color: var(--teal-dark); }
+.detail-merchant { display: grid; gap: 2px; min-width: 0; }
+.detail-merchant strong { font-size: clamp(17px,1.5vw,20px); font-weight: 660; letter-spacing: -.02em; }
+.detail-merchant .secondary { font-size: .87rem; }
+.detail-amount { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 14px; }
+.transaction-amount { text-align: left; font-size: clamp(27px,2.4vw,34px); font-weight: 710; letter-spacing: -.04em; line-height: 1.1; }
+.detail-facts { margin: 18px 0 10px; border-top: 1px solid var(--line); }
+daymark-transaction-refund:has(.refund-card.idle) + .detail-facts { margin-top: 0; }
+.detail-facts div { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.detail-facts dt { color: var(--muted); }
 .detail-facts dd { text-align: right; }
+.category-button { gap: 8px; min-height: 36px; padding: 4px 8px 4px 12px; white-space: normal; text-align: left; }
+.category-button svg { width: 16px; height: 16px; }
+.category-button > svg { color: var(--muted); }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.detail-actions .button { flex: 1 1 auto; gap: 7px; min-height: 44px; padding-inline: 12px; font-size: .88rem; }
+.detail-actions .button svg { width: 16px; height: 16px; }
 .detail-merchant strong, .detail-facts dd { overflow-wrap: anywhere; min-width: 0; }
 .category-edit { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 .category-edit .select-field { flex: 1 1 100%; }
@@ -174,7 +206,7 @@ small { font-size: .85em; color: var(--muted); }
 .category-remember input { accent-color: var(--teal); }
 .change-status:not(:empty) { margin-top: 10px; color: var(--teal); }
 daymark-transaction-notes { display: block; }
-.transaction-notes { display: grid; gap: 12px; justify-items: start; border-top: 1px solid var(--line); margin-top: 22px; padding-top: 19px; }
+.transaction-notes { display: grid; gap: 12px; border-top: 1px solid var(--line); margin-top: 22px; padding-top: 19px; }
 .transaction-notes h3 { font-size: 1rem; }
 .transaction-notes .form-stack { width: 100%; }
 .transaction-notes { --textarea-height: 88px; }
@@ -323,7 +355,6 @@ daymark-transaction-notes { display: block; }
   .sidebar-backdrop { display: block; position: fixed; z-index: 4; inset: 0; border: 0; background: #12222553; }
   .account-picker, .account-detail, .ledger-panel { min-height: 0; }
   .account-layout { grid-template-columns: minmax(0,.43fr) minmax(0,.57fr); }
-  .transaction-layout.with-detail { grid-template-columns: minmax(0,1.7fr) minmax(0,1fr); }
   .worth-head { grid-template-columns: repeat(3,minmax(0,1fr)) auto; }
   .chart-range { margin-top: 3px; }
 }

@@ -1,10 +1,11 @@
 @let data = resource.data();
 @if (data?.eligible || data?.original || resource.error()) {
-  <section class="refund-section" aria-label="Refund tracking">
+  <section class="refund-card" [class.idle]="!!data && !data.tracking && !data.original && !editing()" aria-label="Refund tracking">
     <div class="refund-header">
       <h3>Refund</h3>
       @if (data?.tracking; as tracking) {
-        <strong class="refund-status">{{ status(tracking) }}</strong>
+        <span class="pill" [class.done]="!tracking.remaining"
+          [class.notice]="tracking.active && !!tracking.remaining && !!tracking.candidates.length">{{ status(tracking) }}</span>
       }
     </div>
     @if (data?.original; as original) {
@@ -13,17 +14,23 @@
     }
     @if (data?.eligible) {
       @if (data?.tracking; as refund) {
+        <div class="refund-meter" role="img" [attr.aria-label]="money(refund.returned, false, row().currency) + ' of ' +
+          money(refund.expected, false, row().currency) + ' returned'"><span [style.inline-size.%]="progress(refund)"></span></div>
         <dl class="refund-summary">
           <div><dt>Expected</dt><dd>{{ money(refund.expected, false, row().currency) }}</dd></div>
           <div><dt>Returned</dt><dd>{{ money(refund.returned, false, row().currency) }}</dd></div>
           <div><dt>Still due</dt><dd>{{ money(refund.remaining, false, row().currency) }}</dd></div>
         </dl>
+        @if (refund.active && refund.remaining) {
+          <p class="refund-net secondary">Net cost <strong>{{ money(-row().amount - refund.expected, false, row().currency) }}</strong>
+            once the expected refund arrives</p>
+        }
         @for (credit of refund.credits; track credit.id) {
-          <div class="refund-item">
-            <div><strong>{{ money(credit.amount, true, credit.currency) }}</strong>
+          <div class="refund-item linked">
+            <div><strong class="inflow">{{ money(credit.amount, true, credit.currency) }}</strong>
               <small>{{ credit.merchant }} · {{ date(credit.date, true) }}</small></div>
             <div class="refund-actions">
-              <button type="button" class="text-action" (click)="opened.emit(credit.id)">View refund transaction</button>
+              <button type="button" class="text-action" (click)="opened.emit(credit.id)">View refund</button>
               <button type="button" class="icon-button" [disabled]="resource.saving()"
                 [attr.aria-label]="'Unlink refund from ' + credit.merchant" (click)="decide(credit.id, 'dismiss', true)">
                 <svg lucideIcon="x"></svg>
@@ -31,20 +38,20 @@
             </div>
           </div>
         }
-        @if (refund.candidates.length) {
-          <h4>Possible refunds</h4>
-          @for (candidate of refund.candidates; track candidate.id) {
-            <div class="refund-item">
-              <div><strong>{{ money(candidate.amount, true, candidate.currency) }}</strong>
-                <small>{{ candidate.merchant }} · {{ date(candidate.date, true) }}</small>
+        @for (candidate of refund.candidates; track candidate.id) {
+          <div class="refund-item candidate">
+            <div class="refund-item-head">
+              <div><span class="refund-kicker">Possible refund</span>
+                <strong>{{ candidate.merchant }} · {{ date(candidate.date, true) }}</strong>
                 <small>{{ reasons[candidate.reason] }}</small>
               </div>
-              <div class="refund-actions">
-                <button type="button" class="button primary" [disabled]="resource.saving()" (click)="decide(candidate.id, 'link')">Link refund</button>
-                <button type="button" class="button" [disabled]="resource.saving()" (click)="decide(candidate.id, 'dismiss')">Dismiss</button>
-              </div>
+              <strong class="amount inflow">{{ money(candidate.amount, true, candidate.currency) }}</strong>
             </div>
-          }
+            <div class="refund-choice">
+              <button type="button" class="button primary" [disabled]="resource.saving()" (click)="decide(candidate.id, 'link')">Link refund</button>
+              <button type="button" class="button" [disabled]="resource.saving()" (click)="decide(candidate.id, 'dismiss')">Dismiss</button>
+            </div>
+          </div>
         }
       }
       @if (editing()) {
@@ -66,7 +73,7 @@
           </button>
           @if (data?.tracking; as tracking) {
             @if (tracking.returned < -row().amount) {
-              <button type="button" class="button" [disabled]="resource.saving()" (click)="openPicker()">Link a transaction</button>
+              <button type="button" class="text-action" [disabled]="resource.saving()" (click)="openPicker()">Link a transaction</button>
             }
           }
           @if (data?.tracking?.active && data?.tracking?.remaining) {

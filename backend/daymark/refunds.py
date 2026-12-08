@@ -15,6 +15,7 @@ from .ledger import normalize
 from .security import lock_owned_profile, require_profile
 
 SEARCH_DAYS = 180
+BADGE_SCAN = 50
 STOP_WORDS = set("refund refunded refunds reversed reversal return returned credit adjustment pos debit card purchase "
                  "from online visa mastercard payment pending com net www corp inc ltd llc the of original "
                  "transaction unknown merchant store bank deposit payroll payment thank you cr auth adjustment".split())
@@ -197,6 +198,15 @@ def available_credits(db, expense, tracking, query, offset, limit):
             "nextOffset": offset + limit if len(rows) > limit else None}
 
 
+def tracked_state(db, expense, tracking):
+    linked = [(link, credit) for link, credit in matches(db, expense) if valid_match(db, expense, link, credit)]
+    returned = sum(credit.amount for _, credit in linked)
+    candidates = suggestions(db, expense, tracking, returned)
+    order = {"exact": 0, "merchant": 1, "amount": 2, "statement": 3}
+    candidates.sort(key=lambda item: (order[item[1]], -item[0].date.toordinal(), item[0].id))
+    return linked, returned, candidates[:8]
+
+
 def refund_state(db, row):
     if row.amount > 0:
         result = db.execute(select(Transaction, RefundMatch).options(raiseload(Transaction.splits)).join(RefundMatch, and_(
@@ -211,15 +221,48 @@ def refund_state(db, row):
     eligible = purchase_eligible(db, row)
     if not tracking or not eligible:
         return {"eligible": eligible, "tracking": None}
-    linked = [(link, credit) for link, credit in matches(db, row) if valid_match(db, row, link, credit)]
-    returned = sum(credit.amount for _, credit in linked)
-    candidates = suggestions(db, row, tracking, returned)
-    order = {"exact": 0, "merchant": 1, "amount": 2, "statement": 3}
-    candidates.sort(key=lambda item: (order[item[1]], -item[0].date.toordinal(), item[0].id))
+    linked, returned, candidates = tracked_state(db, row, tracking)
     return {"eligible": True, "tracking": {"expected": tracking.expected, "active": tracking.active,
             "returned": returned, "remaining": max(0, tracking.expected - returned),
             "credits": [{**summary(credit), "linkedBy": link.state} for link, credit in linked],
-            "candidates": [{**summary(credit), "reason": confidence} for credit, confidence in candidates[:8]]}}
+            "candidates": [{**summary(credit), "reason": confidence} for credit, confidence in candidates]}}
+
+
+def ledger_refunds(db, profile_id, rows):
+    """Summarize refund tracking for one page of ledger rows, keyed by transaction ID."""
+    page = {row.id for row in rows}
+    credits = {row.id: row for row in rows if row.amount > 0 and not row.pending and not row.transfer}
+    badges = {}
+    purchase = and_(Transaction.profile_id == RefundMatch.profile_id, Transaction.id == RefundMatch.expense_id)
+    for link, original in db.execute(select(RefundMatch, Transaction).join(Transaction, purchase)
+                                     .options(raiseload(Transaction.splits)).where(
+            RefundMatch.profile_id == profile_id, RefundMatch.credit_id.in_(list(credits)),
+            RefundMatch.state != "dismissed")) if credits else ():
+        if valid_match(db, original, link, credits[link.credit_id]) and purchase_eligible(db, original):
+            badges[link.credit_id] = {"status": "linked"}
+    tracked = select(RefundExpectation, Transaction).join(Transaction, and_(
+        Transaction.profile_id == RefundExpectation.profile_id, Transaction.id == RefundExpectation.expense_id,
+    )).options(raiseload(Transaction.splits)).where(RefundExpectation.profile_id == profile_id)
+    found = list(db.execute(tracked.where(RefundExpectation.expense_id.in_(list(page)))))
+    unlinked = [row for row in credits.values() if row.id not in badges]
+    if unlinked:
+        found += db.execute(tracked.where(
+            RefundExpectation.active, RefundExpectation.expense_id.not_in(list(page)),
+            Transaction.account_id.in_({row.account_id for row in unlinked}),
+            Transaction.date <= max(row.date for row in unlinked),
+        ).order_by(Transaction.date.desc(), Transaction.id).limit(BADGE_SCAN))
+    for tracking, expense in found:
+        if not purchase_eligible(db, expense):
+            continue
+        _, returned, candidates = tracked_state(db, expense, tracking)
+        if expense.id in page:
+            remaining = max(0, tracking.expected - returned)
+            badges[expense.id] = {"status": "due" if remaining and tracking.active else "paused" if remaining else "refunded",
+                                  "remaining": remaining, "matches": len(candidates)}
+        for credit, _ in candidates:
+            if credit.id in credits:
+                badges.setdefault(credit.id, {"status": "possible"})
+    return badges
 
 
 def mount_refunds(app, Database, ReadUser, WriteUser):

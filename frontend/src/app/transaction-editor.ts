@@ -24,11 +24,13 @@ interface Part { key: number; categoryId: string; amount: string }
         </ul>
       }
       @if (store.isOwner()) {
-        <div class="inline-actions">
-          <button class="text-action" type="button" (click)="toggle('details')">{{ editing() === 'details' ? 'Cancel editing' : 'Edit merchant and tags' }}</button>
-          <button class="text-action" type="button" (click)="toggle('splits')">{{ editing() === 'splits' ? 'Cancel split' : row().splits?.length ? 'Edit split' : 'Split transaction' }}</button>
-          <button class="text-action" type="button" [disabled]="saving()" (click)="setReview()">
-            {{ row().reviewStatus === 'needs_review' ? 'Mark reviewed' : 'Flag for review' }}</button>
+        <div class="detail-actions">
+          <button class="button" type="button" title="Edit merchant and tags" (click)="toggle('details')">
+            <svg lucideIcon="edit"></svg>{{ editing() === 'details' ? 'Cancel editing' : 'Edit details' }}</button>
+          <button class="button" type="button" (click)="toggle('splits')">
+            <svg lucideIcon="split"></svg>{{ editing() === 'splits' ? 'Cancel split' : row().splits?.length ? 'Edit split' : 'Split' }}</button>
+          <button class="button" type="button" [disabled]="saving()" (click)="setReview()">
+            <svg lucideIcon="flag"></svg>{{ row().reviewStatus === 'needs_review' ? 'Mark reviewed' : 'Flag for review' }}</button>
         </div>
         @if (editing() === 'details') {
           <form class="form-stack workflow-form" data-defer-pwa-update (submit)="saveDetails($event, merchant.value, tags.value)">

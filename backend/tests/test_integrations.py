@@ -2060,3 +2060,48 @@ async def test_pick_existing_refund_by_amount_across_accounts(runtime):
         assert (await client.get(tracking + "/credits", params={"query":"541.62"})).json()["rows"] == []
         use_identity(client, other)
         assert (await client.get(tracking + "/credits")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_ledger_rows_summarize_refund_tracking_for_the_owner(runtime):
+    from daymark.refunds import reconcile_refunds
+
+    settings, factory = runtime
+    owner = login(runtime, "refund-ledger")
+    bank_id, account_id = refund_fixture(factory, owner)
+    bought, later = date(2026, 11, 2), date(2026, 11, 6)
+    with factory.begin() as db:
+        expense = refund_row(db, owner, bank_id, account_id, "Newegg", -10000, bought)
+        untracked = refund_row(db, owner, bank_id, account_id, "Grocer", -2500, bought)
+
+    profile = "/api/profiles/" + owner[2]
+    url = profile + "/transactions/" + expense + "/refund"
+
+    async def badges(client, **params):
+        rows = (await client.get(profile + "/transactions", params=params)).json()["rows"]
+        return {row["id"]: row.get("refund") for row in rows}
+
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert await badges(client) == {expense: None, untracked: None}
+        assert (await client.put(url, headers=owner[1], json={"expected": 6000})).status_code == 200
+        with factory.begin() as db:
+            partial = refund_row(db, owner, bank_id, account_id, "Newegg", 4000, later)
+            payment = refund_row(db, owner, bank_id, account_id, "Payment thank you", 6000, later)
+            waiting = refund_row(db, owner, bank_id, account_id, "Newegg", 6000, later, pending=True)
+            reconcile_refunds(db, owner[2], {account_id})
+        assert await badges(client) == {
+            expense: {"status": "due", "remaining": 6000, "matches": 1}, partial: {"status": "possible"},
+            untracked: None, payment: None, waiting: None,
+        }
+        # The purchase is off this page, but its possible refund is still marked.
+        assert await badges(client, limit=3) == {partial: {"status": "possible"}, payment: None, waiting: None}
+
+        assert (await client.put(url + "/matches/" + partial, headers=owner[1], json={"action": "link"})).status_code == 200
+        linked = await badges(client)
+        assert linked[partial] == {"status": "linked"}
+        assert linked[expense] == {"status": "due", "remaining": 2000, "matches": 0}
+        assert (await client.delete(url, headers=owner[1])).status_code == 204
+        assert (await badges(client))[expense] == {"status": "paused", "remaining": 2000, "matches": 0}
+        assert (await client.put(url, headers=owner[1], json={"expected": 4000})).status_code == 200
+        assert (await badges(client))[expense] == {"status": "refunded", "remaining": 0, "matches": 0}
