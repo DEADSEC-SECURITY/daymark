@@ -1,5 +1,6 @@
+import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { BalanceHistory } from './balance-history';
 import { CardRewardEditor } from './card-reward-editor';
@@ -7,7 +8,7 @@ import { isCreditCard } from './card-rewards';
 import { Icon } from './icon';
 import { accountIcon } from './fixtures';
 import { dateLabel, money, type Account, type AccountSectionKind } from './finance';
-import { ManualAccount, ManualEntry } from './manual-account';
+import { ManualEntry } from './manual-account';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
@@ -25,21 +26,15 @@ const accountSections = [
 
 @Component({
   selector: 'daymark-accounts',
-  imports: [BalanceHistory, CardRewardEditor, ManualAccount, ManualEntry, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
+  imports: [BalanceHistory, CardRewardEditor, ManualEntry, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
   template: `
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
         <div class="account-actions">
-          @if (store.live) {
-            <button class="button" type="button" (click)="manualProfile.set(store.activeId())">Add manual account</button>
-          }
-          <button class="button" type="button" (click)="shell.openConnection()"><svg lucideIcon="plus"></svg>{{ store.live ? 'Link bank account' : 'Add account' }}</button>
+          <button class="button" type="button" (click)="shell.openConnection()"><svg lucideIcon="plus"></svg>Add account</button>
         </div>
       }
     </daymark-page-title>
-    @if (manualProfile() && manualProfile() === store.activeId()) {
-      <daymark-manual-account (closed)="manualProfile.set('')" (created)="manualCreated($event)" />
-    }
     <div class="account-layout">
       <section class="panel account-picker">
         <h2>{{ store.isOwner() ? 'Your accounts' : 'Shared accounts' }}</h2>
@@ -132,7 +127,7 @@ const accountSections = [
     </ng-template>
     @if (store.live && store.bankStatus().length) {
       <section class="panel settings-panel">
-        <header class="panel-heading"><h2>Bank connections</h2>
+        <header class="panel-heading"><h2>Connections</h2>
           <div class="account-actions">
             @if (store.isOwner()) { <button type="button" class="button" (click)="sync()" [disabled]="syncing()">Sync now</button> }
             <button type="button" class="button" (click)="store.refresh()">Refresh status</button>
@@ -141,11 +136,14 @@ const accountSections = [
         <ul class="rule-list">
           @for (item of store.bankStatus(); track item.id) {
             <li><div class="panel-heading"><strong>{{ item.institution }}</strong>
-              @if (item.status === 'reconnect' && store.isOwner() && item.environment === store.api.session()?.plaidEnvironment) {
+              @if (item.environment === 'ibkr' && store.isOwner()) {
+                <button type="button" class="button" (click)="shell.openConnection(item)">Update connection</button>
+              } @else if (item.status === 'reconnect' && store.isOwner() && item.environment === store.api.session()?.plaidEnvironment) {
                 <button type="button" class="button" [attr.aria-label]="'Reconnect ' + item.institution" (click)="shell.openConnection(item)">Reconnect</button>
               }
               </div><p class="secondary">{{ item.status === 'ready' ? 'Synced' : item.status === 'reconnect' ? 'Reconnect required' : item.status === 'retry' ? 'Sync will retry' : 'Sync queued' }}</p>
-              <p class="secondary">Last import {{ item.lastImportAt ? timestamp(item.lastImportAt) : 'pending' }} · Bank updated {{ item.sourceUpdatedAt ? timestamp(item.sourceUpdatedAt) : 'unavailable' }}</p></li>
+              <p class="secondary">Last import {{ item.lastImportAt ? timestamp(item.lastImportAt) : 'pending' }} · {{ item.environment === 'ibkr' ? 'Statement date' : 'Bank updated' }}
+                {{ item.sourceUpdatedAt ? (item.environment === 'ibkr' ? dateLabel(item.sourceUpdatedAt.slice(0, 10)) : timestamp(item.sourceUpdatedAt)) : 'unavailable' }}</p></li>
           }
         </ul>
         @if (note()) { <p class="secondary" role="status">{{ note() }}</p> }
@@ -160,8 +158,9 @@ export default class Accounts {
   readonly dateLabel = dateLabel;
   readonly accountIcon = accountIcon;
   readonly isCreditCard = isCreditCard;
-  readonly selection = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('selected'));
-  readonly manualProfile = signal('');
+  private readonly route = inject(ActivatedRoute);
+  private readonly selectionQuery = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
+  readonly selection = signal<string | null>(null);
   private readonly balanceHistory = viewChild(BalanceHistory);
   readonly phoneLayout = viewportMatches('(max-width: 640px)');
   readonly sections = computed(() => {
@@ -192,15 +191,17 @@ export default class Accounts {
   readonly note = signal('');
   readonly context = computed(() => (this.store.isOwner() ? '' : 'Shared · View only · ') +
     (this.store.live ? (this.store.profile().updated ? 'Last import ' + this.store.profile().updated :
-      this.store.bankStatus().length ? 'Waiting for bank data' : '') :
+      this.store.bankStatus().length ? 'Waiting for account data' : '') :
       'Updated today at ' + this.store.profile().updated));
 
-  timestamp(value: string): string { return new Date(value).toLocaleString(); }
-
-  manualCreated(id: string): void {
-    this.manualProfile.set('');
-    this.selection.set(id);
+  constructor() {
+    effect(() => {
+      const id = this.selectionQuery().get('selected');
+      this.selection.set(id);
+    });
   }
+
+  timestamp(value: string): string { return new Date(value).toLocaleString(); }
 
   refreshBalanceHistory(): void {
     const history = this.balanceHistory();

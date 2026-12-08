@@ -1,3 +1,5 @@
+import json
+import re
 import secrets
 from calendar import monthrange
 from contextlib import asynccontextmanager
@@ -19,7 +21,8 @@ from .integration_api import mount_integration_api
 from .integration_reads import item_json
 from .receipt_storage import ReceiptStorage, ReceiptStorageError, logger as receipt_logger
 from .db import MANUAL_SOURCE, Account, BankItem, BrowserSession, Category, LinkSession, McpCredential, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
-from .ledger import account_json, category_json, find_category, remember, rule_json, sync_item, time_value, transaction_json
+from .ibkr import IBKR_SOURCE, sync_connection
+from .ledger import account_json, category_json, find_category, remember, rule_json, time_value, transaction_json
 from .mcp_server import create_mcp
 from .plaid import Plaid, PlaidError
 from .reporting_ledger import effective_ledger, income_part, valid_split_ids
@@ -281,7 +284,33 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             finally:
                 producer.close()
         else:
-            background.add_task(sync_item, factory, plaid, item_id)
+            background.add_task(sync_connection, factory, plaid, item_id)
+
+    @app.put("/api/profiles/{profile_id}/connections/ibkr", status_code=202)
+    async def connect_ibkr(profile_id: str, request: Request, db: Database, user: WriteUser,
+                           background: BackgroundTasks):
+        try:
+            details = await request.json()
+        except (ValueError, UnicodeError):
+            details = None
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        if not isinstance(details, dict) or not all(
+            isinstance(details.get(key), str) and re.fullmatch(r"[0-9]{1,64}", details[key])
+            for key in ("query", "token")
+        ):
+            raise HTTPException(422, "Enter the numeric Flex Query ID and Flex Web Service token.")
+        item = db.scalar(select(BankItem).where(
+            BankItem.profile_id == profile_id, BankItem.environment == IBKR_SOURCE))
+        if item is None:
+            item = BankItem(profile_id=profile_id, environment=IBKR_SOURCE, provider_id=profile_id,
+                            institution="Interactive Brokers")
+            db.add(item)
+        item.token_ciphertext = plaid.seal(json.dumps({key: details[key] for key in ("query", "token")}))
+        item.cursor = None
+        item.status, item.next_sync_at, item.error_code = "queued", now(), None
+        db.commit()
+        dispatch(background, item.id)
+        return {"id": item.id, **item_json(item)}
 
     @app.post("/api/profiles/{profile_id}/links", status_code=201)
     def launch_link(profile_id: str, db: Database, user: WriteUser, body: LinkRequest | None = None):
@@ -357,7 +386,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     def manual_sync(profile_id: str, db: Database, user: WriteUser, background: BackgroundTasks):
         require_profile(db, user, profile_id, owner=True, lock=True)
         items = list(db.scalars(select(BankItem).where(
-            BankItem.profile_id == profile_id, BankItem.environment == settings.plaid_environment,
+            BankItem.profile_id == profile_id, BankItem.environment.in_((settings.plaid_environment, IBKR_SOURCE)),
             BankItem.status != "reconnect")))
         for item in items:
             item.status, item.next_sync_at = "queued", now()

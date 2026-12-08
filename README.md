@@ -110,15 +110,28 @@ npm run start:live
 
 Open [http://127.0.0.1:4200](http://127.0.0.1:4200) and sign in. To connect a Sandbox bank:
 
-1. Go to **Accounts → Link bank account → Connect with Plaid**.
+1. Go to **Accounts → Add account → Plaid**.
 2. In the Plaid tab that opens, choose a test institution, such as First Platypus Bank. If the browser blocks the new tab, select **Open Plaid** in Daymark. Use the Sandbox username `user_good` and password `pass_good` if prompted. [Plaid test credentials](https://plaid.com/docs/sandbox/test-credentials/)
 3. Return to Daymark and select **Check connection**. The first sync may take a few minutes. In **Accounts**, select **Refresh status** to see when the import finishes.
 
 If a bank asks you to sign in again, go to **Accounts → Bank connections → Reconnect**. Finish the same bank’s sign-in on Plaid and return to **Check connection**. Daymark resumes syncing the original connection with its existing accounts and history. [Plaid update mode](https://plaid.com/docs/link/update-mode/)
 
+## Connect Interactive Brokers
+
+Open **Accounts → Add account → Interactive Brokers** for the guided setup.
+Create an IBKR Activity Flex Query scoped to the brokerage accounts you want in
+Daymark. Check the accounts in **Delivery Configuration → Add/Edit Account(s)**
+even if you already selected them in the portal header. Include the base-currency NAV section with Account ID, Account Alias,
+Currency, Report Date, and Total. Choose XML and Last Business Day, with a
+year-month-day date format. Paste the query ID and Flex Web Service token into
+Daymark. The existing worker syncs daily account values and balance history.
+Use **Accounts → Connections → Update connection** to replace an expired token
+or authorize a changed query. This connection uses IBKR directly and consumes
+no Plaid connection. [IBKR Flex setup](https://www.interactivebrokers.com/docs/web-api/flex-web-service/introduction)
+
 ## Track a manual account
 
-Go to **Accounts → Add manual account** and enter the opening balance before the first transaction you plan to record. Manual accounts work without Plaid credentials. Open the account and select **Record transaction** to log an expense, income, a deposit, or a withdrawal. Deposits and withdrawals are treated as transfers. Expenses and income appear in cash flow and reports. Each entry updates the account balance and its history from the transaction date onward.
+Go to **Accounts → Add account → Manual account** and enter the opening balance before the first transaction you plan to record. Manual accounts work without Plaid credentials. Open the account and select **Record transaction** to log an expense, income, a deposit, or a withdrawal. Deposits and withdrawals are treated as transfers. Expenses and income appear in cash flow and reports. Each entry updates the account balance and its history from the transaction date onward.
 
 ## Import from Monarch
 

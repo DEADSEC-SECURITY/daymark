@@ -1,15 +1,44 @@
-import { Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
-import { Icon } from './icon';
+import { Component, DestroyRef, OnInit, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { Icon, type IconName } from './icon';
+import { IbkrSetup } from './ibkr-setup';
+import { ManualAccount } from './manual-account';
 import type { BankStatus } from './live-api';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
 
+type Provider = 'plaid' | 'ibkr' | 'manual';
+type ConnectionResult = { provider: Provider; accountId?: string };
+
+const providers: { id: Provider; name: string; description: string; icon: IconName }[] = [
+  { id: 'plaid', name: 'Plaid', description: 'Banks, credit cards, and more', icon: 'accounts' },
+  { id: 'ibkr', name: 'Interactive Brokers', description: 'Direct brokerage balance sync', icon: 'reports' },
+  { id: 'manual', name: 'Manual account', description: 'Track balances and activity yourself', icon: 'wallet' },
+];
+
 @Component({
   selector: 'daymark-connection-dialog',
-  imports: [Modal, Icon],
+  imports: [Modal, Icon, IbkrSetup, ManualAccount],
   template: `
-    <daymark-modal [title]="reconnect() ? 'Reconnect bank' : step() === 'launch' ? 'Add account' : 'Choose accounts to add'" (dismissed)="closed.emit()">
-      @if (store.live) {
+    @if (mode() === 'manual') {
+      <daymark-manual-account (closed)="mode.set('choose')" (created)="added.emit({provider: 'manual', accountId: $event})" />
+    } @else {
+    <daymark-modal [title]="title()" (dismissed)="dismiss()">
+      @if (mode() === 'choose') {
+        <p class="secondary">Choose how to add an account.</p>
+        <div class="provider-options">
+          @for (provider of choices; track provider.id) {
+            @if (provider.id !== 'manual' || store.live) {
+              <button class="provider-option" type="button" (click)="choose(provider.id)">
+                <span class="provider-icon"><svg [lucideIcon]="provider.icon"></svg></span>
+                <span class="provider-copy"><strong>{{ provider.name }}</strong><small>{{ provider.description }}</small></span>
+                <svg lucideIcon="arrow-right"></svg>
+              </button>
+            }
+          }
+        </div>
+      } @else if (mode() === 'ibkr') {
+        <daymark-ibkr-setup [target]="reconnect()" (back)="goBack()" (connected)="added.emit({provider: 'ibkr'})" />
+      } @else if (store.live) {
         @if (reconnect(); as target) {
           <p class="secondary">Sign in to {{ target.institution }} again to resume syncing your existing accounts.</p>
         } @else {
@@ -24,12 +53,13 @@ import { Modal } from './ui';
             <p class="secondary">Open Plaid in a new tab, then come back here to check the connection.</p>
           }
           <div class="modal-actions">
+            @if (!reconnect()) { <button class="button" type="button" (click)="goBack()" [disabled]="busy()">Back</button> }
             <a class="button" [href]="connection.url" target="_blank" rel="noopener noreferrer">{{ openedAutomatically() ? 'Reopen Plaid' : 'Open Plaid' }}</a>
             <button class="button primary" type="button" (click)="check()" [disabled]="busy()">Check connection</button>
           </div>
         } @else {
           <div class="modal-actions">
-            <button class="button" type="button" (click)="closed.emit()">Cancel</button>
+            <button class="button" type="button" (click)="goBack()">{{ reconnect() ? 'Cancel' : 'Back' }}</button>
             <button class="button primary" type="button" (click)="begin()" [disabled]="busy() || !store.api.session()?.plaidConfigured">{{ reconnect() ? 'Reconnect with Plaid' : 'Connect with Plaid' }}</button>
           </div>
           @if (!store.api.session()?.plaidConfigured) { <p class="preview-note">Plaid credentials have not been configured.</p> }
@@ -38,7 +68,7 @@ import { Modal } from './ui';
         <p class="secondary">Connect a bank through Plaid to sync balances and transactions.</p>
         <p class="preview-note">The preview uses a sample credit union.</p>
         <div class="modal-actions">
-          <button class="button" type="button" (click)="closed.emit()">Cancel</button>
+          <button class="button" type="button" (click)="goBack()">{{ reconnect() ? 'Cancel' : 'Back' }}</button>
           <button class="button primary" type="button" (click)="step.set('review')">Preview bank connection <svg lucideIcon="arrow-right"></svg></button>
         </div>
       } @else {
@@ -57,21 +87,37 @@ import { Modal } from './ui';
           <p class="preview-note">Both sample accounts are already connected.</p>
         }
         <div class="modal-actions">
-          <button class="button" type="button" (click)="closed.emit()">Cancel</button>
+          <button class="button" type="button" (click)="goBack()">{{ reconnect() ? 'Cancel' : 'Back' }}</button>
           <button class="button primary" type="button" [disabled]="!count()" (click)="complete()">
             Add {{ count() }} {{ count() === 1 ? 'account' : 'accounts' }}
           </button>
         </div>
       }
     </daymark-modal>
+    }
+  `,
+  styles: `
+    .provider-options { display: grid; gap: 9px; margin: 20px 0 4px; }
+    .provider-option { display: grid; grid-template-columns: 40px minmax(0,1fr) auto; align-items: center;
+      gap: 12px; min-height: 65px; width: 100%; padding: 10px 14px; border: 1px solid var(--line);
+      border-radius: 11px; background: var(--panel); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+    .provider-option:hover { background: var(--background); }
+    .provider-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .provider-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--background); }
+    .provider-copy { display: grid; gap: 2px; }
+    .provider-copy small { color: var(--muted); }
+    .provider-option > svg { width: 16px; height: 16px; color: var(--muted); }
   `,
 })
-export class ConnectionDialog {
+export class ConnectionDialog implements OnInit {
   readonly store = inject(PreviewStore);
   readonly reconnect = input<BankStatus | null>(null);
   private readonly profile = this.store.activeId();
   readonly closed = output<void>();
-  readonly added = output<void>();
+  readonly added = output<ConnectionResult>();
+  readonly choices = providers;
+  readonly mode = signal<'choose' | Provider>('choose');
+  private readonly ibkrSetup = viewChild(IbkrSetup);
   readonly step = signal<'launch' | 'review'>('launch');
   readonly selection = signal(this.store.connections().slice(0, 1).map((account) => account.id));
   readonly count = computed(() => this.selection().length);
@@ -80,6 +126,34 @@ export class ConnectionDialog {
   readonly busy = signal(false);
   readonly openedAutomatically = signal(false);
   private readonly lifecycle = inject(DestroyRef);
+
+  readonly title = computed(() => this.mode() === 'ibkr' ? 'Interactive Brokers'
+    : this.reconnect() ? 'Reconnect bank'
+    : this.step() === 'review' ? 'Choose accounts to add'
+    : this.mode() === 'plaid' ? 'Connect with Plaid' : 'Add account');
+
+  ngOnInit(): void {
+    const target = this.reconnect();
+    if (target) this.mode.set(target.environment === 'ibkr' ? 'ibkr' : 'plaid');
+  }
+
+  choose(provider: Provider): void {
+    this.mode.set(provider);
+    if (provider === 'plaid' && this.store.live && this.store.api.session()?.plaidConfigured) void this.begin();
+  }
+
+  goBack(): void {
+    if (this.reconnect()) { this.dismiss(); return; }
+    if (this.busy()) return;
+    this.error.set('');
+    this.link.set(null);
+    this.step.set('launch');
+    this.mode.set('choose');
+  }
+
+  dismiss(): void {
+    if (!this.ibkrSetup()?.saving()) this.closed.emit();
+  }
 
   async begin(): Promise<void> {
     if (this.busy()) return;
@@ -138,7 +212,7 @@ export class ConnectionDialog {
     this.error.set('');
     try {
       const status = await this.store.completeLink(this.profile, connection.id);
-      if (status === 'linked' || status === 'reconnected') this.added.emit();
+      if (status === 'linked' || status === 'reconnected') this.added.emit({provider: 'plaid'});
       else if (status === 'closed') {
         this.link.set(null);
         this.error.set(this.reconnect() ? 'Plaid did not restore the connection. Try reconnecting again.' : 'Plaid closed before an account was connected.');
@@ -156,6 +230,6 @@ export class ConnectionDialog {
   complete(): void {
     if (!this.count() || !this.store.isOwner()) return;
     this.store.connect(this.selection());
-    this.added.emit();
+    this.added.emit({provider: 'plaid'});
   }
 }
