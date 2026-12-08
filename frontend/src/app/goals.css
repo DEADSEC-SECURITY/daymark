@@ -67,10 +67,10 @@
 .funding-name { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .funding-name strong, .funding-amount { font-size: .93rem; }
 .funding-amount { justify-self: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.goal-editor { display: flex; flex-direction: column; min-height: 0; }
+.goal-editor { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; min-width: 0; }
 .goal-editor-content { display: grid; grid-template-columns: minmax(0, .83fr) minmax(0, 1.17fr);
   min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.goal-editor-basics, .goal-editor-funding { min-width: 0; padding: 22px 24px; }
+.goal-editor-basics, .goal-editor-funding { min-width: 0; padding: 20px var(--dialog-inset); }
 .goal-editor-basics { display: grid; align-content: start; gap: 14px; }
 .goal-editor h3 { font-size: 1rem; letter-spacing: -.015em; }
 .goal-field-caption { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
@@ -115,19 +115,15 @@
 .goal-fixed-field { width: min(100%, 230px); }
 .goal-unavailable { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
 .goal-no-accounts { padding: 12px 0; }
-.goal-editor-footer { flex: none; display: grid; gap: 8px; border-top: 1px solid var(--line); padding: 12px 24px; background: var(--panel); }
-.goal-editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 7px; }
-.goal-editor-actions .button { min-height: 42px; }
-.goal-editor-actions .goal-delete { margin-inline-end: auto; font-size: .84rem; color: #92523e; }
+.goal-delete { margin-inline-end: auto; font-size: .84rem; color: #92523e; }
 .goal-delete svg { width: 15px; height: 15px; }
 .goal-delete-note { color: var(--muted); font-size: .85rem; }
 .goal-editor-error { overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .goal-editor-content { grid-template-columns: minmax(0, 1fr); }
-  .goal-editor-basics, .goal-editor-funding { padding: 16px; }
+  .goal-editor-basics, .goal-editor-funding { padding-block: 16px; }
   .goal-editor-funding { border-inline-start: 0; border-top: 1px solid var(--line); }
-  .goal-editor-footer { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
-  .goal-editor-actions .button, .goal-funding-method span { min-height: 44px; }
+  .goal-funding-method span { min-height: 44px; }
 }
 @media (max-width: 570px) {
   .goal-overview { grid-template-columns: minmax(0, 1fr); }

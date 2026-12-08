@@ -16,34 +16,38 @@ import { Modal, PageTitle } from './ui';
     </daymark-page-title>
     <section class="panel settings-panel">
       <h2>{{ store.isOwner() ? 'People who can view your profile' : 'Current profile access' }}</h2>
-      <table class="sharing-table">
-        <thead><tr><th scope="col">Person</th><th scope="col">Access</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
-        <tbody>
-          @if (store.isOwner()) {
-            <tr><td><div class="person"><span class="avatar" aria-hidden="true">{{ store.person().name.charAt(0) }}</span><span><strong>{{ store.person().name }}</strong><small>You</small></span></div></td><td>Owner</td><td></td></tr>
-            @for (person of store.viewers(); track person.id) {
-              <tr><td><div class="person"><span class="avatar" aria-hidden="true">{{ person.initials }}</span><strong>{{ person.name }}</strong></div></td>
-                <td>Viewer</td><td><button class="text-action" type="button" (click)="remove(person.id, person.name)">Remove access<span class="sr-only"> for {{ person.name }}</span></button></td></tr>
+      <div class="table-frame">
+        <table class="data-table sharing-table" [attr.aria-label]="store.isOwner() ? 'People who can view your profile' : 'Current profile access'">
+          <thead><tr><th scope="col">Person</th><th scope="col">Access</th><th scope="col" class="table-actions"><span class="sr-only">Action</span></th></tr></thead>
+          <tbody>
+            @if (store.isOwner()) {
+              <tr><td><div class="person"><span class="avatar" aria-hidden="true">{{ store.person().name.charAt(0) }}</span><span><strong>{{ store.person().name }}</strong><small>You</small></span></div></td><td>Owner</td><td></td></tr>
+              @for (person of store.viewers(); track person.id) {
+                <tr><td><div class="person"><span class="avatar" aria-hidden="true">{{ person.initials }}</span><strong>{{ person.name }}</strong></div></td>
+                  <td>Viewer</td><td class="table-actions"><button class="text-action" type="button" (click)="remove(person.id, person.name)">Remove access<span class="sr-only"> for {{ person.name }}</span></button></td></tr>
+              }
+            } @else {
+              <tr><td><div class="person"><span class="avatar" aria-hidden="true">{{ store.profile().initials }}</span><strong>{{ store.profile().name }}</strong></div></td><td>Owner</td><td></td></tr>
+              <tr><td><div class="person"><span class="avatar" aria-hidden="true">{{ store.person().name.charAt(0) }}</span><span><strong>{{ store.person().name }}</strong><small>You</small></span></div></td><td>Viewer</td><td></td></tr>
             }
-          } @else {
-            <tr><td><div class="person"><span class="avatar" aria-hidden="true">{{ store.profile().initials }}</span><strong>{{ store.profile().name }}</strong></div></td><td>Owner</td><td></td></tr>
-            <tr><td><div class="person"><span class="avatar" aria-hidden="true">{{ store.person().name.charAt(0) }}</span><span><strong>{{ store.person().name }}</strong><small>You</small></span></div></td><td>Viewer</td><td></td></tr>
-          }
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
       <p class="settings-caption">Viewers can see balances and transactions.</p>
     </section>
     <section class="panel settings-panel">
       <h2>Profiles shared with you</h2>
-      <table class="sharing-table">
-        <thead><tr><th scope="col">Person</th><th scope="col">Access</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
-        <tbody>
-          @for (entry of shared(); track entry.id) {
-            <tr><td><div class="person"><span class="avatar" aria-hidden="true">{{ entry.name.charAt(0) }}</span><strong>{{ entry.name }}</strong></div></td>
-              <td>View only</td><td><button class="text-action" type="button" (click)="openShared(entry.id)">Open profile<span class="sr-only"> for {{ entry.name }}</span></button></td></tr>
-          } @empty { <tr><td colspan="3">Nobody has shared a profile with you yet.</td></tr> }
-        </tbody>
-      </table>
+      <div class="table-frame">
+        <table class="data-table sharing-table" aria-label="Profiles shared with you">
+          <thead><tr><th scope="col">Person</th><th scope="col">Access</th><th scope="col" class="table-actions"><span class="sr-only">Action</span></th></tr></thead>
+          <tbody>
+            @for (entry of shared(); track entry.id) {
+              <tr><td><div class="person"><span class="avatar" aria-hidden="true">{{ entry.name.charAt(0) }}</span><strong>{{ entry.name }}</strong></div></td>
+                <td>View only</td><td class="table-actions"><button class="text-action" type="button" (click)="openShared(entry.id)">Open profile<span class="sr-only"> for {{ entry.name }}</span></button></td></tr>
+            } @empty { <tr><td colspan="3">Nobody has shared a profile with you yet.</td></tr> }
+          </tbody>
+        </table>
+      </div>
     </section>
     @if (message()) { <p class="status-note" role="status">{{ message() }}</p> }
     @if (dialog() && store.isOwner()) {

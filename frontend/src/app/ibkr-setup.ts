@@ -45,7 +45,7 @@ import { PreviewStore } from './preview-store';
           }</p>
         }
         @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
-        <div class="modal-actions ibkr-actions">
+        <div class="modal-actions">
           <button class="button" type="button" (click)="back.emit()" [disabled]="saving()">{{ target() ? 'Cancel' : 'Back' }}</button>
           <button class="button primary" type="submit" [disabled]="saving()">
             {{ saving() ? 'Saving…' : target() ? 'Update connection' : 'Connect Interactive Brokers' }}
@@ -66,7 +66,6 @@ import { PreviewStore } from './preview-store';
     .ibkr-investment-setup p, .ibkr-investment-setup ul { margin-top: 8px; }
     .ibkr-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
     .ibkr-form > :not(label) { grid-column: 1 / -1; }
-    .ibkr-actions { margin-top: 9px; }
     @media (max-width: 520px) { .ibkr-form { grid-template-columns: 1fr; } }
   `,
 })

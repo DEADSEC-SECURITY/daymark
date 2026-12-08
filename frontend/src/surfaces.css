@@ -1,0 +1,177 @@
+.modal {
+  --dialog-width: 670px;
+  --dialog-limit: calc(100dvh - 36px);
+  --dialog-inset: clamp(18px, 3vw, 28px);
+  --dialog-end: 0px;
+  inline-size: min(var(--dialog-width), 100vw - 24px);
+  max-block-size: var(--dialog-limit);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 15px 36px #18252b24;
+}
+
+.modal::backdrop { background: #10171861; }
+.modal-wide { --dialog-width: 880px; }
+
+.modal-frame {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-block-size: calc(var(--dialog-limit) - 2px);
+}
+
+.modal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px var(--dialog-inset);
+  border-bottom: 1px solid var(--line);
+}
+
+.modal-heading h2 {
+  min-inline-size: 0;
+  font-size: clamp(1.27rem, 2.5vw, 1.72rem);
+  overflow-wrap: anywhere;
+}
+
+.modal-close { flex: none; min-inline-size: 40px; min-block-size: 40px; }
+
+.modal-content {
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 18px var(--dialog-inset) calc(20px + var(--dialog-end));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-wide .modal-content {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+
+.modal-content > :is(.form-stack, .workflow-form):first-child { margin-block-start: 0; }
+
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 18px;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--line);
+}
+
+:is(.form-stack, .workflow-form) > .modal-actions { margin-block-start: 2px; }
+.modal-actions .button { max-inline-size: 100%; min-block-size: 44px; white-space: normal; }
+
+.modal-footer {
+  flex: none;
+  display: grid;
+  gap: 8px;
+  padding: 12px var(--dialog-inset) calc(12px + var(--dialog-end));
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.modal-footer .modal-actions { margin: 0; padding: 0; border: 0; }
+
+@media (max-width: 640px) {
+  .modal { --dialog-inset: 16px; }
+  .modal:is(.modal-sheet, .modal-wide) {
+    --dialog-limit: calc(100dvh - 20px - env(safe-area-inset-top));
+    --dialog-end: env(safe-area-inset-bottom);
+    inset: auto 0 0;
+    inline-size: 100%;
+    max-inline-size: none;
+    margin: 0;
+    border-radius: 16px 16px 0 0;
+  }
+  .modal-heading { padding-block: 8px; }
+  .modal-close { min-inline-size: 44px; min-block-size: 44px; }
+  .modal-content { padding-block-start: 14px; }
+  .modal-actions .button { flex: 1 1 max-content; }
+}
+
+.table-frame {
+  container-type: inline-size;
+  min-inline-size: 0;
+  margin-inline: -3px;
+  padding: 3px;
+  overflow-x: auto;
+}
+
+.data-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: .93rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table :is(th, td) {
+  padding: 11px 10px;
+  text-align: start;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--line);
+}
+
+.data-table thead th {
+  padding-block: 9px;
+  background: var(--sidebar);
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 575;
+}
+
+.data-table thead th:first-child { border-start-start-radius: var(--control-radius); }
+.data-table thead th:last-child { border-start-end-radius: var(--control-radius); }
+.data-table tbody th { font-weight: 550; }
+.data-table tbody tr:last-child > * { border-bottom: 0; }
+.data-table :is(.table-number, .table-actions) { text-align: end; white-space: nowrap; }
+.table-actions .icon-button + .icon-button { margin-inline-start: 3px; }
+.table-mobile-label { display: none; }
+
+@media (max-width: 640px) {
+  .data-table :is(th, td) { padding-inline: 8px; }
+  .table-actions .icon-button { min-inline-size: 44px; min-block-size: 44px; }
+}
+
+@container (max-width: 620px) {
+  .data-table-stacked { display: block; }
+  .data-table-stacked colgroup { display: none; }
+  .data-table-stacked thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .data-table-stacked tbody { display: grid; gap: 8px; }
+  .data-table-stacked tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--control-radius);
+  }
+  .data-table.data-table-stacked tbody tr > :is(th, td) {
+    min-inline-size: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+    border: 0;
+    text-align: start;
+    white-space: normal;
+  }
+  .data-table-stacked tbody tr > :is(th, td[colspan], .table-state) { grid-column: 1 / -1; }
+  .data-table-stacked tbody tr:has(> .table-actions) > th { grid-row: 1; padding-inline-end: var(--table-action-space, 48px); }
+  .data-table.data-table-stacked tbody tr > .table-actions { grid-area: 1 / 2; justify-self: end; white-space: nowrap; }
+  .data-table-stacked .table-mobile-label { display: block; margin-block-end: 2px; color: var(--muted); font-size: .76rem; }
+}

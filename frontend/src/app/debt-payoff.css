@@ -4,26 +4,18 @@
 .payoff-totals { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; padding: 14px; background: var(--background); border-radius: 10px; }
 .payoff-totals strong { white-space: normal; overflow-wrap: anywhere; }
 .payoff-currency { width: min(100%, 13rem); }
-.payoff-account-section { container-type: inline-size; }
-.payoff-accounts { margin-block-start: 12px; width: 100%; table-layout: fixed; border-collapse: collapse; }
+.payoff-account-section .table-frame { margin-block-start: 12px; }
+.payoff-accounts { table-layout: fixed; }
 .payoff-col-balance { width: 17%; }
 .payoff-col-apr { width: 10%; }
 .payoff-col-payment { width: 18%; }
 .payoff-col-status { width: 20%; }
-.payoff-col-action { width: 48px; }
-.payoff-accounts :is(th, td) { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: start; }
-.payoff-accounts :is(th, td):first-child { padding-inline-start: 0; }
-.payoff-accounts :is(th, td):last-child { padding-inline-end: 0; }
-.payoff-accounts thead th { color: var(--muted); font-size: .8rem; font-weight: 550; }
-.payoff-accounts tbody tr:last-child > * { border-bottom: 0; }
-.payoff-accounts .payoff-number { text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.payoff-col-action { width: 56px; }
+.payoff-accounts .payoff-payment { white-space: normal; }
 .payoff-name, .payoff-state { overflow-wrap: anywhere; }
 .payoff-name small { display: block; margin-top: 3px; font-size: .78rem; font-weight: 400; }
-.payoff-row-label { display: none; }
-.payoff-accounts .payoff-state { padding-inline-start: 16px; font-size: .82rem; color: var(--muted); }
-.payoff-accounts th:nth-child(5) { padding-inline-start: 16px; }
+.payoff-state { font-size: .82rem; color: var(--muted); }
 .payoff-state.included { color: var(--teal-dark); }
-.payoff-accounts .payoff-action { text-align: end; }
 .payoff-planner { border-block-start: 1px solid var(--line); padding-top: 16px; display: grid; gap: 13px; }
 .payoff-planner header p { margin-top: 5px; }
 .payoff-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) auto; align-items: end; gap: 10px; }
@@ -48,33 +40,6 @@
 .payoff-breakdown li { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr) minmax(0,1fr); gap: 10px; overflow-wrap: anywhere; }
 .payoff-assumptions { font-size: .84rem; }
 .payoff-exclude { display: flex; gap: 8px; align-items: center; }
-@container (max-width: 650px) {
-  .payoff-accounts, .payoff-accounts tbody { display: block; }
-  .payoff-accounts colgroup { display: none; }
-  .payoff-accounts thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .payoff-accounts tbody { display: grid; gap: 8px; }
-  .payoff-accounts tbody tr {
-    display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .55fr) minmax(0, .8fr) 36px;
-    grid-template-areas: "account account account action" "balance apr payment payment" "status status status status";
-    align-items: center; gap: 9px 10px; padding: 12px;
-    border: 1px solid var(--line); border-radius: 8px;
-  }
-  .payoff-accounts tbody :is(th, td) { min-width: 0; padding: 0; border: 0; }
-  .payoff-accounts .payoff-name { grid-area: account; }
-  .payoff-accounts .payoff-number { text-align: start; font-size: .9rem; }
-  .payoff-accounts .payoff-balance { grid-area: balance; }
-  .payoff-accounts .payoff-apr { grid-area: apr; }
-  .payoff-accounts .payoff-payment { grid-area: payment; }
-  .payoff-accounts .payoff-state { grid-area: status; padding: 0; }
-  .payoff-accounts .payoff-action { grid-area: action; }
-  .payoff-row-label { display: block; color: var(--muted); font-size: .75rem; }
-}
-@container (max-width: 275px) {
-  .payoff-accounts tbody tr {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) 36px;
-    grid-template-areas: "account account action" "balance payment payment" "apr status status";
-  }
-}
 @media (max-width: 520px) {
   .payoff-toolbar { flex-wrap: wrap; }
   .payoff-totals { grid-template-columns: repeat(2,minmax(0,1fr)); }

@@ -38,21 +38,21 @@
         <p class="secondary">{{ money(received()) }} received</p>
       </header>
       @if (incomeRows().length) {
-        <div class="planning-table-wrap">
-          <table class="planning-table budget-table">
-            <thead><tr><th scope="col">Category</th><th scope="col">Target</th><th scope="col">Received</th>
-              <th scope="col">Remaining</th>
-              @if (store.isOwner()) { <th scope="col"><span class="sr-only">Actions</span></th> }
+        <div class="table-frame planning-table-wrap">
+          <table class="data-table data-table-stacked planning-table budget-table" role="table" aria-label="Income targets">
+            <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Category</th><th role="columnheader" scope="col" class="table-number">Target</th><th role="columnheader" scope="col" class="table-number">Received</th>
+              <th role="columnheader" scope="col" class="table-number">Remaining</th>
+              @if (store.isOwner()) { <th role="columnheader" scope="col" class="table-actions"><span class="sr-only">Actions</span></th> }
             </tr></thead>
-            <tbody>
+            <tbody role="rowgroup">
               @for (row of incomeRows(); track row.id) {
-                <tr>
-                  <th scope="row"><span class="category-with-icon"><daymark-category-symbol [category]="row.category" />{{ row.name }}</span></th>
-                  <td data-label="Target">{{ row.custom ? tableMoney(row.target) : '—' }}</td>
-                  <td data-label="Received">{{ tableMoney(row.actual) }}</td>
-                  <td data-label="Remaining">{{ row.custom ? tableMoney(row.target - row.actual) : '—' }}</td>
+                <tr role="row">
+                  <th scope="row" role="rowheader"><span class="category-with-icon"><daymark-category-symbol [category]="row.category" />{{ row.name }}</span></th>
+                  <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Target</span>{{ row.custom ? tableMoney(row.target) : '—' }}</td>
+                  <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Received</span>{{ tableMoney(row.actual) }}</td>
+                  <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Remaining</span>{{ row.custom ? tableMoney(row.target - row.actual) : '—' }}</td>
                   @if (store.isOwner()) {
-                    <td class="budget-actions">
+                    <td role="cell" class="table-actions">
                       @if (row.archived) {
                         <button class="icon-button" type="button" [disabled]="saving()" [attr.aria-label]="'Remove target for ' + row.name"
                           (click)="saveBudget(row.id, '0', 'income')"><svg lucideIcon="delete"></svg></button>
@@ -64,7 +64,7 @@
                   }
                 </tr>
                 @if (editor()?.categoryId === row.id) {
-                  <tr><td [attr.colspan]="store.isOwner() ? 5 : 4">
+                  <tr role="row"><td role="cell" [attr.colspan]="store.isOwner() ? 5 : 4">
                     <ng-container [ngTemplateOutlet]="limitEditor" [ngTemplateOutletContext]="{row, kind: 'income'}" />
                   </td></tr>
                 }
@@ -104,23 +104,23 @@
         @if (contributions().length) { <p class="secondary">{{ money(contributed()) }} contributed</p> }
       </header>
       @if (contributions().length) {
-        <div class="planning-table-wrap">
-          <table class="planning-table budget-table">
-            <thead><tr><th scope="col">Goal</th><th scope="col">Planned</th><th scope="col">Contributed</th>
-              <th scope="col">Remaining</th>
-              @if (store.isOwner()) { <th scope="col"><span class="sr-only">Actions</span></th> }
+        <div class="table-frame planning-table-wrap">
+          <table class="data-table data-table-stacked planning-table budget-table" role="table" aria-label="Savings contributions">
+            <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Goal</th><th role="columnheader" scope="col" class="table-number">Planned</th><th role="columnheader" scope="col" class="table-number">Contributed</th>
+              <th role="columnheader" scope="col" class="table-number">Remaining</th>
+              @if (store.isOwner()) { <th role="columnheader" scope="col" class="table-actions"><span class="sr-only">Actions</span></th> }
             </tr></thead>
-            <tbody>
+            <tbody role="rowgroup">
               @for (row of contributions(); track row.goalId) {
-                <tr>
-                  <th scope="row">{{ row.name }}
+                <tr role="row">
+                  <th scope="row" role="rowheader">{{ row.name }}
                     @if (row.scheduled && (row.repeats || row.override === null)) { <small class="adjustment-label">Repeats monthly</small> }
                   </th>
-                  <td data-label="Planned">{{ row.planned ? tableMoney(row.planned) : '—' }}</td>
-                  <td data-label="Contributed">{{ tableMoney(row.contributed) }}</td>
-                  <td data-label="Remaining">{{ row.planned ? tableMoney(row.planned - row.contributed) : '—' }}</td>
+                  <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Planned</span>{{ row.planned ? tableMoney(row.planned) : '—' }}</td>
+                  <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Contributed</span>{{ tableMoney(row.contributed) }}</td>
+                  <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Remaining</span>{{ row.planned ? tableMoney(row.planned - row.contributed) : '—' }}</td>
                   @if (store.isOwner()) {
-                    <td class="budget-actions">
+                    <td role="cell" class="table-actions">
                       <button class="icon-button" type="button" [attr.aria-label]="'Edit contribution for ' + row.name"
                         (click)="openContribution(row)"><svg lucideIcon="edit"></svg></button>
                     </td>
@@ -141,27 +141,28 @@
 
 <ng-template #expenseTable let-rows="rows" let-flexible="flexible">
   @if (rows.length) {
-    <div class="planning-table-wrap">
-      <table class="planning-table budget-table">
-        <thead><tr><th scope="col">Category</th><th scope="col">{{ flexible ? 'Limit' : 'Planned' }}</th>
-          <th scope="col">Spent</th>
-          @if (!flexible) { <th scope="col">Carried</th> }
-          <th scope="col">Remaining</th>
-          @if (store.isOwner()) { <th scope="col"><span class="sr-only">Actions</span></th> }
+    <div class="table-frame planning-table-wrap">
+      <table class="data-table data-table-stacked planning-table budget-table" role="table"
+        [attr.aria-label]="flexible ? 'Flexible spending categories' : 'Category budgets'">
+        <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Category</th><th role="columnheader" scope="col" class="table-number">{{ flexible ? 'Limit' : 'Planned' }}</th>
+          <th role="columnheader" scope="col" class="table-number">Spent</th>
+          @if (!flexible) { <th role="columnheader" scope="col" class="table-number">Carried</th> }
+          <th role="columnheader" scope="col" class="table-number">Remaining</th>
+          @if (store.isOwner()) { <th role="columnheader" scope="col" class="table-actions"><span class="sr-only">Actions</span></th> }
         </tr></thead>
-        <tbody>
+        <tbody role="rowgroup">
           @for (row of rows; track row.id) {
-            <tr>
-              <th scope="row">
+            <tr role="row">
+              <th scope="row" role="rowheader">
                 <span class="category-with-icon"><daymark-category-symbol [category]="row.category" />{{ row.name }}</span>
                 @if (row.target < 0) { <small class="adjustment-label">Adjustment</small> }
               </th>
-              <td [attr.data-label]="flexible ? 'Limit' : 'Planned'">{{ row.target ? tableMoney(row.target) : '—' }}</td>
-              <td data-label="Spent">{{ tableMoney(row.actual) }}</td>
-              @if (!flexible) { <td data-label="Carried">{{ row.rollover ? tableMoney(row.carried) : '—' }}</td> }
-              <td data-label="Remaining">{{ row.target || (!flexible && row.rollover) ? tableMoney(row.target + (flexible ? 0 : row.carried) - row.actual) : '—' }}</td>
+              <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">{{ flexible ? 'Limit' : 'Planned' }}</span>{{ row.target ? tableMoney(row.target) : '—' }}</td>
+              <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Spent</span>{{ tableMoney(row.actual) }}</td>
+              @if (!flexible) { <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Carried</span>{{ row.rollover ? tableMoney(row.carried) : '—' }}</td> }
+              <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Remaining</span>{{ row.target || (!flexible && row.rollover) ? tableMoney(row.target + (flexible ? 0 : row.carried) - row.actual) : '—' }}</td>
               @if (store.isOwner()) {
-                <td class="budget-actions">
+                <td role="cell" class="table-actions">
                   @if (!row.archived) {
                     <button class="icon-button" type="button" [attr.aria-label]="'Edit budget for ' + row.name"
                       (click)="edit(row.id, row.target, 'expense')"><svg lucideIcon="edit"></svg></button>
@@ -177,7 +178,7 @@
               }
             </tr>
             @if (editor()?.categoryId === row.id) {
-              <tr><td [attr.colspan]="(store.isOwner() ? 6 : 5) - (flexible ? 1 : 0)">
+              <tr role="row"><td role="cell" [attr.colspan]="(store.isOwner() ? 6 : 5) - (flexible ? 1 : 0)">
                 <ng-container [ngTemplateOutlet]="limitEditor" [ngTemplateOutletContext]="{row, kind: 'expense'}" />
               </td></tr>
             }

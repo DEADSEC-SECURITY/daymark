@@ -120,11 +120,11 @@
         <a class="text-action" routerLink="/transactions" [queryParams]="drill(undefined, selectedFlow())">View transactions <svg lucideIcon="arrow-right"></svg></a>
       </header>
       @if (detailRows().length) {
-        <div class="planning-table-wrap">
-          <table class="planning-table">
+        <div class="table-frame planning-table-wrap">
+          <table class="data-table planning-table" aria-label="Report breakdown">
             <thead><tr><th scope="col">{{ groupLabel() }}</th>
-              @if (mode() !== 'spending') { <th scope="col">Income</th> }
-              @if (mode() !== 'income') { <th scope="col">Spending</th> }
+              @if (mode() !== 'spending') { <th scope="col" class="table-number">Income</th> }
+              @if (mode() !== 'income') { <th scope="col" class="table-number">Spending</th> }
             </tr></thead>
             <tbody>
               @for (row of detailRows(); track row.key) {
@@ -134,14 +134,14 @@
                     {{ rowLabel(row.key) }}
                   </a></th>
                   @if (mode() !== 'spending') {
-                    <td>
+                    <td class="table-number">
                       @if (row.income) { <a routerLink="/transactions" [queryParams]="drill(row.key, 'income')"
                         [attr.aria-label]="rowLabel(row.key) + ' income ' + figure(row.income)">{{ figure(row.income) }}</a> }
                       @else { — }
                     </td>
                   }
                   @if (mode() !== 'income') {
-                    <td>
+                    <td class="table-number">
                       @if (row.spending) { <a routerLink="/transactions" [queryParams]="drill(row.key, 'spending')"
                         [attr.aria-label]="rowLabel(row.key) + ' spending ' + figure(row.spending)">{{ figure(row.spending) }}</a> }
                       @else { — }

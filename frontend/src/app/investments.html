@@ -97,20 +97,38 @@
           <div><h2 id="holdings-title">Holdings</h2><p class="secondary">Select a security to see its position and company profile.</p></div>
         </div>
         @if (portfolio.holdings.length) {
-          <div class="holdings-list" role="table" aria-label="Brokerage holdings">
-            <div class="holding-header" role="row">
-              <span role="columnheader">Security</span><span role="columnheader">Market value</span><span role="columnheader">Unrealized gain or loss</span>
-            </div>
-            @for (holding of portfolio.holdings; track holding.account + holding.id) {
-              <div class="holding-row" role="row">
-                <div role="cell"><button type="button" class="security-link" (click)="openHolding(holding)"><strong>{{ holding.symbol }}</strong>
-                  @if (holding.description && holding.description !== holding.symbol) { <span>{{ holding.description }}</span> }
-                  <small>{{ holding.accountName }} · {{ holding.quantity }} units</small></button></div>
-                <div role="cell"><span class="mobile-label">Market value</span><strong>{{ price(holding.marketValue, holding.currency) }}</strong></div>
-                <div role="cell"><span class="mobile-label">Unrealized</span><strong [class.gain-positive]="+(holding.unrealizedPnl ?? 0) > 0"
-                  [class.gain-negative]="+(holding.unrealizedPnl ?? 0) < 0">{{ price(holding.unrealizedPnl, holding.currency, true) }}</strong></div>
-              </div>
-            }
+          <div class="table-frame holdings-list">
+            <table class="data-table data-table-stacked" role="table" aria-label="Brokerage holdings">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Security</th>
+                  <th role="columnheader" scope="col" class="table-number">Market value</th>
+                  <th role="columnheader" scope="col" class="table-number">Unrealized gain or loss</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                @for (holding of portfolio.holdings; track holding.account + holding.id) {
+                  <tr class="holding-row" role="row">
+                    <th role="rowheader" scope="row">
+                      <button type="button" class="security-link" (click)="openHolding(holding)">
+                        <strong>{{ holding.symbol }}</strong>
+                        @if (holding.description && holding.description !== holding.symbol) { <span>{{ holding.description }}</span> }
+                        <small>{{ holding.accountName }} · {{ holding.quantity }} units</small>
+                      </button>
+                    </th>
+                    <td role="cell" class="table-number">
+                      <span class="table-mobile-label" aria-hidden="true">Market value</span>
+                      <strong>{{ price(holding.marketValue, holding.currency) }}</strong>
+                    </td>
+                    <td role="cell" class="table-number">
+                      <span class="table-mobile-label" aria-hidden="true">Unrealized gain or loss</span>
+                      <strong [class.gain-positive]="+(holding.unrealizedPnl ?? 0) > 0"
+                        [class.gain-negative]="+(holding.unrealizedPnl ?? 0) < 0">{{ price(holding.unrealizedPnl, holding.currency, true) }}</strong>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
           </div>
         } @else {
           <p class="secondary holdings-empty">No open positions in the available statements.</p>

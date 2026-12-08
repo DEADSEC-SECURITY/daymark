@@ -30,30 +30,16 @@ export class PageTitle {
   template: `
     <dialog #box class="modal" [class.modal-sheet]="sheet()" [class.modal-wide]="wide()" [attr.aria-label]="title()" (cancel)="cancel($event)"
       (click)="dismissBackdrop($event)">
-      <div class="modal-body">
-        <header class="panel-heading">
+      <div class="modal-frame">
+        <header class="modal-heading">
           <h2>{{ title() }}</h2>
-          <button type="button" class="icon-button" aria-label="Close dialog" (click)="dismissed.emit()">
+          <button type="button" class="icon-button modal-close" aria-label="Close dialog" (click)="dismissed.emit()">
             <svg lucideIcon="x"></svg>
           </button>
         </header>
-        <ng-content />
+        <div class="modal-content"><ng-content /></div>
       </div>
     </dialog>
-  `,
-  styles: `
-    .modal-wide { --wide-modal-height: calc(100dvh - 40px); width: min(880px, calc(100vw - 32px));
-      max-height: var(--wide-modal-height); overflow: hidden; }
-    .modal-wide .modal-body { display: flex; flex-direction: column; max-height: calc(var(--wide-modal-height) - 2px);
-      overflow: hidden; padding: 0; }
-    .modal-wide .panel-heading { flex: none; align-items: center; margin: 0; padding: 14px 24px; border-bottom: 1px solid var(--line); }
-    .modal-wide h2 { font-size: 1.33rem; }
-    .modal-wide .panel-heading .icon-button { min-width: 40px; min-height: 40px; }
-    @media (max-width: 640px) {
-      .modal-wide { --wide-modal-height: calc(100dvh - 20px - env(safe-area-inset-top)); inset: auto 0 0; margin: 0; width: 100%;
-        max-width: none; border-radius: 17px 17px 0 0; }
-      .modal-wide .panel-heading { padding: 10px 16px; }
-    }
   `,
 })
 export class Modal implements AfterViewInit, OnDestroy {
