@@ -5,7 +5,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CategorySymbol } from './category-symbol';
 import { Icon } from './icon';
-import { categoryLabel, categoryMatches, dateLabel, money, type Profile, type Transaction } from './finance';
+import { categoryLabel, categoryMatches, dateLabel, money, monthName, type Profile, type RefundBadge, type Transaction } from './finance';
 import { PreviewStore } from './preview-store';
 import { TransactionNotes } from './transaction-notes';
 import { TransactionEditor } from './transaction-editor';
@@ -50,10 +50,15 @@ function validMonth(value: string): boolean {
         </daymark-select>
       </label>
       @if (store.live) {
-        <label class="search-field month-field"><span class="sr-only">Filter by month</span>
-          <input type="month" [value]="period()" (change)="changePeriod($event)">
-        </label>
-        @if (period()) { <button type="button" class="button" (click)="clearPeriod()">Clear month</button> }
+        <div class="month-filter">
+          <label class="search-field month-field" [class.unset]="!period()"><span class="sr-only">Filter by month</span>
+            <input type="month" [value]="period()" (change)="changePeriod($event)">
+            @if (!period()) { <span class="month-placeholder" aria-hidden="true">All dates</span> }
+          </label>
+          @if (period()) {
+            <button type="button" class="icon-button" aria-label="Clear month" (click)="clearPeriod()"><svg lucideIcon="x"></svg></button>
+          }
+        </div>
       } @else {
         <label class="select-field"><span class="sr-only">Filter by month</span>
           <daymark-select>
@@ -74,8 +79,20 @@ function validMonth(value: string): boolean {
     @let row = detail();
     <div class="transaction-layout" [class.with-detail]="row && !sheetLayout()">
       <section class="panel ledger-panel">
+        @if (summary(); as totals) {
+          <header class="ledger-summary">
+            <strong>{{ totals.label }}</strong>
+            @if (totals.flows; as flows) {
+              <p class="ledger-totals secondary">
+                <span>Spent <strong>{{ money(flows.spent, false, flows.currency) }}</strong></span>
+                <span>Received <strong>{{ money(flows.received, false, flows.currency) }}</strong></span>
+                <span>Net <strong>{{ money(flows.net, true, flows.currency) }}</strong></span>
+              </p>
+            }
+          </header>
+        }
         <daymark-transaction-table [profile]="store.profile()" [rows]="filtered()" [selected]="row?.id ?? null"
-          (picked)="pick($event)" />
+          [grouped]="true" (picked)="pick($event)" />
         @if (pageError()) { <p class="form-error" role="alert">{{ pageError() }}</p> }
         @if (selection() && linkedError()) { <p class="form-error" role="alert">{{ linkedError() }}</p> }
         @if (loading()) { <p class="secondary" role="status">Loading transactions…</p> }
@@ -101,16 +118,32 @@ function validMonth(value: string): boolean {
     @if (!row && status()) { <p class="change-status" role="status">{{ status() }}</p> }
     <ng-template #detailContent>
       @if (detail(); as row) {
-          <p class="detail-merchant"><svg [lucideIcon]="row.icon"></svg><strong>{{ row.merchant }}</strong></p>
-          <p class="transaction-amount amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</p>
-          <p class="secondary">{{ row.pending ? 'Pending' : 'Posted' }}</p>
+          @let categoryText = row.categoryId ? categoryName(row.categoryId) : 'Uncategorized';
+          <div class="detail-head">
+            <span class="detail-symbol"><daymark-category-symbol [category]="categoryEntry(row.categoryId)" [size]="22" /></span>
+            <p class="detail-merchant"><strong>{{ row.merchant }}</strong>
+              <span class="secondary">{{ dateLabel(row.date, true) }} · {{ accountName(row.accountId) }}</span></p>
+          </div>
+          <p class="detail-amount">
+            <span class="transaction-amount amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</span>
+            <span class="pill">{{ row.pending ? 'Pending' : 'Posted' }}</span>
+          </p>
+          @if (store.live && store.isOwner() && !row.pending && !row.transfer && row.amount) {
+            <daymark-transaction-refund [row]="row" (opened)="openRelated($event)" (changed)="updateRefunds($event)" />
+          }
           <dl class="detail-facts">
-            <div><dt>Date</dt><dd>{{ dateLabel(row.date, true) }}</dd></div>
-            <div><dt>Account</dt><dd>{{ accountName(row.accountId) }}</dd></div>
-            <div><dt>Category</dt><dd><span class="category-with-icon">
-              <daymark-category-symbol [category]="categoryEntry(row.categoryId)" />
-              {{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}
-            </span></dd></div>
+            <div><dt>Category</dt><dd>
+              @if (store.isOwner() && !editing()) {
+                <button type="button" class="button category-button" [attr.aria-label]="'Change category, currently ' + categoryText"
+                  (click)="startCategoryEdit(row.categoryId)">
+                  <daymark-category-symbol [category]="categoryEntry(row.categoryId)" />{{ categoryText }}<svg lucideIcon="chevron-down"></svg>
+                </button>
+              } @else {
+                <span class="category-with-icon">
+                  <daymark-category-symbol [category]="categoryEntry(row.categoryId)" />{{ categoryText }}
+                </span>
+              }
+            </dd></div>
             @if (row.description && row.description !== row.merchant) {
               <div><dt>Original statement</dt><dd class="import-text">{{ row.description }}</dd></div>
             }
@@ -133,8 +166,7 @@ function validMonth(value: string): boolean {
           } @else if (row.categorySource === 'manual') {
             <p class="category-reason secondary">Set manually</p>
           }
-          @if (store.isOwner()) {
-            @if (editing()) {
+          @if (store.isOwner() && editing()) {
               <form class="category-edit" data-defer-pwa-update (submit)="saveCategory($event, row.id, categoryChoice(), remember())">
                 <label class="select-field"><span class="sr-only">Assign category</span>
                   <daymark-select>
@@ -155,15 +187,9 @@ function validMonth(value: string): boolean {
                 <button type="submit" class="button primary">Save</button>
                 <button type="button" class="button" (click)="editing.set(false)">Cancel</button>
               </form>
-            } @else {
-              <button type="button" class="text-action" (click)="startCategoryEdit(row.categoryId)">Change category</button>
-            }
           }
           <p class="change-status" role="status">{{ status() }}</p>
           @if (store.live && store.isOwner()) {
-            @if (!row.pending && !row.transfer && row.amount) {
-              <daymark-transaction-refund [row]="row" (opened)="openRelated($event)" />
-            }
             <daymark-transaction-editor [row]="row" (changed)="updateRow($event)" />
             <daymark-transaction-notes [profileId]="store.activeId()" [transactionId]="row.id" />
           }
@@ -214,9 +240,9 @@ export default class Transactions {
     return page?.key === this.historyKey() ? page : null;
   });
   private profileId = this.store.profile().id;
-  readonly context = computed(() => (this.store.isOwner() ? '' : 'Shared · View only · ') +
-    (this.reportStart() && this.reportEnd() ? this.dateLabel(this.reportStart(), true) + ' – ' + this.dateLabel(this.reportEnd(), true) :
-      this.period() ? this.monthLabel(this.period()) : 'All dates'));
+  readonly context = computed(() => [this.store.isOwner() ? '' : 'Shared · View only',
+    this.reportStart() && this.reportEnd() ? this.dateLabel(this.reportStart(), true) + ' – ' + this.dateLabel(this.reportEnd(), true) : '',
+  ].filter(Boolean).join(' · '));
   readonly periods = computed(() => [...new Set(this.store.profile().transactions.map((row) => row.date.slice(0, 7)))].sort().reverse());
   readonly filtered = computed(() => {
     if (this.store.live) return this.loaded()?.rows ?? [];
@@ -229,6 +255,24 @@ export default class Transactions {
       (!query || [row.merchant, row.description, this.accountName(row.accountId),
         row.categoryId ? this.categoryName(row.categoryId) : 'Uncategorized']
         .some((value) => value.toLowerCase().includes(query))));
+  });
+  readonly summary = computed(() => {
+    const rows = this.filtered();
+    if (!rows.length) return null;
+    const partial = this.store.live && !!this.loaded()?.nextAfter;
+    const query = this.query().trim();
+    const label = (partial ? 'Latest ' : '') + (rows.length === 1 ? '1 transaction' : rows.length + ' transactions') +
+      (query ? ' for “' + query + '”' : '');
+    const currencies = new Set(rows.map(row => row.currency ?? 'USD'));
+    if (partial || currencies.size !== 1) return {label, flows: null};
+    let spent = 0;
+    let received = 0;
+    for (const row of rows) {
+      if (row.transfer) continue;
+      if (row.amount < 0) spent -= row.amount;
+      else received += row.amount;
+    }
+    return {label, flows: {spent, received, net: received - spent, currency: [...currencies][0]}};
   });
   readonly detail = computed(() => {
     const id = this.selection();
@@ -316,10 +360,7 @@ export default class Transactions {
     }
   }
 
-  monthLabel(month: string): string {
-    return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-      .format(new Date(month + '-01T00:00:00Z'));
-  }
+  readonly monthLabel = monthName;
 
   accountName(id: string): string {
     return this.store.profile().accounts.find((entry) => entry.id === id)?.name ?? 'Account';
@@ -374,6 +415,12 @@ export default class Transactions {
     this.history.update(page => page && ({ ...page, rows: page.rows.map(row => row.id === updated.id ? { ...row, ...updated } : row) }));
     this.linkedRow.update(entry => entry?.row.id === updated.id ? {...entry, row: {...entry.row, ...updated}} : entry);
     void this.store.refresh();
+  }
+
+  updateRefunds(badges: Record<string, RefundBadge | null>): void {
+    const apply = (row: Transaction): Transaction => row.id in badges ? {...row, refund: badges[row.id]} : row;
+    this.history.update(page => page && ({...page, rows: page.rows.map(apply)}));
+    this.linkedRow.update(entry => entry && ({...entry, row: apply(entry.row)}));
   }
 
   clearReportFilter(): void {

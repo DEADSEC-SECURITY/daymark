@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { dateLabel, money, type Transaction } from './finance';
+import { dateLabel, money, type RefundBadge, type Transaction } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
@@ -20,18 +20,36 @@ interface RefundStatus { eligible?: boolean; tracking?: Tracking | null; origina
   imports: [Icon, Modal],
   templateUrl: './transaction-refund.html',
   styles: `
-    .refund-section { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-block: 12px; margin-block-start: 12px; }
-    .refund-header, .refund-item, .refund-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .refund-header, .refund-item { justify-content: space-between; }
-    .refund-header h3, .refund-section p { margin: 0; }
-    .refund-status { color: var(--muted); font-size: .85rem; }
-    .refund-summary { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 0; }
-    .refund-summary div { min-inline-size: 4.5rem; }
+    .refund-card { display: grid; gap: 14px; margin-block-start: 18px; padding: 16px; border: 1px solid var(--line);
+      border-radius: 12px; background: var(--background); }
+    .refund-card.idle { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px;
+      min-block-size: 48px; padding: 6px 0; border: 0; border-block-start: 1px solid var(--line); border-radius: 0; background: none; }
+    .refund-card.idle h3 { color: var(--muted); font-size: 1rem; font-weight: 400; }
+    .refund-card.idle > p { flex: 1 1 100%; }
+    .refund-header, .refund-actions, .refund-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .refund-header { justify-content: space-between; }
+    .refund-header h3 { font-size: 1rem; letter-spacing: -.01em; }
+    .refund-card p { margin: 0; }
+    .refund-meter { block-size: 8px; overflow: hidden; border-radius: 999px; background: var(--line); }
+    .refund-meter span { display: block; block-size: 100%; border-radius: inherit; background: var(--teal); }
+    .refund-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0;
+      font-variant-numeric: tabular-nums; }
     .refund-summary dt { color: var(--muted); font-size: .8rem; }
-    .refund-summary dd { margin: 2px 0 0; font-weight: 550; }
-    .refund-item { border-top: 1px solid var(--line); padding-block-start: 9px; }
+    .refund-summary dd { margin: 2px 0 0; font-weight: 620; overflow-wrap: anywhere; }
+    .refund-net { font-size: .87rem; font-variant-numeric: tabular-nums; }
+    .refund-net strong { color: var(--ink); }
+    .refund-item { display: grid; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
+      background: var(--panel); }
+    .refund-item.candidate { border-color: var(--amber-line); }
+    .refund-item.linked { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-inline-end: 6px; }
+    .refund-item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
     .refund-item small { display: block; }
-    .refund-actions .button { min-block-size: 40px; }
+    .refund-item strong { overflow-wrap: anywhere; }
+    .refund-kicker { display: block; color: var(--amber-ink); font-size: .8rem; font-weight: 600; }
+    .refund-choice .button { flex: 1 1 0; min-block-size: 44px; }
+    .refund-actions { gap: 4px 18px; }
+    .refund-item .refund-actions { flex-wrap: nowrap; gap: 4px; }
+    .refund-actions .icon-button { min-inline-size: 44px; min-block-size: 44px; }
     .credit-list { display: grid; gap: 8px; }
     .credit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px;
       padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -45,6 +63,7 @@ export class TransactionRefund {
   readonly row = input.required<Transaction>();
   private readonly transactionId = computed(() => this.row().id);
   readonly opened = output<string>();
+  readonly changed = output<Record<string, RefundBadge | null>>();
   readonly resource = new WorkflowResource<RefundStatus>(this.store, () => this.path());
   readonly showPicker = signal(false);
   readonly creditQuery = signal('');
@@ -83,7 +102,13 @@ export class TransactionRefund {
   status(refund: Tracking): string {
     if (!refund.remaining) return 'Refunded';
     if (!refund.active) return 'Tracking paused';
-    return refund.returned ? 'Partially refunded' : 'Waiting for refund';
+    const matches = refund.candidates.length;
+    if (!matches) return refund.returned ? 'Partially refunded' : 'Waiting for refund';
+    return (refund.returned ? 'Partially refunded' : 'Waiting') + ' · ' + matches + (matches === 1 ? ' possible match' : ' possible matches');
+  }
+
+  progress(refund: Tracking): number {
+    return refund.expected > 0 ? Math.min(100, Math.max(0, refund.returned / refund.expected * 100)) : 0;
   }
 
   edit(): void {
@@ -99,7 +124,7 @@ export class TransactionRefund {
       if (amount <= 0 || amount > -this.row().amount) {
         throw new Error('Enter an amount up to the original purchase.');
       }
-      if (await this.resource.save('PUT', this.path(), {expected: amount}, 'Refund tracking saved.')) {
+      if (await this.write('PUT', this.path(), {expected: amount}, 'Refund tracking saved.')) {
         this.editing.set(false);
       }
     } catch (error) {
@@ -108,12 +133,31 @@ export class TransactionRefund {
   }
 
   stop(): Promise<boolean> {
-    return this.resource.save('DELETE', this.path(), undefined, 'Refund tracking paused.');
+    return this.write('DELETE', this.path(), undefined, 'Refund tracking paused.');
   }
 
   decide(id: string, action: 'link' | 'dismiss', linked = false): Promise<boolean> {
     const message = action === 'link' ? 'Refund linked.' : linked ? 'Refund unlinked.' : 'Suggestion dismissed.';
-    return this.resource.save('PUT', this.path() + '/matches/' + encodeURIComponent(id), {action}, message);
+    return this.write('PUT', this.path() + '/matches/' + encodeURIComponent(id), {action}, message);
+  }
+
+  /** Saves a change, then tells the ledger which rows' refund badges it affected. */
+  private async write(method: string, path: string, body: unknown, message: string): Promise<boolean> {
+    const id = this.transactionId();
+    const before = this.resource.data()?.tracking;
+    const saved = await this.resource.save(method, path, body, message);
+    const tracking = this.resource.data()?.tracking;
+    if (!saved || id !== this.transactionId()) return saved;
+    const badges: Record<string, RefundBadge | null> = {[id]: null};
+    for (const row of [...before?.credits ?? [], ...before?.candidates ?? []]) badges[row.id] = null;
+    if (tracking) {
+      for (const row of tracking.candidates) badges[row.id] = {status: 'possible'};
+      for (const row of tracking.credits) badges[row.id] = {status: 'linked'};
+      badges[id] = {status: !tracking.remaining ? 'refunded' : tracking.active ? 'due' : 'paused',
+        remaining: tracking.remaining, matches: tracking.candidates.length};
+    }
+    this.changed.emit(badges);
+    return saved;
   }
 
   openPicker(): void {

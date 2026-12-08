@@ -20,11 +20,8 @@ interface Details { note: string | null; photos: string[] }
               <button type="button" class="button" (click)="editing.set(false)" [disabled]="busy()">Cancel</button>
             </div>
           </form>
-        } @else {
-          @if (entry.note) { <p class="transaction-note-text">{{ entry.note }}</p> }
-          <button type="button" class="text-action" (click)="editing.set(true)" [disabled]="busy()">
-            <svg lucideIcon="edit"></svg>{{ entry.note ? 'Edit note' : 'Add note' }}
-          </button>
+        } @else if (entry.note) {
+          <p class="transaction-note-text">{{ entry.note }}</p>
         }
         @if (entry.photos.length) {
           <ul class="receipt-photos">
@@ -46,11 +43,18 @@ interface Details { note: string | null; photos: string[] }
             }
           </ul>
         }
-        @if (entry.photos.length < 5) {
-          <div class="receipt-upload">
-            <input #photo class="sr-only" type="file" tabindex="-1" accept="image/jpeg,image/png,image/webp"
-              aria-label="Choose a receipt photo" (change)="upload(photo)">
-            <button type="button" class="button" (click)="photo.click()" [disabled]="busy()"><svg lucideIcon="plus"></svg>Add photo</button>
+        @if (!editing() || entry.photos.length < 5) {
+          <div class="detail-actions">
+            @if (!editing()) {
+              <button type="button" class="button" (click)="editing.set(true)" [disabled]="busy()">
+                <svg lucideIcon="edit"></svg>{{ entry.note ? 'Edit note' : 'Add note' }}
+              </button>
+            }
+            @if (entry.photos.length < 5) {
+              <input #photo class="sr-only" type="file" tabindex="-1" accept="image/jpeg,image/png,image/webp"
+                aria-label="Choose a receipt photo" (change)="upload(photo)">
+              <button type="button" class="button" (click)="photo.click()" [disabled]="busy()"><svg lucideIcon="plus"></svg>Add photo</button>
+            }
           </div>
         }
       } @else if (!error()) {

@@ -9,7 +9,7 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | GET /api/session | Get the signed-in identity, owned and shared profiles, and CSRF token |
 | POST /api/logout | Revoke the session |
 | GET /api/profiles/{profile}/snapshot | Read accounts, categories, rules and up to 500 recent transactions |
-| GET /api/profiles/{profile}/transactions | Read paginated ledger history with optional query, account, category, month, currency, and posted cash-flow filters |
+| GET /api/profiles/{profile}/transactions | Read paginated ledger history with optional query, account, category, month, currency, and posted cash-flow filters. For the owner, rows involved in refund tracking carry a `refund` summary. |
 | GET /api/profiles/{profile}/accounts/{account}/balance-history | Read dated account balances with an optional `before` cursor |
 | GET or PUT /api/profiles/{profile}/accounts/{account}/rewards | Read or save the owner's card reward rates, issuer terms, and optional manual rewards balance |
 | GET /api/profiles/{profile}/card-rewards | Read the owner's configured cards and up to ten recent spending categories per currency |

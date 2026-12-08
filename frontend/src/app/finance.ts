@@ -42,6 +42,12 @@ export interface Account {
   due?: string;
 }
 
+export interface RefundBadge {
+  status: 'due' | 'paused' | 'refunded' | 'linked' | 'possible';
+  remaining?: number;
+  matches?: number;
+}
+
 export interface Transaction {
   id: string;
   accountId: string;
@@ -63,6 +69,7 @@ export interface Transaction {
   tags?: string[];
   splits?: {categoryId: string; amount: number}[];
   monarchDetails?: { category: string; notes: string; tags: string };
+  refund?: RefundBadge | null;
 }
 
 export interface Profile {
@@ -91,6 +98,12 @@ export function money(cents: number, signed = false, code = 'USD'): string {
 
 export function dateLabel(date: string, full = false): string {
   return (full ? fullCalendarDate : calendarDate).format(new Date(date + 'T00:00:00Z'));
+}
+
+const calendarMonth = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+export function monthName(month: string): string {
+  return calendarMonth.format(new Date(month.slice(0, 7) + '-01T00:00:00Z'));
 }
 
 export function normalizeMatch(value: string): string {

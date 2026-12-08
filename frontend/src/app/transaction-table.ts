@@ -1,6 +1,6 @@
 import { Component, input, output } from '@angular/core';
 import { CategorySymbol } from './category-symbol';
-import { dateLabel, money, type Profile, type Transaction } from './finance';
+import { dateLabel, money, monthName, type Profile, type Transaction } from './finance';
 
 @Component({
   selector: 'daymark-transaction-table',
@@ -12,7 +12,10 @@ import { dateLabel, money, type Profile, type Transaction } from './finance';
           <thead><tr><th scope="col">Merchant</th><th scope="col" class="account-col">Account</th>
             <th scope="col" class="date-col">Date</th><th scope="col" class="table-number">Amount</th></tr></thead>
           <tbody>
-            @for (row of rows(); track row.id) {
+            @for (row of rows(); track row.id; let index = $index) {
+              @if (grouped() && (!index || rows()[index - 1].date.slice(0, 7) !== row.date.slice(0, 7))) {
+                <tr class="month-row"><th colspan="4" scope="colgroup">{{ monthName(row.date) }}</th></tr>
+              }
               <tr [class.selected-row]="selected() === row.id" (click)="picked.emit(row.id)">
                 <td>
                   <button type="button" class="merchant-button" [attr.aria-label]="'View ' + row.merchant + ' transaction details'"
@@ -21,7 +24,12 @@ import { dateLabel, money, type Profile, type Transaction } from './finance';
                     @let entry = category(row);
                     <daymark-category-symbol [category]="entry" [size]="20" />
                     <span><strong>{{ row.merchant }}</strong>
-                      <small>{{ entry?.name ?? 'Uncategorized' }}@if (row.pending && showPending()) { · Pending }
+                      <small>{{ entry?.name ?? 'Uncategorized' }}
+                        @if (row.pending && showPending()) { <span class="pill">Pending</span> }
+                        @if (row.refund; as refund) {
+                          <span class="pill" [class.notice]="refund.status === 'due' || refund.status === 'possible'"
+                            [class.done]="refund.status === 'refunded' || refund.status === 'linked'">{{ refundLabel(row) }}</span>
+                        }
                       </small>
                       <small class="transaction-compact-date">{{ dateLabel(row.date) }}</small>
                     </span>
@@ -46,9 +54,17 @@ export class TransactionTable {
   readonly selected = input<string | null>(null);
   readonly label = input('Transactions');
   readonly showPending = input(true);
+  readonly grouped = input(false);
   readonly picked = output<string>();
   readonly dateLabel = dateLabel;
   readonly money = money;
+  readonly monthName = monthName;
+
+  refundLabel(row: Transaction): string {
+    const refund = row.refund;
+    if (refund?.status === 'due') return 'Refund due ' + money(refund.remaining ?? 0, false, row.currency);
+    return refund ? {paused: 'Refund paused', refunded: 'Refunded', linked: 'Refund', possible: 'Possible refund'}[refund.status] : '';
+  }
 
   category(row: Transaction) {
     return this.profile().categories.find((entry) => entry.id === row.categoryId);
