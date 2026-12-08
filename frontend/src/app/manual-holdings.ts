@@ -1,6 +1,5 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { dateLabel, money, type Account } from './finance';
-import { FormSelect } from './form-select';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
@@ -15,13 +14,13 @@ interface Position {
   pricing: Pricing; assetType: AssetType; valuationDate: string;
 }
 
-interface Match { symbol: string; name: string; currency: string; kind: 'equity' | 'commodity'; exchange: string }
+interface Match { symbol: string; name: string; currency: string; kind: 'equity'; exchange: string }
 interface Holdings { marketConfigured: boolean; cashBalance: number; holdingsValue: number; holdings: Position[] }
 interface Draft { id: string; position?: Position }
 
 @Component({
   selector: 'daymark-manual-holdings',
-  imports: [FormSelect, Icon, Modal],
+  imports: [Icon, Modal],
   templateUrl: './manual-holdings.html',
   styles: `
     .manual-holdings { display: grid; gap: 12px; margin-block: 22px; }
@@ -46,14 +45,16 @@ export class ManualHoldings {
   readonly draft = signal<Draft | null>(null);
   readonly remove = signal<Position | null>(null);
   readonly pricing = signal<Pricing>('manual');
-  readonly kind = signal<'equity' | 'commodity'>('equity');
   readonly results = signal<Match[]>([]);
   readonly choice = signal<Match | null>(null);
   readonly lookupError = signal('');
   readonly searching = signal(false);
   readonly searched = signal(false);
   readonly refreshing = signal(false);
-  readonly hasMarketHoldings = computed(() => this.resource.data()?.holdings.some(row => row.pricing === 'market') ?? false);
+  readonly hasMarketHoldings = computed(() => this.account().currency === 'USD'
+    && (this.resource.data()?.holdings.some(row => row.pricing === 'market' && row.assetType === 'equity') ?? false));
+  readonly canPriceDraft = computed(() => this.account().currency === 'USD'
+    && this.draft()?.position?.assetType !== 'commodity' && this.resource.data()?.marketConfigured === true);
   readonly date = dateLabel;
   readonly money = money;
   private request = 0;
@@ -74,10 +75,9 @@ export class ManualHoldings {
     this.resource.error.set('');
     this.clearSearch();
     this.draft.set({id: position?.id ?? crypto.randomUUID(), position});
-    this.pricing.set(position?.pricing ?? (this.resource.data()?.marketConfigured ? 'market' : 'manual'));
-    this.kind.set(position?.assetType === 'commodity' ? 'commodity' : 'equity');
-    this.choice.set(position?.pricing === 'market' ? {
-      symbol: position.symbol, name: position.description, currency: position.currency, kind: this.kind(), exchange: '',
+    this.pricing.set(position?.pricing ?? (this.canPriceDraft() ? 'market' : 'manual'));
+    this.choice.set(position?.pricing === 'market' && this.canPriceDraft() ? {
+      symbol: position.symbol, name: position.description, currency: position.currency, kind: 'equity', exchange: '',
     } : null);
   }
 
@@ -103,7 +103,7 @@ export class ManualHoldings {
     this.results.set([]);
     this.lookupError.set('');
     try {
-      const params = new URLSearchParams({query: query.trim(), kind: this.kind()});
+      const params = new URLSearchParams({query: query.trim()});
       const rows = await this.store.api.profile<Match[]>(this.store.activeId(), 'GET', this.path() + '/search?' + params);
       if (request === this.request) {
         this.results.set(rows);
@@ -120,7 +120,7 @@ export class ManualHoldings {
     const draft = this.draft();
     const match = this.choice();
     const market = this.pricing() === 'market';
-    if (!draft || this.resource.saving() || (market && !match)) return;
+    if (!draft || this.resource.saving() || (market && (!this.canPriceDraft() || !match))) return;
     const fields = new FormData(form);
     const saved = await this.resource.save('PUT', this.path() + '/' + draft.id, {
       name: market ? match?.name : fields.get('name'),

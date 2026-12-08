@@ -1805,7 +1805,7 @@ async def test_manual_investment_positions_track_cash_net_worth_and_quote_histor
     from daymark import manual_accounts, manual_holdings, portfolio
 
     settings, factory = runtime
-    settings = settings.model_copy(update={"fmp_api_key": settings.plaid_client_id})
+    settings = settings.model_copy(update={"finnhub_api_key": settings.plaid_client_id})
     day = now().date() - timedelta(days=3)
     def clock():
         return datetime.combine(day, time(12), tzinfo=timezone.utc)
@@ -1843,6 +1843,10 @@ async def test_manual_investment_positions_track_cash_net_worth_and_quote_histor
         assert (await client.put(url + "/" + coin_id, json=coin, headers=owner[1])).status_code == 200
         listed = {"market_symbol": "XYZ", "asset_type": "equity", "quantity": "1.5", "cost_basis": "50"}
         assert (await client.put(url + "/" + share_id, json=listed, headers=owner[1])).json()["unrealizedPnl"] == "10.00"
+        unsupported = await client.put(url + "/" + str(uuid4()), json={
+            **listed, "market_symbol": "GCUSD", "asset_type": "commodity",
+        }, headers=owner[1])
+        assert unsupported.status_code == 422
         duplicate = await client.put(url + "/" + str(uuid4()), json=listed, headers=owner[1])
         assert duplicate.status_code == 409
         assert (await client.get(url)).json()["holdingsValue"] == 32000
@@ -1872,23 +1876,80 @@ async def test_manual_investment_positions_track_cash_net_worth_and_quote_histor
         assert [point["balance"] for point in combined["history"]["USD"]] == [50000, 82000, 87000, 59000]
         assert [row["symbol"] for row in combined["holdings"]] == ["XYZ"]
         assert (await client.get(base + f"/accounts/{account['id']}/investments")).json()["holdings"][0]["id"] == share_id
+        monkeypatch.setattr(manual_holdings, "current_quotes", lambda key, symbols: {})
+        assert (await client.post(url + "/refresh", headers=owner[1])).status_code == 502
+        assert (await client.get(url)).json()["holdings"][0]["quote"] == "60"
 
 
-def test_market_symbol_and_commodity_search_preserve_currency(monkeypatch):
+def test_finnhub_market_lookup_quotes_and_company_profile(monkeypatch):
     from daymark import market_prices
 
     records = {
-        "search-symbol": [{"symbol": "ABC.L", "name": "Example plc", "exchange": "LSE", "currency": "GBp"}],
-        "search-name": [],
-        "commodities-list": [{"symbol": "GCUSD", "name": "Gold Futures", "currency": "USD"}],
-        "quote": [{"symbol": "GCUSD", "price": 2100.10, "timestamp": 1785430211}],
+        "search": {"result": [
+            {"symbol": "EF", "description": "Example fund", "type": "ETP"},
+            {"symbol": "XYZ", "description": "Example listing", "type": "Common Stock"},
+            {"symbol": "US500", "description": "Index", "type": "Index"},
+        ]},
+        "quote": {"c": 2100.10, "t": 1785430211},
+        "stock/profile2": {"ticker": "XYZ", "currency": "USD", "name": "Example Co",
+                           "finnhubIndustry": "Technology", "exchange": "NASDAQ", "country": "US",
+                           "ipo": "2010-04-01", "weburl": "https://example.com"},
     }
-    monkeypatch.setattr(market_prices, "fmp_rows", lambda endpoint, key, **query: records[endpoint])
-    uk = market_prices.search_symbols("test", "ABC.L", "equity", "GBP")
-    assert uk[0]["currency"] == "GBP" and uk[0]["unit"] == "GBp"
-    assert market_prices.search_symbols("test", "ABC.L", "equity", "USD") == []
-    assert market_prices.search_symbols("test", "gold", "commodity", "USD")[0]["symbol"] == "GCUSD"
-    assert str(market_prices.market_quote("test", "GCUSD")[0]) == "2100.1"
+    calls = []
+
+    def fetch(endpoint, key, **query):
+        calls.append((endpoint, query))
+        return records[endpoint]
+
+    monkeypatch.setattr(market_prices, "finnhub", fetch)
+    assert market_prices.search_symbols("test", "XYZ", "equity", "GBP") == []
+    assert market_prices.search_symbols("test", "gold", "commodity", "USD") == []
+    assert calls == []
+    results = market_prices.search_symbols("test", "XYZ", "equity", "USD")
+    assert [row["symbol"] for row in results] == ["XYZ", "EF"]
+    assert all(row["currency"] == "USD" for row in results)
+    assert calls == [("search", {"q": "XYZ", "exchange": "US"})]
+    assert str(market_prices.market_quote("test", "XYZ")[0]) == "2100.1"
+    records["quote"] = {"c": 0, "t": 0}
+    assert market_prices.market_quote("test", "XYZ") is None
+    assert market_prices.company_profile("XYZ", "USD", "test") == {
+        "companyName": "Example Co", "industry": "Technology", "exchangeFullName": "NASDAQ",
+        "country": "US", "ipoDate": "2010-04-01", "website": "https://example.com",
+    }
+    records["stock/profile2"]["weburl"] = "https://user@example.com"
+    assert "website" not in market_prices.company_profile("XYZ", "USD", "test")
+    assert market_prices.company_profile("WRONG", "USD", "test") is None
+
+
+def test_finnhub_rate_limit_keeps_completed_quotes_and_uses_token_header(monkeypatch):
+    from daymark import market_prices
+
+    calls = []
+
+    class Response:
+        def __init__(self, status):
+            self.status = status
+
+        def read(self, size):
+            return b'{"c": 2100.10, "t": 1785430211}'
+
+    class Connection:
+        def __init__(self, host, timeout):
+            assert host == "finnhub.io"
+
+        def request(self, method, path, headers):
+            assert method == "GET" and headers["X-Finnhub-Token"] == "fixture-token"
+            calls.append(path)
+
+        def getresponse(self):
+            return Response(200 if len(calls) == 1 else 429)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(market_prices, "HTTPSConnection", Connection)
+    assert list(market_prices.current_quotes("fixture-token", {"AAA", "BBB", "CCC"})) == ["AAA"]
+    assert calls == ["/api/v1/quote?symbol=AAA", "/api/v1/quote?symbol=BBB"]
 
 
 def refund_fixture(factory, owner):

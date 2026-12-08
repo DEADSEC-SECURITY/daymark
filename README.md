@@ -131,11 +131,11 @@ no Plaid connection. [IBKR Flex setup](https://www.interactivebrokers.com/docs/w
 
 ## Track a manual account
 
-For investments, choose **Investment** and enter the cash available in the account. Open the account and use **Add holding** to enter a listed stock, ETF or commodity, or give an asset a name and set its value per unit. You can record the total cost basis to see unrealized gain or loss. Use a manual value for private shares or physical holdings, such as a collection of gold coins.
+For investments, choose **Investment** and enter the cash available in the account. Open the account and use **Add holding** to look up a U.S. stock or ETF, or give an asset a name and set its value per unit. You can record the total cost basis to see unrealized gain or loss. Use a manual value for private shares or physical holdings, such as a collection of gold coins.
 
 The Investments page includes manual and connected accounts in its portfolio selector and value history. You can update a holding as its quantity or valuation changes. Opening cash and holdings are added together. A holding records a position you own, and cash deposits or withdrawals are entered separately through the manual ledger.
 
-Set `DAYMARK_FMP_API_KEY` to enable market lookup and refresh. Searches show listings priced in the account's currency. Daymark keeps the last recorded quote if a refresh is unavailable. Use **Refresh quotes** in Accounts or run the Celery worker and scheduler to refresh listed assets every four hours.
+Get a [Finnhub API key](https://finnhub.io/register) and set `DAYMARK_FINNHUB_API_KEY` in `backend/.env` (or the server environment for the API and Celery). Finnhub powers company profiles, U.S. stock and ETF lookup, and quotes for USD manual investment accounts. Custom assets, direct commodities, and assets outside that quote coverage can use manual values. Existing holdings keep their last recorded quotes when coverage or a refresh is unavailable. Use **Refresh quotes** in Accounts or run the Celery worker and scheduler to refresh eligible holdings every four hours.
 
 Go to **Accounts → Add account → Manual account** and enter the opening balance before the first transaction you plan to record. Manual accounts work without Plaid credentials. Open the account and select **Record transaction** to log an expense, income, a deposit, or a withdrawal. Deposits and withdrawals are treated as transfers. Expenses and income appear in cash flow and reports. Each entry updates the account balance and its history from the transaction date onward.
 
@@ -176,7 +176,7 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_PLAID_ENVIRONMENT` | `backend/.env` | `sandbox`, or `production` | Selects the Plaid environment. |
 | `DAYMARK_PLAID_CLIENT_ID` | `backend/.env` | Required for bank linking | Client ID from the Plaid Dashboard. |
 | `DAYMARK_PLAID_SECRET` | `backend/.env` | Required for bank linking | Plaid secret that matches the selected environment. |
-| `DAYMARK_FMP_API_KEY` | `backend/.env` | Optional | Enables public company profiles, listed asset lookup, and market quotes from Financial Modeling Prep. |
+| `DAYMARK_FINNHUB_API_KEY` | `backend/.env` | Optional | Enables Finnhub public company profiles, U.S. ticker lookup, and USD market quotes. |
 | `DAYMARK_RECEIPT_S3_ENDPOINT` | `backend/.env` | `https://s3.example.com` | Private RustFS S3 endpoint. HTTP is supported only on loopback. |
 | `DAYMARK_RECEIPT_S3_BUCKET` | `backend/.env` | `daymark-receipts` | Existing private bucket for receipt photos and debt documents. |
 | `DAYMARK_RECEIPT_S3_ACCESS_KEY`, `DAYMARK_RECEIPT_S3_SECRET_KEY` | `backend/.env` | Required for uploads | Dedicated RustFS credentials for `receipts/` in the selected bucket. |

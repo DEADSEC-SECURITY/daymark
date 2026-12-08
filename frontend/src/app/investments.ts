@@ -26,8 +26,7 @@ interface Portfolio {
   coverage: {account: string; name: string; manual: boolean; holdingsDate: string | null; tradesThrough: string | null; issue: string | null}[];
 }
 interface Company {
-  companyName: string; sector?: string; industry?: string; exchangeFullName?: string;
-  description?: string; country?: string; ceo?: string; website?: string;
+  companyName: string; industry?: string; exchangeFullName?: string; country?: string; ipoDate?: string; website?: string;
 }
 type CompanyResult = {status: 'available' | 'unconfigured' | 'unavailable'; profile: Company | null};
 
@@ -120,7 +119,7 @@ export default class Investments {
   }
 
   companySummary(profile: Company): string {
-    return [profile.exchangeFullName, profile.sector, profile.industry, profile.country].filter(Boolean).join(' · ');
+    return [profile.exchangeFullName, profile.industry, profile.country].filter(Boolean).join(' · ');
   }
 
   private path(): string {

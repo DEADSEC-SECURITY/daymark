@@ -1,25 +1,32 @@
-"""Public instrument lookup and quotes. Requests contain tickers or search text only."""
+"""Finnhub lookup and pricing for public instruments."""
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException, HTTPSConnection
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 SYMBOL = r"[A-Z0-9][A-Z0-9.\-]{0,23}"
+STOCK_TYPES = {"common stock", "preferred stock", "adr", "etf", "etp", "reit", "closed-end fund"}
 
 
 class MarketUnavailable(Exception):
     pass
 
 
-def fmp_rows(endpoint, api_key, **query):
-    client = HTTPSConnection("financialmodelingprep.com", timeout=5)
+class MarketRateLimited(MarketUnavailable):
+    pass
+
+
+def finnhub(endpoint, api_key, **query):
+    client = HTTPSConnection("finnhub.io", timeout=5)
     try:
-        client.request("GET", "/stable/" + endpoint + "?" + urlencode({**query, "apikey": api_key}),
-                       headers={"Accept": "application/json"})
+        client.request("GET", "/api/v1/" + endpoint + "?" + urlencode(query),
+                       headers={"Accept": "application/json", "X-Finnhub-Token": api_key})
         response = client.getresponse()
+        if response.status == 429:
+            raise MarketRateLimited
         if response.status != 200:
             raise MarketUnavailable
         payload = json.loads(response.read(2 * 1024 * 1024), parse_float=Decimal)
@@ -27,62 +34,85 @@ def fmp_rows(endpoint, api_key, **query):
         raise MarketUnavailable from None
     finally:
         client.close()
-    if not isinstance(payload, list):
+    if not isinstance(payload, dict) or "error" in payload:
         raise MarketUnavailable
-    return [row for row in payload if isinstance(row, dict)]
+    return payload
+
+
+def supports_market_pricing(kind, currency):
+    return kind == "equity" and currency == "USD"
 
 
 def search_symbols(api_key, query, kind, currency):
-    if kind == "commodity":
-        rows = fmp_rows("commodities-list", api_key)
-        term = query.casefold()
-        rows = [row for row in rows if any(term in str(row.get(field) or "").casefold() for field in ("symbol", "name"))]
-    else:
-        rows = fmp_rows("search-symbol", api_key, query=query, limit=20)
-        if not any(row.get("symbol") == query.upper() for row in rows):
-            rows += fmp_rows("search-name", api_key, query=query, limit=20)
+    if not supports_market_pricing(kind, currency):
+        return []
+    rows = finnhub("search", api_key, q=query, exchange="US").get("result")
+    if not isinstance(rows, list):
+        raise MarketUnavailable
     matches = {}
     for row in rows:
-        symbol, name, unit = row.get("symbol"), row.get("name"), row.get("currency")
-        if not isinstance(symbol, str) or not re.fullmatch(SYMBOL, symbol) or not isinstance(name, str):
+        if not isinstance(row, dict):
             continue
-        code = "GBP" if unit in ("GBp", "GBX") else unit
-        if code != currency:
+        symbol, name = row.get("symbol"), row.get("description")
+        if (not isinstance(symbol, str) or not re.fullmatch(SYMBOL, symbol)
+                or not isinstance(name, str) or not name.strip()
+                or str(row.get("type") or "").casefold() not in STOCK_TYPES):
             continue
-        matches.setdefault(symbol, {"symbol": symbol, "name": name[:120], "currency": code,
-                                    "unit": unit, "kind": kind, "exchange": str(row.get("exchange") or "")[:24]})
-    return list(matches.values())[:20]
-
-
-def quote_from_rows(rows, symbol):
-    for row in rows:
-        if row.get("symbol") != symbol:
-            continue
-        try:
-            price = Decimal(str(row["price"]))
-            stamp = int(row["timestamp"])
-            day = datetime.fromtimestamp(stamp, timezone.utc).date()
-        except (InvalidOperation, OverflowError, OSError, ValueError, TypeError, KeyError):
-            continue
-        if price.is_finite() and 0 < price <= 1_000_000_000 and stamp > 0:
-            return price, stamp, day
-    return None
+        matches.setdefault(symbol, {"symbol": symbol, "name": name[:120], "currency": currency,
+                                    "unit": currency, "kind": kind, "exchange": "US"})
+    return sorted(matches.values(), key=lambda row: row["symbol"] != query.upper())[:20]
 
 
 def market_quote(api_key, symbol):
-    return quote_from_rows(fmp_rows("quote", api_key, symbol=symbol), symbol)
+    row = finnhub("quote", api_key, symbol=symbol)
+    try:
+        price = Decimal(str(row["c"]))
+        stamp = row["t"]
+        if type(stamp) is not int or stamp <= 0:
+            return None
+        day = datetime.fromtimestamp(stamp, timezone.utc).date()
+    except (InvalidOperation, OverflowError, OSError, ValueError, TypeError, KeyError):
+        return None
+    if price.is_finite() and 0 < price <= 1_000_000_000:
+        return price, stamp, day
+    return None
 
 
 def current_quotes(api_key, symbols):
-    if not symbols:
-        return {}
     quotes = {}
     for symbol in sorted(symbols):
         try:
             quote = market_quote(api_key, symbol)
+        except MarketRateLimited:
+            break
         except MarketUnavailable:
-            # A rejected symbol must not hide quotes that were available for other positions.
+            # A rejected symbol must not hide quotes available for other positions.
             continue
         if quote:
             quotes[symbol] = quote
     return quotes
+
+
+def company_profile(symbol, currency, api_key):
+    try:
+        row = finnhub("stock/profile2", api_key, symbol=symbol)
+    except MarketUnavailable:
+        return None
+    if row.get("ticker") != symbol or row.get("currency") != currency:
+        return None
+    fields = {"companyName": "name", "industry": "finnhubIndustry", "exchangeFullName": "exchange", "country": "country"}
+    result = {key: row[source].strip()[:180] for key, source in fields.items()
+              if isinstance(row.get(source), str) and row[source].strip()}
+    if not result.get("companyName"):
+        return None
+    try:
+        result["ipoDate"] = date.fromisoformat(row.get("ipo")).isoformat()
+    except (TypeError, ValueError):
+        pass
+    try:
+        website = urlsplit(row.get("weburl") or "")
+        if website.scheme == "https" and website.hostname and website.username is None:
+            result["website"] = website.geturl()
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return result

@@ -11,7 +11,7 @@ from sqlalchemy import and_, select
 
 from .db import MANUAL_SOURCE, Account, BankItem, InvestmentSnapshot, Profile, User, now
 from .manual_accounts import apply_balance_change, opening_dates
-from .market_prices import SYMBOL, MarketUnavailable, current_quotes, market_quote, search_symbols
+from .market_prices import SYMBOL, MarketUnavailable, current_quotes, market_quote, search_symbols, supports_market_pricing
 from .security import lock_owned_profile, require_profile
 
 MAX_HOLDINGS = 50
@@ -93,11 +93,9 @@ def update_quotes(db, account, quotes):
     snapshot, holdings = holding_rows(db, account)
     updated = []
     for row in holdings:
-        quote = quotes.get(row["symbol"]) if row.get("pricing") == "market" else None
+        quote = quotes.get(row["symbol"]) if can_refresh_quote(row) else None
         if quote and quote[1] >= row["marketTimestamp"]:
             price, stamp, day = quote
-            if row["marketUnit"] in ("GBp", "GBX"):
-                price /= 100
             updated.append(value_position({**row, "marketTimestamp": stamp}, price, day))
         else:
             updated.append(row)
@@ -105,8 +103,12 @@ def update_quotes(db, account, quotes):
     return updated
 
 
+def can_refresh_quote(row):
+    return row.get("pricing") == "market" and supports_market_pricing(row.get("assetType"), row["currency"])
+
+
 def account_market_symbols(holdings):
-    return {row["symbol"] for row in holdings if row.get("pricing") == "market"}
+    return {row["symbol"] for row in holdings if can_refresh_quote(row)}
 
 
 def refresh_scheduled_quotes(factory, api_key):
@@ -135,7 +137,7 @@ def refresh_scheduled_quotes(factory, api_key):
 
 def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
     path = "/api/profiles/{profile_id}/accounts/{account_id}/manual-holdings"
-    api_key = settings.fmp_api_key.get_secret_value() if settings.fmp_api_key else None
+    api_key = settings.finnhub_api_key.get_secret_value() if settings.finnhub_api_key else None
 
     @app.get(path)
     def holdings(profile_id: str, account_id: str, db: Database, user: ReadUser):
@@ -150,7 +152,7 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         require_profile(db, user, profile_id, owner=True)
         account = manual_account(db, profile_id, account_id)
         if not api_key:
-            raise HTTPException(503, "Market lookup requires a Financial Modeling Prep key. You can enter a value manually.")
+            raise HTTPException(503, "Market lookup requires a Finnhub key. You can enter a value manually.")
         if not query.strip():
             return []
         try:
@@ -168,7 +170,9 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
                "assetType": body.asset_type}
         if body.market_symbol:
             if not api_key:
-                raise HTTPException(503, "Market pricing requires a Financial Modeling Prep key.")
+                raise HTTPException(503, "Market pricing requires a Finnhub key.")
+            if not supports_market_pricing(body.asset_type, account.currency):
+                raise HTTPException(422, "Finnhub market pricing is available for U.S.-listed stocks and ETFs in USD. Enter a manual value for this asset.")
             try:
                 match = next((entry for entry in search_symbols(api_key, body.market_symbol, body.asset_type, account.currency)
                               if entry["symbol"] == body.market_symbol), None)
@@ -180,8 +184,6 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
             if quote is None:
                 raise HTTPException(502, "No market quote is available for this asset.")
             price, stamp, day = quote
-            if match["unit"] in ("GBp", "GBX"):
-                price /= 100
             row.update(symbol=match["symbol"], description=match["name"], pricing="market",
                        marketUnit=match["unit"], marketTimestamp=stamp)
         else:
@@ -221,7 +223,7 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         require_profile(db, user, profile_id, owner=True)
         account = manual_account(db, profile_id, account_id)
         if not api_key:
-            raise HTTPException(503, "Market pricing requires a Financial Modeling Prep key.")
+            raise HTTPException(503, "Market pricing requires a Finnhub key.")
         _, rows = holding_rows(db, account)
         symbols = account_market_symbols(rows)
         quotes = current_quotes(api_key, symbols)
@@ -232,4 +234,5 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         db.expire_all()
         updated = update_quotes(db, account, quotes)
         db.commit()
-        return {**position_totals(account, updated), "unavailable": sorted(symbols - quotes.keys())}
+        market_symbols = {row["symbol"] for row in updated if row.get("pricing") == "market"}
+        return {**position_totals(account, updated), "unavailable": sorted(market_symbols - quotes.keys())}
