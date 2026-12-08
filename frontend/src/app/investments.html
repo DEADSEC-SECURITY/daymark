@@ -141,7 +141,7 @@
             <span>Unrealized</span>
             <div class="gain-values">
               @for (entry of entries(portfolio.unrealized); track entry[0]) {
-                <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ price(entry[1], entry[0], true) }} <small>{{ entry[0] }}</small></strong>
+                <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ gainAmount(entry[1], entry[0]) }} <small>{{ entry[0] }}</small></strong>
               } @empty { <strong>—</strong> }
             </div>
             <small>{{ portfolio.holdings.length }} open {{ portfolio.holdings.length === 1 ? 'position' : 'positions' }} · where the cost basis is known</small>
@@ -150,7 +150,7 @@
             <span>Realized</span>
             <div class="gain-values">
               @for (entry of entries(portfolio.realized); track entry[0]) {
-                <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ price(entry[1], entry[0], true) }} <small>{{ entry[0] }}</small></strong>
+                <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ gainAmount(entry[1], entry[0]) }} <small>{{ entry[0] }}</small></strong>
               } @empty { <strong>—</strong> }
             </div>
             <small>Broker-reported · {{ portfolio.tradeCount }} imported {{ portfolio.tradeCount === 1 ? 'execution' : 'executions' }}
