@@ -30,6 +30,8 @@ READ_ROUTES = (
     ("get_goal", "GET", "/goals/{goal_id}", "Read goal details, linked accounts, balance history and projected completion."),
     ("get_portfolio", "GET", "/investments", "Read investment performance across the profile or one brokerage account."),
     ("get_account_investments", "GET", "/accounts/{account_id}/investments", "Read one brokerage account's holdings and trade activity."),
+    ("list_manual_holdings", "GET", "/accounts/{account_id}/manual-holdings", "Read holdings, cash, and values for a manual investment account."),
+    ("search_market_assets", "GET", "/accounts/{account_id}/manual-holdings/search", "Look up listed stocks, ETFs or commodities priced in a manual investment account's currency."),
     ("get_company_profile", "GET", "/investments/company", "Fetch company information for a security held or traded by this profile, when a market data provider is configured."),
     ("list_recurring", "GET", "/recurring", "Read recurring transactions, schedules and detections."),
     ("query_report", "POST", "/reports/query", "Generate a cash flow, income or spending report using the same filters as Daymark Reports."),
@@ -54,6 +56,9 @@ WRITE_ROUTES = (
     ("rename_account", "PATCH", "/accounts/{account_id}", "Set or clear the account nickname."),
     ("create_manual_account", "POST", "/accounts/manual", "Create a manually tracked account."),
     ("add_manual_transaction", "POST", "/accounts/{account_id}/manual-entries", "Record activity on a manual account. This records an entry in Daymark."),
+    ("save_manual_holding", "PUT", "/accounts/{account_id}/manual-holdings/{holding_id}", "Record or update a position in a manual investment account. Use a new UUID for a new position and supply either a market symbol or an asset name and unit price."),
+    ("delete_manual_holding", "DELETE", "/accounts/{account_id}/manual-holdings/{holding_id}", "Remove a manual position from the current portfolio. Prior account valuations remain in its history."),
+    ("refresh_manual_market_quotes", "POST", "/accounts/{account_id}/manual-holdings/refresh", "Update the recorded values of listed positions with market quotes."),
     ("update_card_rewards", "PUT", "/accounts/{account_id}/rewards", "Replace the stored card rewards terms and rates."),
     ("sync_accounts", "POST", "/sync", "Request a refresh from the profile's linked financial data providers."),
     ("categorize_transaction", "PATCH", "/transactions/{transaction_id}", "Set or clear the category for a transaction, optionally remembering the correction."),
@@ -123,7 +128,8 @@ class ProfileAction:
 
     @property
     def annotations(self):
-        external = self.name in {"sync_accounts", "get_company_profile"}
+        external = self.name in {"sync_accounts", "get_company_profile", "search_market_assets",
+                                 "save_manual_holding", "refresh_manual_market_quotes"}
         if not self.mutates and not external:
             return READ_ONLY
         return ToolAnnotations(

@@ -4,6 +4,7 @@ from sqlalchemy import delete, select
 from .config import get_settings
 from .db import BankItem, BrowserSession, LinkSession, now, session_factory
 from .ibkr import IBKR_SOURCE, sync_connection
+from .manual_holdings import refresh_scheduled_quotes
 from .plaid import Plaid
 from .receipt_storage import ReceiptStorage, clean_receipt_objects
 
@@ -16,13 +17,22 @@ celery.conf.update(
     task_ignore_result=True, task_serializer="json", accept_content=["json"],
     task_acks_late=True, task_reject_on_worker_lost=True,
     worker_prefetch_multiplier=1,
-    beat_schedule={"daymark-due-items": {"task": "daymark.sweep", "schedule": 900.0}},
+    beat_schedule={
+        "daymark-due-items": {"task": "daymark.sweep", "schedule": 900.0},
+        "daymark-market-quotes": {"task": "daymark.refresh_market_quotes", "schedule": 14400.0},
+    },
 )
 
 
 @celery.task(name="daymark.sync", autoretry_for=(OSError,), retry_backoff=True, max_retries=3)
 def sync(item_id):
     return sync_connection(factory, plaid, item_id)
+
+
+@celery.task(name="daymark.refresh_market_quotes")
+def refresh_market_quotes():
+    if settings.fmp_api_key:
+        refresh_scheduled_quotes(factory, settings.fmp_api_key.get_secret_value())
 
 
 @celery.task(name="daymark.sweep")

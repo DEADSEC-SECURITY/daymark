@@ -1797,3 +1797,95 @@ async def test_mcp_account_search_pagination_and_budget_write_permissions(runtim
         assert (await client.get(profile + "/monthly-report", params=period)).json()["budgets"][0]["amount"] == 45000
         assert (await client.delete(profile + "/mcp-tokens/" + write["id"], headers=owner[1])).status_code == 204
         assert (await request_mcp(client, "tools/list", {}, write["token"])).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_manual_investment_positions_track_cash_net_worth_and_quote_history(runtime, monkeypatch):
+    from decimal import Decimal
+    from daymark import manual_accounts, manual_holdings, portfolio
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={"fmp_api_key": settings.plaid_client_id})
+    day = now().date() - timedelta(days=3)
+    def clock():
+        return datetime.combine(day, time(12), tzinfo=timezone.utc)
+    for module in (manual_accounts, manual_holdings, portfolio):
+        monkeypatch.setattr(module, "now", clock)
+
+    price = Decimal("40")
+    def quote():
+        return price, int(clock().timestamp()), day
+    def lookup(key, query, kind, currency):
+        assert currency == "USD"
+        return [{"symbol": "XYZ", "name": "Example listing", "kind": kind,
+                 "unit": currency, "currency": currency, "exchange": "Test"}]
+    monkeypatch.setattr(manual_holdings, "search_symbols", lookup)
+    monkeypatch.setattr(manual_holdings, "market_quote", lambda key, symbol: quote())
+    monkeypatch.setattr(manual_holdings, "current_quotes", lambda key, symbols: {symbol: quote() for symbol in symbols})
+    owner, other = [login(runtime, value) for value in ("manual-stock-owner", "manual-stock-other")]
+    base = "/api/profiles/" + owner[2]
+    create = {"request_id": str(uuid4()), "name": "Manual brokerage", "kind": "investment",
+              "currency": "USD", "opening_date": day.isoformat(), "opening_balance": 50000}
+
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        response = await client.post(base + "/accounts/manual", json=create, headers=owner[1])
+        assert response.status_code == 201
+        account = response.json()
+        assert account["isManual"] and account["hasInvestmentFeed"]
+        url = base + f"/accounts/{account['id']}/manual-holdings"
+        assert (await client.get(url + "/search", params={"query": "XYZ"})).json()[0]["symbol"] == "XYZ"
+        assert (await client.get(url)).json()["cashBalance"] == 50000
+        day += timedelta(days=1)
+        coin_id, share_id = str(uuid4()), str(uuid4())
+        coin = {"name": "Gold coins", "quantity": "2", "cost_basis": "220", "unit_price": "130"}
+        assert (await client.put(url + "/" + coin_id, json=coin, headers=owner[1])).json()["marketValue"] == "260.00"
+        assert (await client.put(url + "/" + coin_id, json=coin, headers=owner[1])).status_code == 200
+        listed = {"market_symbol": "XYZ", "asset_type": "equity", "quantity": "1.5", "cost_basis": "50"}
+        assert (await client.put(url + "/" + share_id, json=listed, headers=owner[1])).json()["unrealizedPnl"] == "10.00"
+        duplicate = await client.put(url + "/" + str(uuid4()), json=listed, headers=owner[1])
+        assert duplicate.status_code == 409
+        assert (await client.get(url)).json()["holdingsValue"] == 32000
+        snapshot = (await client.get(base + "/snapshot")).json()
+        assert snapshot["accounts"][0]["balance"] == 82000
+        assert snapshot["transactions"] == []
+        detail = (await client.get(base + "/investments", params={"account": account["id"]})).json()
+        assert detail["history"]["USD"][-1] == {"date": day.isoformat(), "balance": 82000}
+        assert detail["unrealized"] == {"USD": "50.00"}
+        assert detail["realized"] == {}
+
+        day += timedelta(days=1)
+        price = Decimal("60")
+        manual_holdings.refresh_scheduled_quotes(factory, "fixture")
+        details = (await client.get(url)).json()
+        assert details["cashBalance"] == 50000 and details["holdingsValue"] == 35000
+        assert (await client.post(url + "/refresh", headers=owner[1])).json()["unavailable"] == []
+        coin["unit_price"] = "140"
+        assert (await client.put(url + "/" + coin_id, json=coin, headers=owner[1])).json()["marketValue"] == "280.00"
+        assert (await client.get(url)).json()["holdingsValue"] == 37000
+        use_identity(client, other)
+        assert (await client.delete(url + "/" + coin_id, headers=other[1])).status_code == 404
+        use_identity(client, owner)
+        day += timedelta(days=1)
+        assert (await client.delete(url + "/" + coin_id, headers=owner[1])).status_code == 204
+        combined = (await client.get(base + "/investments")).json()
+        assert [point["balance"] for point in combined["history"]["USD"]] == [50000, 82000, 87000, 59000]
+        assert [row["symbol"] for row in combined["holdings"]] == ["XYZ"]
+        assert (await client.get(base + f"/accounts/{account['id']}/investments")).json()["holdings"][0]["id"] == share_id
+
+
+def test_market_symbol_and_commodity_search_preserve_currency(monkeypatch):
+    from daymark import market_prices
+
+    records = {
+        "search-symbol": [{"symbol": "ABC.L", "name": "Example plc", "exchange": "LSE", "currency": "GBp"}],
+        "search-name": [],
+        "commodities-list": [{"symbol": "GCUSD", "name": "Gold Futures", "currency": "USD"}],
+        "quote": [{"symbol": "GCUSD", "price": 2100.10, "timestamp": 1785430211}],
+    }
+    monkeypatch.setattr(market_prices, "fmp_rows", lambda endpoint, key, **query: records[endpoint])
+    uk = market_prices.search_symbols("test", "ABC.L", "equity", "GBP")
+    assert uk[0]["currency"] == "GBP" and uk[0]["unit"] == "GBp"
+    assert market_prices.search_symbols("test", "ABC.L", "equity", "USD") == []
+    assert market_prices.search_symbols("test", "gold", "commodity", "USD")[0]["symbol"] == "GCUSD"
+    assert str(market_prices.market_quote("test", "GCUSD")[0]) == "2100.1"

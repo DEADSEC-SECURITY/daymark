@@ -1,4 +1,7 @@
 <daymark-page-title title="Investments" context="Track brokerage value, gains and holdings.">
+  @if (manualAccount(); as manual) {
+    <a class="button" routerLink="/accounts" [queryParams]="{selected: manual.id}">Manage manual holdings</a>
+  }
   @if (store.live && store.isOwner() && accounts().length > 1) {
     <label class="portfolio-selector">
       <span id="investment-portfolio-label">Portfolio</span>
@@ -15,7 +18,7 @@
 @if (!store.live || !store.isOwner()) {
   <section class="panel investments-empty">
     <h2>Your brokerage portfolio</h2>
-    <p class="secondary">Investment details are available to the profile owner after connecting Interactive Brokers.</p>
+    <p class="secondary">Investment details are available to the profile owner.</p>
     <a class="button" routerLink="/accounts">Go to Accounts</a>
   </section>
 } @else if (detail.error()) {
@@ -26,8 +29,8 @@
 } @else if (data(); as portfolio) {
   @if (!portfolio.accounts.length) {
     <section class="panel investments-empty">
-      <h2>Connect a brokerage account</h2>
-      <p class="secondary">Connect Interactive Brokers in Accounts to see your portfolio here.</p>
+      <h2>Add an investment account</h2>
+      <p class="secondary">Connect Interactive Brokers or add a manual investment account in Accounts.</p>
       <a class="button" routerLink="/accounts">Go to Accounts</a>
     </section>
   } @else {
@@ -36,7 +39,7 @@
         <div class="section-heading">
           <div>
             <h2 id="performance-title">Portfolio value</h2>
-            <p class="secondary">Daily closing account value, including cash and transfers.</p>
+            <p class="secondary">Recorded account values, including holdings and uninvested cash.</p>
           </div>
           @if (currencies().length > 1) {
             <label class="chart-currency"><span id="investment-currency-label">Currency</span>
@@ -82,7 +85,7 @@
         </section>
         <section class="panel gain-panel" aria-labelledby="unrealized-title">
           <h2 id="unrealized-title">Unrealized gain or loss</h2>
-          <p class="secondary">Broker-reported gains on open positions</p>
+          <p class="secondary">Gains on open positions with a known cost basis</p>
           <div class="gain-values">
             @for (entry of entries(portfolio.unrealized); track entry[0]) {
               <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ price(entry[1], entry[0], true) }} <small>{{ entry[0] }}</small></strong>
@@ -94,7 +97,7 @@
 
       <section class="panel holdings-panel" aria-labelledby="holdings-title">
         <div class="section-heading">
-          <div><h2 id="holdings-title">Holdings</h2><p class="secondary">Select a security to see its position and company profile.</p></div>
+          <div><h2 id="holdings-title">Holdings</h2><p class="secondary">Select an asset to see its position and valuation.</p></div>
         </div>
         @if (portfolio.holdings.length) {
           <div class="table-frame holdings-list">
@@ -131,13 +134,17 @@
             </table>
           </div>
         } @else {
-          <p class="secondary holdings-empty">No open positions in the available statements.</p>
+          <p class="secondary holdings-empty">No open positions in the selected accounts.</p>
         }
         <ul class="coverage">
           @for (item of portfolio.coverage; track item.account) {
             <li><strong>{{ item.name }}</strong>
-              <span>Positions {{ item.holdingsDate ? date(item.holdingsDate, true) : 'awaiting report' }}</span>
-              <span>Trades {{ item.tradesThrough ? 'through ' + date(item.tradesThrough, true) : 'awaiting report' }}</span>
+              @if (item.manual) {
+                <span>Manual account{{ item.holdingsDate ? ' · updated ' + date(item.holdingsDate, true) : '' }}</span>
+              } @else {
+                <span>Positions {{ item.holdingsDate ? date(item.holdingsDate, true) : 'awaiting report' }}</span>
+                <span>Trades {{ item.tradesThrough ? 'through ' + date(item.tradesThrough, true) : 'awaiting report' }}</span>
+              }
               @if (item.issue) { <span>Some report fields need attention</span> }
             </li>
           }
@@ -152,14 +159,17 @@
 @if (activeHolding(); as asset) {
   <daymark-modal [title]="asset.symbol" (dismissed)="closeHolding()">
     <div class="company-detail">
-      <p class="secondary">{{ asset.description || asset.symbol }} · {{ asset.accountName }} · {{ date(asset.asOf, true) }}</p>
+      <p class="secondary">{{ asset.description || asset.symbol }} · {{ asset.accountName }} · {{ date(asset.asOf, true) }}
+        @if (asset.pricing) { · {{ asset.pricing === 'manual' ? 'Manual value' : 'Market quote' }} }
+      </p>
       <dl class="company-facts">
         <div><dt>Quantity</dt><dd>{{ asset.quantity }}</dd></div>
-        <div><dt>Closing price</dt><dd>{{ price(asset.quote, asset.currency) }}</dd></div>
+        <div><dt>{{ asset.pricing === 'manual' ? 'Value per unit' : 'Price per unit' }}</dt><dd>{{ price(asset.quote, asset.currency) }}</dd></div>
         <div><dt>Market value</dt><dd>{{ price(asset.marketValue, asset.currency) }}</dd></div>
         <div><dt>Cost basis</dt><dd>{{ price(asset.costBasis, asset.currency) }}</dd></div>
         <div><dt>Unrealized gain or loss</dt><dd>{{ price(asset.unrealizedPnl, asset.currency, true) }}</dd></div>
       </dl>
+      @if (!asset.pricing || (asset.pricing === 'market' && asset.assetType === 'equity')) {
       <section aria-labelledby="company-title" class="company-section">
         <h3 id="company-title">Company profile</h3>
         @if (company()?.profile; as profile) {
@@ -177,6 +187,10 @@
           <button class="button" type="button" [disabled]="companyLoading()" (click)="loadCompany()">{{ companyLoading() ? 'Loading…' : 'Load company data' }}</button>
         }
       </section>
+      }
+      @if (asset.pricing) {
+        <a class="button" routerLink="/accounts" [queryParams]="{selected: asset.account}" (click)="closeHolding()">Manage this holding</a>
+      }
     </div>
   </daymark-modal>
 }

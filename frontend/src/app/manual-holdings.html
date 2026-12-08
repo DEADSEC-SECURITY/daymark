@@ -1,0 +1,132 @@
+<section class="manual-holdings" aria-label="Manual investment holdings">
+  <div class="holdings-head">
+    <h3>Holdings</h3>
+    @if (resource.data(); as holdings) {
+      <div class="position-actions">
+        @if (holdings.marketConfigured && hasMarketHoldings()) {
+          <button type="button" class="button" [disabled]="refreshing()" (click)="refresh()">
+            {{ refreshing() ? 'Refreshing…' : 'Refresh quotes' }}
+          </button>
+        }
+        <button type="button" class="button primary" (click)="open()"><svg lucideIcon="plus"></svg>Add holding</button>
+      </div>
+    }
+  </div>
+  @if (resource.error() && !draft() && !remove()) {
+    <p class="form-error" role="alert">{{ resource.error() }}</p>
+    @if (!resource.data()) { <button type="button" class="button" (click)="resource.load()">Retry</button> }
+  }
+  @if (resource.status()) { <p class="secondary" role="status">{{ resource.status() }}</p> }
+  @if (resource.data(); as result) {
+    <div class="account-facts">
+      <div class="metric"><span>Cash</span><strong>{{ money(result.cashBalance, false, account().currency) }}</strong></div>
+      <div class="metric"><span>Holdings value</span><strong>{{ money(result.holdingsValue, false, account().currency) }}</strong></div>
+    </div>
+    @if (!result.holdings.length) {
+      <p class="secondary">Add a stock, commodity, or an asset with a value you set.</p>
+    }
+    @for (position of result.holdings; track position.id) {
+      <div class="holding-row">
+        <span>
+          <strong>{{ position.description }}</strong>
+          <small>{{ position.pricing === 'market' ? position.symbol + ' · ' : '' }}{{ position.quantity }} units
+            · {{ position.pricing === 'market' ? 'Market quote' : 'Manual value' }} · {{ date(position.valuationDate, true) }}</small>
+        </span>
+        <strong>{{ money(+position.marketValue * 100, false, position.currency) }}</strong>
+        <button type="button" class="icon-button" (click)="open(position)" [attr.aria-label]="'Edit ' + position.description">
+          <svg lucideIcon="edit"></svg>
+        </button>
+      </div>
+    }
+  } @else if (resource.loading()) {
+    <p class="secondary" role="status">Loading holdings…</p>
+  }
+</section>
+
+@if (draft(); as entry) {
+  <daymark-modal [title]="entry.position ? 'Edit holding' : 'Add holding'" (dismissed)="!resource.saving() && close()">
+    <form #form class="form-stack" (submit)="$event.preventDefault(); save(form)">
+      <div class="segments" role="group" aria-label="Valuation method">
+        <button type="button" [attr.aria-pressed]="pricing() === 'market'" (click)="pricing.set('market')">Market price</button>
+        <button type="button" [attr.aria-pressed]="pricing() === 'manual'" (click)="pricing.set('manual')">Manual value</button>
+      </div>
+      @if (pricing() === 'market') {
+        @if (!resource.data()?.marketConfigured) {
+          <p class="secondary">Market lookup requires a Financial Modeling Prep key. You can enter a manual value here.</p>
+        } @else if (choice(); as selected) {
+          <div class="holding-row">
+            <span><strong>{{ selected.symbol }}</strong><small>{{ selected.name }} · {{ selected.currency }}</small></span>
+            <button type="button" class="button" (click)="choice.set(null); clearSearch()">{{ entry.position ? 'Change ticker' : 'Change asset' }}</button>
+          </div>
+        } @else {
+          <label class="workflow-field">Asset type
+            <daymark-select>
+              <select #assetType [value]="kind()" (change)="kind.set(assetType.value === 'commodity' ? 'commodity' : 'equity'); clearSearch()">
+                <option value="equity">Stocks and ETFs</option>
+                <option value="commodity">Commodities</option>
+              </select>
+            </daymark-select>
+          </label>
+          <label class="workflow-field" for="manual-asset-search">Symbol or name</label>
+          <div class="asset-search">
+            <input id="manual-asset-search" #query type="search" placeholder="Search in {{ account().currency }}" maxlength="80"
+              (keydown.enter)="$event.preventDefault(); search(query.value)">
+            <button type="button" class="button" [disabled]="searching()" (click)="search(query.value)">{{ searching() ? 'Searching…' : 'Search' }}</button>
+          </div>
+          @if (lookupError()) { <p class="form-error" role="alert">{{ lookupError() }}</p> }
+          @if (searched() && !results().length) { <p class="secondary">No match in {{ account().currency }}. Try another search or enter a manual value.</p> }
+          @if (results().length) {
+            <div class="asset-results" aria-label="Matching assets">
+              @for (match of results(); track match.symbol) {
+                <button type="button" class="button asset-match" (click)="choice.set(match)">
+                  <span><strong>{{ match.symbol }}</strong><small>{{ match.name }}</small></span><small>{{ match.exchange || match.currency }}</small>
+                </button>
+              }
+            </div>
+          }
+        }
+      } @else {
+        <label class="workflow-field">Asset name
+          <input name="name" [value]="entry.position?.description ?? ''" placeholder="e.g. Gold coins or private shares" maxlength="120" required>
+        </label>
+      }
+      <div class="form-pair">
+        <label class="workflow-field">Quantity
+          <input name="quantity" type="number" min="0.00000001" max="1000000000" step="any" inputmode="decimal"
+            [value]="entry.position?.quantity ?? '1'" required>
+        </label>
+        @if (pricing() === 'manual') {
+          <label class="workflow-field">Value per unit ({{ account().currency }})
+            <input name="price" type="number" min="0" max="1000000000" step="any" inputmode="decimal"
+              [value]="entry.position?.quote ?? ''" required>
+          </label>
+        }
+      </div>
+      <label class="workflow-field">Total cost basis (optional)
+        <input name="basis" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal"
+          [value]="entry.position?.costBasis ?? ''" placeholder="{{ account().currency }}">
+      </label>
+      @if (resource.error()) { <p class="form-error" role="alert">{{ resource.error() }}</p> }
+      <div class="modal-actions">
+        @if (entry.position; as position) {
+          <button type="button" class="button danger" [disabled]="resource.saving()" (click)="remove.set(position); close()">Remove</button>
+        }
+        <button type="button" class="button" [disabled]="resource.saving()" (click)="close()">Cancel</button>
+        <button type="submit" class="button primary" [disabled]="resource.saving() || (pricing() === 'market' && !choice())">
+          {{ resource.saving() ? 'Saving…' : 'Save holding' }}
+        </button>
+      </div>
+    </form>
+  </daymark-modal>
+}
+
+@if (remove(); as position) {
+  <daymark-modal title="Remove holding" (dismissed)="!resource.saving() && remove.set(null)">
+    <p>Remove {{ position.description }} from this account? Earlier account valuations stay in your history.</p>
+    @if (resource.error()) { <p class="form-error" role="alert">{{ resource.error() }}</p> }
+    <div class="modal-actions">
+      <button type="button" class="button" [disabled]="resource.saving()" (click)="remove.set(null)">Cancel</button>
+      <button type="button" class="button danger" [disabled]="resource.saving()" (click)="delete(position)">Remove holding</button>
+    </div>
+  </daymark-modal>
+}
