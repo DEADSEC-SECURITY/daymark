@@ -9,29 +9,17 @@ import { PreviewStore } from './preview-store';
   template: `
     <p class="secondary">Connect a read-only Flex report for daily brokerage balances and balance history.</p>
     <ol class="ibkr-steps">
-      <li>
-        <strong>Choose your accounts</strong>
-        <p>In IBKR, open <b>Statements & Reporting → Flex Queries</b>. Some portals call this menu <b>Performance & Reports</b>.
-          If an account selector opens, check only the accounts you want in Daymark and choose <b>Save</b>.</p>
-        <a class="text-action" href="https://www.interactivebrokers.com/sso/resolver?action=RM_FLEX_QUERIES" target="_blank" rel="noopener noreferrer">Open IBKR Client Portal <svg lucideIcon="arrow-right"></svg></a>
-      </li>
-      <li>
-        <strong>Create an Activity Flex Query</strong>
-        <p>Choose <b>Create</b> under <b>Activity Flex Query</b>. Name it Daymark. In <b>Net Asset Value (NAV) in Base</b>,
-          select <b>Account ID, Account Alias, Currency, Report Date</b> and <b>Total</b>.</p>
-        <p>Under <b>Delivery Configuration</b>, open <b>Add/Edit Account(s)</b> and select the accounts again. The report may
-          default to one account even if the top menu shows several selected.</p>
-        <p>Choose <b>XML</b> and <b>Last Business Day</b>. Use a year-month-day date format and leave
-          <b>Display Account Alias in Place of Account ID</b> off. Save the query and copy its <b>Query ID</b> from the list.</p>
-        <a class="text-action" href="https://www.ibkrguides.com/clientportal/performanceandstatements/activityflex.htm" target="_blank" rel="noopener noreferrer">IBKR’s illustrated query guide <svg lucideIcon="arrow-right"></svg></a>
-      </li>
-      <li>
-        <strong>Get your Flex Web Service token</strong>
-        <p>Open <b>Flex Web Service Configuration</b> and enable the service. If the panel is missing with multiple accounts
-          selected, return to the master account to find it. Copy the token into Daymark below.</p>
-        <a class="text-action" href="https://www.interactivebrokers.com/docs/web-api/flex-web-service/client-portal-configuration/enable-and-create-access-token" target="_blank" rel="noopener noreferrer">IBKR’s token guide <svg lucideIcon="arrow-right"></svg></a>
-      </li>
+      <li>Open <a href="https://www.interactivebrokers.com/sso/resolver?action=RM_FLEX_QUERIES"
+        target="_blank" rel="noopener noreferrer">Flex Queries in Client Portal</a> under <b>Statements & Reporting</b>.</li>
+      <li>Create an <b>Activity Flex Query</b>. Under <b>Net Asset Value (NAV) in Base</b>, select Account ID, Account Alias,
+        Currency, Report Date, and Total.</li>
+      <li>Under <b>Delivery Configuration → Add/Edit Account(s)</b>, select the accounts you want to sync.
+        Choose <b>XML</b>, <b>Last Business Day</b>, and a year-month-day date format. Leave <b>Display Account Alias
+        in Place of Account ID</b> off. Save the query and copy its ID.</li>
+      <li>Enable <b>Flex Web Service</b> and copy the token. Use the master account if the setting is hidden.</li>
     </ol>
+    <a class="button ibkr-help" href="https://www.interactivebrokers.com/docs/web-api/flex-web-service/client-portal-configuration"
+      target="_blank" rel="noopener noreferrer"><svg lucideIcon="book-open"></svg>Official IBKR setup guide</a>
     @if (store.live) {
       <form class="form-stack ibkr-form" autocomplete="off"
           (submit)="$event.preventDefault(); save(query.value, token.value)">
@@ -57,13 +45,10 @@ import { PreviewStore } from './preview-store';
     }
   `,
   styles: `
-    .ibkr-steps { list-style: none; counter-reset: guide; margin: 18px 0 20px; padding: 0; }
-    .ibkr-steps li { position: relative; counter-increment: guide; border-top: 1px solid var(--line); padding: 14px 0 14px 39px; }
-    .ibkr-steps li:last-child { border-bottom: 1px solid var(--line); }
-    .ibkr-steps li::before { content: counter(guide); position: absolute; top: 14px; left: 0; display: grid;
-      place-items: center; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; color: var(--muted); font-size: .8rem; }
-    .ibkr-steps p { margin: 4px 0 7px; color: var(--muted); line-height: 1.5; }
-    .ibkr-steps .text-action { width: fit-content; min-height: 32px; }
+    .ibkr-steps { display: grid; gap: 9px; margin: 14px 0; padding-inline-start: 21px; color: var(--muted); line-height: 1.5; }
+    .ibkr-steps li { padding-inline-start: 3px; }
+    .ibkr-steps a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
+    .ibkr-help { margin-block: 0 17px; }
     .ibkr-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
     .ibkr-form > :not(label) { grid-column: 1 / -1; }
     .ibkr-actions { margin-top: 9px; }
