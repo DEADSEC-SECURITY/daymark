@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CategorySymbol } from './category-symbol';
@@ -18,7 +19,7 @@ const allModes = [
 
 @Component({
   selector: 'daymark-reports',
-  imports: [CategorySymbol, Icon, Modal, PageTitle, ReportChart, RouterLink],
+  imports: [FormSelect, CategorySymbol, Icon, Modal, PageTitle, ReportChart, RouterLink],
   templateUrl: './reports.html',
   styleUrl: './reports.css',
 })

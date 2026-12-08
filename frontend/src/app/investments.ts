@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { dateLabel, money } from './finance';
@@ -31,7 +32,7 @@ type CompanyResult = {status: 'available' | 'unconfigured' | 'unavailable'; prof
 
 @Component({
   selector: 'daymark-investments',
-  imports: [Modal, NetWorthChart, PageTitle, RouterLink],
+  imports: [FormSelect, Modal, NetWorthChart, PageTitle, RouterLink],
   templateUrl: './investments.html',
   styleUrl: './investments.css',
 })

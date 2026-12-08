@@ -2,7 +2,6 @@
 .investment-page { display: grid; gap: 20px; }
 .portfolio-selector, .chart-currency { display: grid; gap: 4px; font-size: .82rem; font-weight: 600; }
 .portfolio-selector { min-width: 156px; }
-.portfolio-selector select, .chart-currency select { min-height: 40px; width: 100%; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper, #fff); color: inherit; }
 .performance-panel, .holdings-panel, .gain-panel, .investments-empty { padding: clamp(16px, 3vw, 26px); }
 .section-heading, .chart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .section-heading h2, .gain-panel h2, .company-section h3 { margin: 0; }

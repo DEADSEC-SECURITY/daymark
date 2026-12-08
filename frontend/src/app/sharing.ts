@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Icon } from './icon';
@@ -6,7 +7,7 @@ import { Modal, PageTitle } from './ui';
 
 @Component({
   selector: 'daymark-sharing',
-  imports: [PageTitle, Modal, Icon],
+  imports: [FormSelect, PageTitle, Modal, Icon],
   template: `
     <daymark-page-title title="Sharing" context="Manage who can view your finance profile.">
       @if (store.isOwner()) {
@@ -60,9 +61,9 @@ import { Modal, PageTitle } from './ui';
         } @else if (store.available().length) {
           <p class="secondary">This person can view your balances and transactions from their own sign-in.</p>
           <form class="form-stack" (submit)="grant($event, viewer.value)">
-            <label>Person<span class="select-wrap"><select #viewer>
+            <label>Person<daymark-select><select #viewer>
               @for (person of store.available(); track person.id) { <option [value]="person.id">{{ person.name }}</option> }
-            </select><svg lucideIcon="chevron-down"></svg></span></label>
+            </select></daymark-select></label>
             <div class="modal-actions">
               <button class="button" type="button" (click)="dialog.set(false)">Cancel</button>
               <button class="button primary" type="submit">Grant view access</button>

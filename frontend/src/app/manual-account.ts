@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import type { Account, CategoryKind } from './finance';
 import { Icon } from './icon';
@@ -7,24 +8,26 @@ import { dateKey, errorText, minor } from './workflow-tools';
 
 @Component({
   selector: 'daymark-manual-account',
-  imports: [Modal],
+  imports: [FormSelect, Modal],
   template: `
     <daymark-modal [title]="liabilityOnly() ? 'Add debt account' : 'Add manual account'" (dismissed)="!saving() && closed.emit()">
       <form class="form-stack" (submit)="$event.preventDefault(); save(name.value, kind.value, currency.value, balance.value, date.value)">
         <label>Account name <input #name type="text" [placeholder]="liabilityOnly() ? 'e.g. Auto loan' : 'e.g. Cash wallet'" autocomplete="off" maxlength="120" required autofocus></label>
         <div class="manual-fields">
           <label>Type
-            <select #kind (change)="liability.set(kind.value === 'credit' || kind.value === 'loan')">
-              @if (!liabilityOnly()) {
-                <option value="other">Cash / other</option>
-                <option value="checking">Checking</option>
-                <option value="savings">Savings</option>
-                <option value="investment">Investment</option>
-                <option value="crypto">Crypto</option>
-              }
-              <option value="credit">Credit card</option>
-              <option value="loan">Loan or line of credit</option>
-            </select>
+            <daymark-select>
+              <select #kind (change)="liability.set(kind.value === 'credit' || kind.value === 'loan')">
+                @if (!liabilityOnly()) {
+                  <option value="other" selected>Cash / other</option>
+                  <option value="checking">Checking</option>
+                  <option value="savings">Savings</option>
+                  <option value="investment">Investment</option>
+                  <option value="crypto">Crypto</option>
+                }
+                <option value="credit" [selected]="liabilityOnly()">Credit card</option>
+                <option value="loan">Loan or line of credit</option>
+              </select>
+            </daymark-select>
           </label>
           <label>Currency
             <input #currency value="USD" type="text" minlength="3" maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" autocapitalize="characters" required>
@@ -79,7 +82,7 @@ type EntryKind = 'expense' | 'deposit' | 'withdrawal' | 'income';
 
 @Component({
   selector: 'daymark-manual-entry',
-  imports: [Icon],
+  imports: [FormSelect, Icon],
   template: `
     <section class="manual-activity">
       @if (open()) {
@@ -88,22 +91,26 @@ type EntryKind = 'expense' | 'deposit' | 'withdrawal' | 'income';
           <label>Description <input #description type="text" maxlength="120" autocomplete="off" required></label>
           <div class="manual-fields">
             <label>Type
-              <select #type (change)="changeKind(type.value)">
-                <option value="expense">{{ liability() ? 'Charge or interest' : 'Expense' }}</option>
-                <option value="deposit">{{ liability() ? 'Payment' : 'Deposit' }}</option>
-                <option value="withdrawal">{{ liability() ? 'Balance increase' : 'Withdrawal' }}</option>
-                <option value="income">{{ liability() ? 'Refund or credit' : 'Income' }}</option>
-              </select>
+              <daymark-select>
+                <select #type (change)="changeKind(type.value)">
+                  <option value="expense">{{ liability() ? 'Charge or interest' : 'Expense' }}</option>
+                  <option value="deposit">{{ liability() ? 'Payment' : 'Deposit' }}</option>
+                  <option value="withdrawal">{{ liability() ? 'Balance increase' : 'Withdrawal' }}</option>
+                  <option value="income">{{ liability() ? 'Refund or credit' : 'Income' }}</option>
+                </select>
+              </daymark-select>
             </label>
             <label>Amount ({{ account().currency }}) <input #amount type="text" inputmode="decimal" placeholder="0.00" required></label>
             <label>Date <input #date type="date" [value]="today" min="1900-01-01" [max]="today" required></label>
             <label>Category
-              <select #category [value]="''">
-                <option value="">{{ kind() === 'deposit' || kind() === 'withdrawal' ? 'Default transfer' : 'Auto-assign' }}</option>
-                @for (choice of categories(); track choice.id) {
-                  <option [value]="choice.id">{{ choice.name }}</option>
-                }
-              </select>
+              <daymark-select>
+                <select #category [value]="''">
+                  <option value="">{{ kind() === 'deposit' || kind() === 'withdrawal' ? 'Default transfer' : 'Auto-assign' }}</option>
+                  @for (choice of categories(); track choice.id) {
+                    <option [value]="choice.id">{{ choice.name }}</option>
+                  }
+                </select>
+              </daymark-select>
             </label>
           </div>
           @if (kind() === 'deposit' || kind() === 'withdrawal') {

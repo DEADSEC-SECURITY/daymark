@@ -19,21 +19,27 @@
       </div>
       <div class="report-pickers" [class.trend-pickers]="chart() === 'trend'">
         <label class="workflow-field">Chart
-          <select #kind [value]="chart()" (change)="chooseChart(kind.value)">
-            @for (type of options(); track type) { <option [value]="type" [selected]="type === chart()">{{ chartNames[type] }}</option> }
-          </select>
+          <daymark-select>
+            <select #kind [value]="chart()" (change)="chooseChart(kind.value)">
+              @for (type of options(); track type) { <option [value]="type" [selected]="type === chart()">{{ chartNames[type] }}</option> }
+            </select>
+          </daymark-select>
         </label>
         <label class="workflow-field">Group by
-          <select #group [value]="filters().group" (change)="setGroup($any(group.value))">
-            <option value="category">Category</option><option value="category_group">Category group</option>
-            <option value="account">Account</option><option value="merchant">Merchant</option>
-          </select>
+          <daymark-select>
+            <select #group [value]="filters().group" (change)="setGroup($any(group.value))">
+              <option value="category">Category</option><option value="category_group">Category group</option>
+              <option value="account">Account</option><option value="merchant">Merchant</option>
+            </select>
+          </daymark-select>
         </label>
         @if (chart() === 'trend') {
           <label class="workflow-field">Bars
-            <select #layout [value]="bars()" (change)="bars.set(layout.value === 'grouped' ? 'grouped' : 'stacked')">
-              <option value="grouped">Grouped</option><option value="stacked">Stacked</option>
-            </select>
+            <daymark-select>
+              <select #layout [value]="bars()" (change)="bars.set(layout.value === 'grouped' ? 'grouped' : 'stacked')">
+                <option value="grouped">Grouped</option><option value="stacked">Stacked</option>
+              </select>
+            </daymark-select>
           </label>
         }
       </div>
@@ -48,12 +54,14 @@
       </div>
       <label class="workflow-field mobile-report-range">
         <span class="sr-only">Date range</span>
-        <select #range [value]="activePreset()?.toString() ?? ''" (change)="range.value && usePreset(+range.value)">
-          <option value="" disabled>Custom range</option>
-          @for (preset of presets; track preset.months) {
-            <option [value]="preset.months.toString()">{{ preset.label }}</option>
-          }
-        </select>
+        <daymark-select>
+          <select #range [value]="activePreset()?.toString() ?? ''" (change)="range.value && usePreset(+range.value)">
+            <option value="" disabled>Custom range</option>
+            @for (preset of presets; track preset.months) {
+              <option [value]="preset.months.toString()">{{ preset.label }}</option>
+            }
+          </select>
+        </daymark-select>
       </label>
       <button class="button" type="button" [attr.aria-expanded]="showFilters()" aria-controls="report-filter-fields"
         (click)="showFilters.set(!showFilters())"><svg lucideIcon="filter"></svg>Filters</button>
@@ -64,17 +72,17 @@
         <div class="report-filters">
           <label class="workflow-field">From <input #from type="date" required [value]="filters().start" (change)="update({start: from.value})"></label>
           <label class="workflow-field">Through <input #through type="date" required [value]="filters().end" (change)="update({end: through.value})"></label>
-          <label class="workflow-field">Currency <select #currency [value]="filters().currency" (change)="update({currency: currency.value})">
+          <label class="workflow-field">Currency <daymark-select><select #currency [value]="filters().currency" (change)="update({currency: currency.value})">
             @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
-          </select></label>
-          <label class="workflow-field">Account <select #account [value]="filters().account_id ?? ''" (change)="update({account_id: account.value || null})">
+          </select></daymark-select></label>
+          <label class="workflow-field">Account <daymark-select><select #account [value]="filters().account_id ?? ''" (change)="update({account_id: account.value || null})">
             <option value="">All accounts</option>
             @for (entry of store.profile().accounts; track entry.id) { <option [value]="entry.id">{{ entry.name }}</option> }
-          </select></label>
-          <label class="workflow-field">Category <select #category [value]="filters().category_id ?? ''" (change)="update({category_id: category.value || null})">
+          </select></daymark-select></label>
+          <label class="workflow-field">Category <daymark-select><select #category [value]="filters().category_id ?? ''" (change)="update({category_id: category.value || null})">
             <option value="">All categories</option><option value="uncategorized">Uncategorized</option>
             @for (entry of store.profile().categories; track entry.id) { <option [value]="entry.id">{{ categoryName(entry.id) }}</option> }
-          </select></label>
+          </select></daymark-select></label>
           <label class="workflow-field">Merchant <input #merchant maxlength="250" [value]="filters().merchant" (input)="update({merchant: merchant.value})"></label>
         </div>
         <div class="inline-actions">

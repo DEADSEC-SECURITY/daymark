@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { money } from './finance';
 import { Icon } from './icon';
@@ -31,7 +32,7 @@ const STEPS = {
 
 @Component({
   selector: 'daymark-debt-payoff',
-  imports: [Icon, Modal, ManualAccount],
+  imports: [FormSelect, Icon, Modal, ManualAccount],
   templateUrl: './debt-payoff.html',
   styleUrl: './debt-payoff.css',
 })

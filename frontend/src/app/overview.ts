@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { isCreditCard } from './card-rewards';
@@ -20,7 +21,7 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
 
 @Component({
   selector: 'daymark-overview',
-  imports: [CardRewardsGuide, Icon, NetWorthChart, PageTitle, RouterLink, TransactionTable],
+  imports: [FormSelect, CardRewardsGuide, Icon, NetWorthChart, PageTitle, RouterLink, TransactionTable],
   template: `
     <daymark-page-title title="Overview" [context]="context()">
       @if (store.isOwner()) {
@@ -34,10 +35,12 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
           <h2 id="worth-title">Net worth</h2>
           @if (balances().length > 1) {
             <label class="workflow-field compact-field"><span class="sr-only">Net worth currency</span>
-              <select [value]="selectedView()" (change)="chooseView($any($event.target).value)">
-                @if (combined(); as estimate) { <option value="all">All in {{ estimate.currency }}</option> }
-                @for (row of balances(); track row.currency) { <option [value]="row.currency">{{ row.currency }} only</option> }
-              </select>
+              <daymark-select>
+                <select [value]="selectedView()" (change)="chooseView($any($event.target).value)">
+                  @if (combined(); as estimate) { <option value="all">All in {{ estimate.currency }}</option> }
+                  @for (row of balances(); track row.currency) { <option [value]="row.currency">{{ row.currency }} only</option> }
+                </select>
+              </daymark-select>
             </label>
           }
         </header>

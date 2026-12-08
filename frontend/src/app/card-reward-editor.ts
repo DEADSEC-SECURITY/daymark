@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -19,7 +20,7 @@ interface RewardDraft {
 
 @Component({
   selector: 'daymark-card-reward-editor',
-  imports: [DatePipe, FormsModule, Icon],
+  imports: [FormSelect, DatePipe, FormsModule, Icon],
   template: `
     <section class="card-reward-editor" aria-labelledby="account-rewards-title">
       <header class="panel-heading">
@@ -34,9 +35,11 @@ interface RewardDraft {
         <form #rewardsForm="ngForm" class="form-stack" (ngSubmit)="save(form)">
           <div class="form-pair reward-pair">
             <label class="workflow-field">Reward type
-              <select name="unit" [ngModel]="form.unit" (ngModelChange)="changeUnit(form, $event)">
-                <option value="cash">Cash back</option><option value="points">Points or miles</option>
-              </select>
+              <daymark-select>
+                <select name="unit" [ngModel]="form.unit" (ngModelChange)="changeUnit(form, $event)">
+                  <option value="cash">Cash back</option><option value="points">Points or miles</option>
+                </select>
+              </daymark-select>
             </label>
             <label>{{ form.unit === 'cash' ? 'Base cash back (%)' : 'Base points per currency unit' }}
               <input name="baseRate" [(ngModel)]="form.baseRate" required inputmode="decimal" placeholder="1.5" maxlength="6">
@@ -54,12 +57,14 @@ interface RewardDraft {
             @for (rule of form.categoryRates; track $index; let index = $index) {
               <div class="reward-rule">
                 <label class="workflow-field">Category
-                  <select [name]="'category-' + index" [(ngModel)]="rule.categoryId" required>
-                    <option value="">Choose a category</option>
-                    @for (category of categories(); track category.id) {
-                      <option [value]="category.id" [disabled]="categoryTaken(form, category.id, index)">{{ categoryName(category.id) }}</option>
-                    }
-                  </select>
+                  <daymark-select>
+                    <select [name]="'category-' + index" [(ngModel)]="rule.categoryId" required>
+                      <option value="">Choose a category</option>
+                      @for (category of categories(); track category.id) {
+                        <option [value]="category.id" [disabled]="categoryTaken(form, category.id, index)">{{ categoryName(category.id) }}</option>
+                      }
+                    </select>
+                  </daymark-select>
                 </label>
                 <label>{{ form.unit === 'cash' ? 'Rate (%)' : 'Points per unit' }}
                   <input [name]="'rate-' + index" [(ngModel)]="rule.rate" inputmode="decimal" required maxlength="6">

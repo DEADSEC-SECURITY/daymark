@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { money } from './finance';
 import { Icon } from './icon';
@@ -14,7 +15,7 @@ interface ScheduleResponse { series: Schedule[]; events: RecurringEvent[]; sugge
 
 @Component({
   selector: 'daymark-recurring',
-  imports: [Icon, Modal, PageTitle],
+  imports: [FormSelect, Icon, Modal, PageTitle],
   template: `
     <daymark-page-title title="Recurring">
       @if (store.isOwner() && store.live) {
@@ -109,11 +110,11 @@ interface ScheduleResponse { series: Schedule[]; events: RecurringEvent[]; sugge
             <label class="workflow-field">Currency<input #code required pattern="[A-Za-z0-9]{1,12}" [value]="item.currency"></label>
           </div>
           <div class="form-pair">
-            <label class="workflow-field">Direction<select #direction><option value="expense" [selected]="item.amount <= 0">Expense</option>
-              <option value="income" [selected]="item.amount > 0">Income</option></select></label>
-            <label class="workflow-field">Frequency<select #cadence>
+            <label class="workflow-field">Direction<daymark-select><select #direction><option value="expense" [selected]="item.amount <= 0">Expense</option>
+              <option value="income" [selected]="item.amount > 0">Income</option></select></daymark-select></label>
+            <label class="workflow-field">Frequency<daymark-select><select #cadence>
               @for (name of cadences; track name) { <option [value]="name" [selected]="name === item.cadence">{{ name }}</option> }
-            </select></label>
+            </select></daymark-select></label>
           </div>
           <label class="workflow-field">Schedule starts<input #anchor type="date" required [value]="item.anchor"></label>
           <label class="check-line"><input #paused type="checkbox" [checked]="item.status === 'paused'"> Pause schedule</label>

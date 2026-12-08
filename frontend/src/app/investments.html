@@ -2,10 +2,12 @@
   @if (store.live && store.isOwner() && accounts().length > 1) {
     <label class="portfolio-selector">
       <span id="investment-portfolio-label">Portfolio</span>
-      <select aria-labelledby="investment-portfolio-label" [value]="account()" (change)="chooseAccount($any($event.target).value)">
-        <option value="">All accounts</option>
-        @for (item of accounts(); track item.id) { <option [value]="item.id">{{ item.name }}</option> }
-      </select>
+      <daymark-select>
+        <select aria-labelledby="investment-portfolio-label" [value]="account()" (change)="chooseAccount($any($event.target).value)">
+          <option value="">All accounts</option>
+          @for (item of accounts(); track item.id) { <option [value]="item.id">{{ item.name }}</option> }
+        </select>
+      </daymark-select>
     </label>
   }
 </daymark-page-title>
@@ -38,9 +40,11 @@
           </div>
           @if (currencies().length > 1) {
             <label class="chart-currency"><span id="investment-currency-label">Currency</span>
-              <select aria-labelledby="investment-currency-label" [value]="currency()" (change)="chartCurrency.set($any($event.target).value)">
-                @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
-              </select>
+              <daymark-select>
+                <select aria-labelledby="investment-currency-label" [value]="currency()" (change)="chartCurrency.set($any($event.target).value)">
+                  @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
+                </select>
+              </daymark-select>
             </label>
           }
         </div>

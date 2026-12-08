@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -19,7 +20,7 @@ function validMonth(value: string): boolean {
 
 @Component({
   selector: 'daymark-transactions',
-  imports: [CategorySymbol, Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, TransactionEditor, RouterLink, Icon],
+  imports: [FormSelect, CategorySymbol, Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, TransactionEditor, RouterLink, Icon],
   template: `
     <daymark-page-title title="Transactions" [context]="context()">
       @if (store.live && store.isOwner()) { <a class="button" routerLink="/review"><svg lucideIcon="review"></svg>Review inbox</a> }
@@ -29,20 +30,22 @@ function validMonth(value: string): boolean {
         <svg lucideIcon="search"></svg><span class="sr-only">Search transactions</span>
         <input type="search" maxlength="250" placeholder="Search transactions" [value]="query()" (input)="changeQuery($event)">
       </label>
-      <label class="select-wrap"><span class="sr-only">Filter by account</span>
-        <select [value]="account()" (change)="changeAccount($event)">
-          <option value="">All accounts</option>
-          @for (item of store.profile().accounts; track item.id) { <option [value]="item.id">{{ item.name }}</option> }
-        </select>
-        <svg lucideIcon="chevron-down"></svg>
+      <label class="select-field"><span class="sr-only">Filter by account</span>
+        <daymark-select>
+          <select [value]="account()" (change)="changeAccount($event)">
+            <option value="">All accounts</option>
+            @for (item of store.profile().accounts; track item.id) { <option [value]="item.id">{{ item.name }}</option> }
+          </select>
+        </daymark-select>
       </label>
-      <label class="select-wrap"><span class="sr-only">Filter by category</span>
-        <select [value]="category()" (change)="changeCategory($event)">
-          <option value="">All categories</option>
-          @for (item of store.profile().categories; track item.id) { <option [value]="item.id">{{ categoryName(item.id) }}</option> }
-          <option value="uncategorized">Uncategorized</option>
-        </select>
-        <svg lucideIcon="chevron-down"></svg>
+      <label class="select-field"><span class="sr-only">Filter by category</span>
+        <daymark-select>
+          <select [value]="category()" (change)="changeCategory($event)">
+            <option value="">All categories</option>
+            @for (item of store.profile().categories; track item.id) { <option [value]="item.id">{{ categoryName(item.id) }}</option> }
+            <option value="uncategorized">Uncategorized</option>
+          </select>
+        </daymark-select>
       </label>
       @if (store.live) {
         <label class="search-field month-field"><span class="sr-only">Filter by month</span>
@@ -50,12 +53,13 @@ function validMonth(value: string): boolean {
         </label>
         @if (period()) { <button type="button" class="button" (click)="clearPeriod()">Clear month</button> }
       } @else {
-        <label class="select-wrap"><span class="sr-only">Filter by month</span>
-          <select [value]="period()" (change)="changePeriod($event)">
-            <option value="">All dates</option>
-            @for (month of periods(); track month) { <option [value]="month">{{ monthLabel(month) }}</option> }
-          </select>
-          <svg lucideIcon="chevron-down"></svg>
+        <label class="select-field"><span class="sr-only">Filter by month</span>
+          <daymark-select>
+            <select [value]="period()" (change)="changePeriod($event)">
+              <option value="">All dates</option>
+              @for (month of periods(); track month) { <option [value]="month">{{ monthLabel(month) }}</option> }
+            </select>
+          </daymark-select>
         </label>
       }
     </div>
@@ -129,14 +133,15 @@ function validMonth(value: string): boolean {
           @if (store.isOwner()) {
             @if (editing()) {
               <form class="category-edit" (submit)="saveCategory($event, row.id, categoryChoice(), remember())">
-                <label class="select-wrap"><span class="sr-only">Assign category</span>
-                  <select (change)="categoryChoice.set(selectValue($event)); remember.set(false)">
-                    <option value="" [selected]="!row.categoryId">Uncategorized</option>
-                    @for (item of store.categoryChoices(); track item.id) {
-                      <option [value]="item.id" [selected]="item.id === row.categoryId">{{ categoryName(item.id) }}</option>
-                    }
-                  </select>
-                  <svg lucideIcon="chevron-down"></svg>
+                <label class="select-field"><span class="sr-only">Assign category</span>
+                  <daymark-select>
+                    <select (change)="categoryChoice.set(selectValue($event)); remember.set(false)">
+                      <option value="" [selected]="!row.categoryId">Uncategorized</option>
+                      @for (item of store.categoryChoices(); track item.id) {
+                        <option [value]="item.id" [selected]="item.id === row.categoryId">{{ categoryName(item.id) }}</option>
+                      }
+                    </select>
+                  </daymark-select>
                 </label>
                 @if (row.merchant && !row.transfer && categoryChoice() && categoryChoice() !== row.categoryId) {
                   <label class="category-remember">

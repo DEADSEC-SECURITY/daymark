@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { CategoryIconPicker } from './category-icon-picker';
@@ -11,7 +12,7 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
 
 @Component({
   selector: 'daymark-categories',
-  imports: [Modal, Icon, CategoryIconPicker, CategorySymbol, NgTemplateOutlet],
+  imports: [FormSelect, Modal, Icon, CategoryIconPicker, CategorySymbol, NgTemplateOutlet],
   template: `
     <section class="panel settings-panel" aria-labelledby="settings-categories">
       <header class="panel-heading settings-heading">
@@ -81,19 +82,19 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
               <form class="form-stack" (submit)="move($event, entry)">
                 <p class="secondary">{{ entry.name }}</p>
                 @if (!entry.group) {
-                  <label>Destination group<span class="select-wrap"><select (change)="selectDestination($event)">
+                  <label>Destination group<daymark-select><select (change)="selectDestination($event)">
                     <option value="" [selected]="!destination()">No group</option>
                     @for (group of store.groups(); track group.id) {
                       <option [value]="group.id" [selected]="group.id === destination()">{{ group.name }} · {{ kindLabel(group.kind) }}</option>
                     }
-                  </select><svg lucideIcon="chevron-down"></svg></span></label>
+                  </select></daymark-select></label>
                 }
-                <label>Position<span class="select-wrap"><select (change)="selectPosition($event)">
+                <label>Position<daymark-select><select (change)="selectPosition($event)">
                   @for (sibling of siblings(); track sibling.id) {
                     <option [value]="sibling.id" [selected]="sibling.id === position()">Before {{ sibling.name }}</option>
                   }
                   <option value="" [selected]="!position()">At the end</option>
-                </select><svg lucideIcon="chevron-down"></svg></span></label>
+                </select></daymark-select></label>
                 @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
                 <div class="modal-actions">
                   <button class="button" type="button" (click)="close()">Cancel</button>
@@ -114,12 +115,12 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
                 } @else {
                   <p class="secondary">This {{ entry.group ? 'group' : 'category' }} has no linked transactions or rules.</p>
                 }
-                <label [hidden]="!(usage().transactions || usage().rules)">Replace with<span class="select-wrap"><select #replacement>
+                <label [hidden]="!(usage().transactions || usage().rules)">Replace with<daymark-select><select #replacement>
                   <option value="">Uncategorized</option>
                   @for (option of store.categoryChoices(); track option.id) {
                     @if (option.id !== entry.id) { <option [value]="option.id">{{ categoryName(option.id) }}</option> }
                   }
-                </select><svg lucideIcon="chevron-down"></svg></span></label>
+                </select></daymark-select></label>
                 @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
                 <div class="modal-actions">
                   <button class="button" type="button" (click)="close()">Cancel</button>
@@ -134,16 +135,16 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
                 <input #name type="text" [value]="draftName()" (input)="draftName.set(name.value)" maxlength="48" required autocomplete="off" autofocus>
               </label>
               @if (!entry && !creatingGroup()) {
-                <label>Group<span class="select-wrap"><select (change)="selectDestination($event)">
+                <label>Group<daymark-select><select (change)="selectDestination($event)">
                   <option value="">No group</option>
                   @for (group of store.groups(); track group.id) {
                     <option [value]="group.id">{{ group.name }} · {{ kindLabel(group.kind) }}</option>
                   }
-                </select><svg lucideIcon="chevron-down"></svg></span></label>
+                </select></daymark-select></label>
               }
-              <label [hidden]="entry || destination()">Type<span class="select-wrap"><select #type (change)="setDraftKind(type.value)">
+              <label [hidden]="entry || destination()">Type<daymark-select><select #type (change)="setDraftKind(type.value)">
                 @for (kind of kinds; track kind.id) { <option [value]="kind.id" [selected]="kind.id === 'expense'">{{ kind.label }}</option> }
-              </select><svg lucideIcon="chevron-down"></svg></span></label>
+              </select></daymark-select></label>
               <daymark-category-icon-picker [category]="iconDraft()" (picked)="draftIcon.set($event)" />
               @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
               <div class="modal-actions">

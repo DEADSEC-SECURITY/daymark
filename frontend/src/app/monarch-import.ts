@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, inject, output, signal } from '@angular/core';
 import { dateLabel, money } from './finance';
 import { PreviewStore } from './preview-store';
@@ -29,16 +30,18 @@ interface ImportResult { imported: number; skipped: number }
 
 @Component({
   selector: 'daymark-monarch-import',
-  imports: [Modal],
+  imports: [FormSelect, Modal],
   template: `
     <daymark-modal title="Import from Monarch" (dismissed)="!busy() && closed.emit()">
       <div class="form-stack monarch-fields">
         <p class="secondary">Use a transaction or account balance CSV from Monarch. Match the accounts and review any overlaps before importing.</p>
         <label>Import type
-          <select #type [value]="kind()" [disabled]="busy()" (change)="changeType(type.value)">
-            <option value="transactions">Transactions</option>
-            <option value="balances">Balance history</option>
-          </select>
+          <daymark-select>
+            <select #type [value]="kind()" [disabled]="busy()" (change)="changeType(type.value)">
+              <option value="transactions">Transactions</option>
+              <option value="balances">Balance history</option>
+            </select>
+          </daymark-select>
         </label>
         <label>Monarch CSV
           <input type="file" accept=".csv,text/csv" [disabled]="busy()" (change)="loadFile($event)">
@@ -49,13 +52,15 @@ interface ImportResult { imported: number; skipped: number }
           <h3 id="import-mapping">Match accounts</h3>
           @for (source of sources(); track source) {
             <label>{{ source || 'Account for this file' }}
-              <select #target [value]="mapping().get(source) ?? ''" [disabled]="busy()"
-                  (change)="mapAccount(source, target.value)">
-                <option value="">Choose a Daymark account</option>
-                @for (account of store.profile().accounts; track account.id) {
-                  <option [value]="account.id">{{ account.name }}@if (account.mask) { · ••{{ account.mask }} } · {{ account.institution }}</option>
-                }
-              </select>
+              <daymark-select>
+                <select #target [value]="mapping().get(source) ?? ''" [disabled]="busy()"
+                    (change)="mapAccount(source, target.value)">
+                  <option value="">Choose a Daymark account</option>
+                  @for (account of store.profile().accounts; track account.id) {
+                    <option [value]="account.id">{{ account.name }}@if (account.mask) { · ••{{ account.mask }} } · {{ account.institution }}</option>
+                  }
+                </select>
+              </daymark-select>
             </label>
           }
         </section>
@@ -64,11 +69,13 @@ interface ImportResult { imported: number; skipped: number }
         <section class="import-section" aria-labelledby="import-review">
           <header class="panel-heading">
             <h3 id="import-review">Import preview</h3>
-            <select #view aria-label="Show" [value]="filter()" (change)="setFilter(view.value)">
-              <option value="all">All rows</option>
-              <option value="possible">Possible duplicates</option>
-              <option value="skipped">Skipped rows</option>
-            </select>
+            <daymark-select>
+              <select #view aria-label="Show" [value]="filter()" (change)="setFilter(view.value)">
+                <option value="all">All rows</option>
+                <option value="possible">Possible duplicates</option>
+                <option value="skipped">Skipped rows</option>
+              </select>
+            </daymark-select>
           </header>
           <p class="secondary">{{ preview.counts.ready }} ready · {{ preview.counts.possible }} {{ preview.counts.possible === 1 ? 'possible duplicate' : 'possible duplicates' }} ·
             {{ preview.counts.duplicate + preview.counts.conflict + preview.counts.invalid }} skipped</p>

@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, effect, inject, signal } from '@angular/core';
 import { Icon } from './icon';
 import { Categories } from './categories';
@@ -10,7 +11,7 @@ interface RulePreview { preview: string; count: number; categoryId: string; rows
 
 @Component({
   selector: 'daymark-category-settings',
-  imports: [Modal, Categories, Icon],
+  imports: [FormSelect, Modal, Categories, Icon],
   template: `
       <div class="settings-layout">
         <daymark-categories />
@@ -79,18 +80,20 @@ interface RulePreview { preview: string; count: number; categoryId: string; rows
         <daymark-modal [title]="rule ? 'Edit category rule' : 'Add category rule'" (dismissed)="dialog.set(false)">
           <form class="form-stack" (submit)="save($event, phrase.value, match.value, category.value, priority.valueAsNumber, account.value, minimum.value, maximum.value, flag.checked)">
             <label>Match type
-              <span class="select-wrap"><select #match>
-                <option value="phrase" [selected]="!rule || rule.match === 'phrase'">Keyword or phrase</option>
-                <option value="merchant" [selected]="rule?.match === 'merchant'">Exact merchant</option>
-                @if (store.live) { <option value="any" [selected]="rule?.match === 'any'">Account or amount only</option> }
-              </select><svg lucideIcon="chevron-down"></svg></span>
+              <daymark-select>
+                <select #match>
+                  <option value="phrase" [selected]="!rule || rule.match === 'phrase'">Keyword or phrase</option>
+                  <option value="merchant" [selected]="rule?.match === 'merchant'">Exact merchant</option>
+                  @if (store.live) { <option value="any" [selected]="rule?.match === 'any'">Account or amount only</option> }
+                </select>
+              </daymark-select>
             </label>
             <label>Match text<input #phrase type="text" maxlength="80" [value]="rule?.phrase ?? ''" autocomplete="off" autofocus></label>
             <div [hidden]="!store.live" class="form-stack">
-              <label class="workflow-field">Account<select #account [value]="rule?.filters?.account_id ?? ''">
+              <label class="workflow-field">Account<daymark-select><select #account [value]="rule?.filters?.account_id ?? ''">
                 <option value="">Any account</option>
                 @for (entry of store.profile().accounts; track entry.id) { <option [value]="entry.id">{{ entry.name }}</option> }
-              </select></label>
+              </select></daymark-select></label>
               <div class="form-pair">
                 <label class="workflow-field">Minimum amount<input #minimum inputmode="decimal" [value]="asInput(rule?.filters?.minimum)"></label>
                 <label class="workflow-field">Maximum amount<input #maximum inputmode="decimal" [value]="asInput(rule?.filters?.maximum)"></label>
@@ -98,12 +101,14 @@ interface RulePreview { preview: string; count: number; categoryId: string; rows
               <label class="check-line"><input #flag type="checkbox" [checked]="rule?.filters?.flag_review ?? false"> Flag matching transactions for review</label>
             </div>
             <label>Assign category
-              <span class="select-wrap"><select #category required>
-                <option value="" [selected]="!rule">Choose a category</option>
-                @for (entry of store.categoryChoices(); track entry.id) {
-                  <option [value]="entry.id" [selected]="entry.id === rule?.categoryId">{{ categoryName(entry.id) }}</option>
-                }
-              </select><svg lucideIcon="chevron-down"></svg></span>
+              <daymark-select>
+                <select #category required>
+                  <option value="" [selected]="!rule">Choose a category</option>
+                  @for (entry of store.categoryChoices(); track entry.id) {
+                    <option [value]="entry.id" [selected]="entry.id === rule?.categoryId">{{ categoryName(entry.id) }}</option>
+                  }
+                </select>
+              </daymark-select>
             </label>
             <label>Priority<input #priority type="number" required min="0" max="100" [value]="rule?.priority ?? 10" aria-describedby="priority-help"></label>
             <p class="secondary" id="priority-help">Exact merchant matches come first. Higher priority wins within the same match type.</p>

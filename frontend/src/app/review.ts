@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { categoryLabel, dateLabel, money, type Transaction } from './finance';
@@ -11,7 +12,7 @@ interface Queue { count: number; rows: LedgerRow[] }
 
 @Component({
   selector: 'daymark-review',
-  imports: [PageTitle, TransactionEditor, RouterLink],
+  imports: [FormSelect, PageTitle, TransactionEditor, RouterLink],
   template: `
     <daymark-page-title title="Transaction review"
       [context]="resource.data() ? resource.data()!.count + ' to review' : ''">
@@ -36,11 +37,11 @@ interface Queue { count: number; rows: LedgerRow[] }
               </label>
               @if (selected().size) {
                 <div class="inline-actions">
-                  <label class="workflow-field"><span class="sr-only">Bulk category</span><select #category>
+                  <label class="workflow-field"><span class="sr-only">Bulk category</span><daymark-select><select #category>
                     <option value="">Choose category</option>
                     <option value="uncategorized">Uncategorized</option>
                     @for (entry of store.categoryChoices(); track entry.id) { <option [value]="entry.id">{{ categoryName(entry.id) }}</option> }
-                  </select></label>
+                  </select></daymark-select></label>
                   <button class="button" type="button" [disabled]="resource.saving()" (click)="categorize(category.value)">Categorize</button>
                   <button class="button primary" type="button" [disabled]="resource.saving()" (click)="bulk({review_status: 'reviewed'}, 'Marked reviewed.')">Mark reviewed</button>
                 </div>
