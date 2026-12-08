@@ -13,7 +13,9 @@ import { categoryLabel, dateLabel, money, totals, type Transaction } from './fin
 import { dateKey, dayLabel, WorkflowResource } from './workflow-tools';
 
 interface Point { date: string; balance: number }
-interface OverviewData { history: Record<string, Point[]>; events: RecurringEvent[];
+interface CombinedNetWorth { currency: string; cash: number; cards: number; netWorth: number;
+  rateDate: string; history: Point[] }
+interface OverviewData { history: Record<string, Point[]>; combined: CombinedNetWorth | null; events: RecurringEvent[];
   review: { count: number; rows: Omit<Transaction, 'icon'>[] } | null }
 
 @Component({
@@ -32,13 +34,16 @@ interface OverviewData { history: Record<string, Point[]>; events: RecurringEven
           <h2 id="worth-title">Net worth</h2>
           @if (balances().length > 1) {
             <label class="workflow-field compact-field"><span class="sr-only">Net worth currency</span>
-              <select [value]="selectedCurrency()" (change)="currency.set($any($event.target).value)">
-                @for (row of balances(); track row.currency) { <option [value]="row.currency">{{ row.currency }}</option> }
+              <select [value]="selectedView()" (change)="chooseView($any($event.target).value)">
+                @if (combined(); as estimate) { <option value="all">All in {{ estimate.currency }}</option> }
+                @for (row of balances(); track row.currency) { <option [value]="row.currency">{{ row.currency }} only</option> }
               </select>
             </label>
           }
         </header>
-        @if (balance(); as row) {
+        @if (waitingForRates()) {
+          <p class="empty" role="status">Loading combined net worth…</p>
+        } @else if (balance(); as row) {
           <div class="overview-metrics">
             <div class="hero-metric metric">
               <strong>{{ money(row.netWorth, false, row.currency) }}</strong>
@@ -47,6 +52,12 @@ interface OverviewData { history: Record<string, Point[]>; events: RecurringEven
             <div class="metric"><span>Assets</span><strong>{{ money(row.cash, false, row.currency) }}</strong></div>
             <div class="metric"><span>Liabilities</span><strong>{{ money(row.cards, false, row.currency) }}</strong></div>
           </div>
+          @if (combinedActive() && combined(); as estimate) {
+            <p class="secondary overview-fx">Estimated using <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"
+              target="_blank" rel="noopener noreferrer">ECB exchange rates</a> for {{ date(estimate.rateDate) }}.</p>
+          } @else if (store.live && balances().length > 1 && !combined()) {
+            <p class="secondary overview-fx">Combined net worth is unavailable. Showing {{ row.currency }} accounts.</p>
+          }
           <div class="overview-range">
             <div class="segments" role="group" aria-label="Net worth history range">
               @for (option of ranges; track option.value) {
@@ -58,7 +69,9 @@ interface OverviewData { history: Record<string, Point[]>; events: RecurringEven
             <daymark-net-worth-chart [netWorth]="row.netWorth" [range]="range() || 12" [history]="store.live ? points() : null" [currency]="row.currency" />
           } @else {
             <div class="overview-history-empty">
-              <p class="secondary">{{ insights.loading() ? 'Loading balance history…' : 'Balance history appears after two dates have synced across your accounts.' }}</p>
+              <p class="secondary">{{ insights.loading() ? 'Loading balance history…' : combinedActive() ?
+                'Combined history appears after balances in every currency are available for two dates.' :
+                'Balance history appears after two dates have synced across your accounts.' }}</p>
             </div>
           }
         } @else { <p class="empty">Balances will appear after the first bank sync.</p> }
@@ -102,6 +115,10 @@ interface OverviewData { history: Record<string, Point[]>; events: RecurringEven
       }
     </div>
   `,
+  styles: `
+    .overview-fx { margin-top: 8px; font-size: .88rem; }
+    .overview-fx a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
+  `,
 })
 export default class Overview {
   readonly store = inject(PreviewStore);
@@ -119,11 +136,17 @@ export default class Overview {
     const currencies = [...new Set(accounts.map(account => account.currency ?? 'USD'))];
     return currencies.map(currency => ({currency, ...totals(accounts.filter(account => (account.currency ?? 'USD') === currency))}));
   });
-  readonly balance = computed(() => this.balances().find(row => row.currency === this.currency()) ?? this.balances()[0]);
+  readonly combined = computed(() => this.insights.data()?.combined ?? null);
+  readonly combinedActive = computed(() => this.balances().length > 1 && !this.currency() && !!this.combined());
+  readonly waitingForRates = computed(() => this.store.live && this.balances().length > 1 && !this.currency() &&
+    !this.insights.data() && !this.insights.error());
+  readonly balance = computed(() => this.combinedActive() ? this.combined() :
+    this.balances().find(row => row.currency === this.currency()) ?? this.balances()[0]);
   readonly selectedCurrency = computed(() => this.balance()?.currency ?? 'USD');
+  readonly selectedView = computed(() => this.combinedActive() ? 'all' : this.selectedCurrency());
   readonly showCardGuide = computed(() => this.store.isOwner() && this.store.profile().accounts.some(isCreditCard));
   readonly points = computed(() => {
-    const all = this.insights.data()?.history[this.selectedCurrency()] ?? [];
+    const all = (this.combinedActive() ? this.combined()?.history : this.insights.data()?.history[this.selectedCurrency()]) ?? [];
     const range = this.range();
     if (!range) return all;
     const start = new Date();
@@ -145,6 +168,8 @@ export default class Overview {
       untracked(() => void this.insights.load());
     });
   }
+
+  chooseView(value: string): void { this.currency.set(value === 'all' ? '' : value); }
 
   categoryName(id: string): string { return categoryLabel(this.store.profile().categories, id); }
 
