@@ -67,14 +67,69 @@
 .funding-name { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .funding-name strong, .funding-amount { font-size: .93rem; }
 .funding-amount { justify-self: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.goal-account-fieldset { min-width: 0; }
-.goal-account-choice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 145px); gap: 6px 12px;
-  align-items: center; border-top: 1px solid var(--line); padding-block: 9px; }
-.goal-account-choice:first-of-type { margin-top: 10px; }
-.goal-account-choice strong { font-size: .9rem; overflow-wrap: anywhere; }
-.goal-account-choice small { display: block; margin-top: 3px; overflow-wrap: anywhere; }
-.goal-account-choice select { width: 100%; min-width: 0; }
-.choice-amount { grid-column: 2; }
+.goal-editor { display: flex; flex-direction: column; min-height: 0; }
+.goal-editor-content { display: grid; grid-template-columns: minmax(0, .83fr) minmax(0, 1.17fr);
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.goal-editor-basics, .goal-editor-funding { min-width: 0; padding: 22px 24px; }
+.goal-editor-basics { display: grid; align-content: start; gap: 14px; }
+.goal-editor h3 { font-size: 1rem; letter-spacing: -.015em; }
+.goal-editor .workflow-field input { min-height: 42px; border-radius: 8px; }
+.goal-field-caption { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.goal-field-caption small { font-weight: 450; }
+.goal-money-field { position: relative; }
+.goal-money-field input { padding-inline-end: 54px; font-variant-numeric: tabular-nums; }
+.goal-money-field > span { position: absolute; inset: auto 10px 0 auto; height: 42px; display: grid; align-items: center;
+  color: var(--muted); pointer-events: none; font-size: .75rem; font-weight: 600; }
+.goal-currencies { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.goal-currencies legend { margin-bottom: 5px; padding: 0; font-size: .85rem; font-weight: 580; }
+.goal-currencies button { min-height: 36px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--panel); color: var(--muted); font-size: .82rem; }
+.goal-currencies button[aria-pressed='true'] { color: var(--teal-dark); border-color: #bfd2c5; background: var(--teal-soft); font-weight: 600; }
+.goal-editor-funding { background: #f7f8f5; border-inline-start: 1px solid var(--line); }
+.goal-edit-section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.goal-edit-section-head span, .goal-editor-hint { color: var(--muted); font-size: .8rem; }
+.goal-editor-hint { margin: 5px 0 13px; }
+.goal-account-options { display: grid; gap: 7px; }
+.goal-account-option { min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.goal-account-option.linked { border-color: #b8cbbd; }
+.goal-account-toggle { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, auto); align-items: center;
+  gap: 9px 10px; min-height: 56px; padding: 10px 12px; border-radius: 9px; cursor: pointer; }
+.goal-account-toggle:hover { background: #f9fbf8; }
+.goal-account-toggle:has(:disabled) { cursor: default; }
+.goal-account-toggle input { width: 17px; height: 17px; margin: 0; accent-color: var(--teal); cursor: inherit; }
+.goal-account-name, .goal-account-meta { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.goal-account-name strong, .goal-account-meta strong { font-size: .87rem; line-height: 1.25; }
+.goal-account-name small, .goal-account-meta small, small.goal-account-meta { font-size: .73rem; }
+.goal-account-meta { text-align: end; max-width: 9.5rem; }
+.goal-account-meta strong { font-variant-numeric: tabular-nums; }
+.goal-method-wrap { display: grid; gap: 8px; margin-inline: 12px; padding: 10px 0 12px; border-top: 1px solid var(--line); }
+.goal-funding-method { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; min-width: 0;
+  margin: 0; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: #f1f4ef; }
+.goal-funding-method label { position: relative; display: block; min-width: 0; cursor: pointer; }
+.goal-funding-method input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.goal-funding-method span { display: grid; place-items: center; min-height: 36px; padding: 5px 4px; border: 1px solid transparent;
+  border-radius: 6px; color: var(--muted); font-size: .82rem; text-align: center; }
+.goal-funding-method input:checked + span { border-color: #cbd8cd; background: var(--panel); color: var(--teal-dark); font-weight: 610; }
+.goal-funding-method input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: -2px; }
+.goal-funding-method input:disabled + span { color: #727d74; cursor: not-allowed; }
+.goal-funding-explanation, .goal-no-accounts { color: var(--muted); font-size: .8rem; }
+.goal-fixed-field { width: min(100%, 230px); }
+.goal-unavailable { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
+.goal-no-accounts { padding: 12px 0; }
+.goal-editor-footer { flex: none; display: grid; gap: 8px; border-top: 1px solid var(--line); padding: 12px 24px; background: var(--panel); }
+.goal-editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 7px; }
+.goal-editor-actions .button { min-height: 42px; }
+.goal-editor-actions .goal-delete { margin-inline-end: auto; font-size: .84rem; color: #92523e; }
+.goal-delete svg { width: 15px; height: 15px; }
+.goal-delete-note { color: var(--muted); font-size: .85rem; }
+.goal-editor-error { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .goal-editor-content { grid-template-columns: minmax(0, 1fr); }
+  .goal-editor-basics, .goal-editor-funding { padding: 16px; }
+  .goal-editor-funding { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .goal-editor-footer { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+  .goal-editor-actions .button, .goal-funding-method span { min-height: 44px; }
+}
 @media (max-width: 570px) {
   .goal-overview { grid-template-columns: minmax(0, 1fr); }
   .goal-summary-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -82,5 +137,4 @@
   .goal-funding > li > small { grid-column: 2; grid-row: 2; }
   .funding-amount { grid-column: 3; grid-row: 1 / span 2; }
   .goal-month-amount { font-size: .67rem; }
-  .goal-account-choice { grid-template-columns: minmax(0, 1fr) minmax(0, 127px); }
 }

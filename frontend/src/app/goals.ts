@@ -61,6 +61,9 @@ export default class Goals {
     const ids = new Set(this.accountChoices().map(row => row.account.id));
     return goal.funding.filter(row => !ids.has(row.id));
   });
+  readonly selectedCount = computed(() => [
+    ...this.accountChoices().map(row => row.account.id), ...this.unavailable().map(row => row.id),
+  ].filter(id => this.draft()[id]?.mode && this.draft()[id].mode !== 'none').length);
   readonly chart = computed(() => {
     const rows = this.details.data()?.history ?? [];
     const values = rows.map(row => row.amount).filter((amount): amount is number => amount !== null);
@@ -131,9 +134,13 @@ export default class Goals {
       allocations: {}, linkedAccounts: [], funding: [], fundingGap: false, saved: 0});
   }
 
-  setMode(id: string, mode: string): void {
-    if (mode !== 'none' && mode !== 'balance' && mode !== 'allocation') return;
+  setMode(id: string, mode: FundingMode): void {
     this.draft.update(rows => ({...rows, [id]: {mode, amount: rows[id]?.amount ?? ''}}));
+  }
+
+  toggleAccount(id: string, enabled: boolean, hasReservedBalance: boolean): void {
+    const fixed = hasReservedBalance || !!this.draft()[id]?.amount.trim();
+    this.setMode(id, enabled ? (fixed ? 'allocation' : 'balance') : 'none');
   }
 
   setAmount(id: string, amount: string): void {
