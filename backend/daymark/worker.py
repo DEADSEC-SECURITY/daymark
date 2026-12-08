@@ -5,6 +5,7 @@ from .config import get_settings
 from .db import BankItem, BrowserSession, LinkSession, now, session_factory
 from .ibkr import IBKR_SOURCE, sync_connection
 from .manual_holdings import refresh_scheduled_quotes
+from .market_credentials import finnhub_key
 from .plaid import Plaid
 from .receipt_storage import ReceiptStorage, clean_receipt_objects
 
@@ -31,8 +32,10 @@ def sync(item_id):
 
 @celery.task(name="daymark.refresh_market_quotes")
 def refresh_market_quotes():
-    if settings.finnhub_api_key:
-        refresh_scheduled_quotes(factory, settings.finnhub_api_key.get_secret_value())
+    with factory() as db:
+        key = finnhub_key(db, settings)
+    if key:
+        refresh_scheduled_quotes(factory, key)
 
 
 @celery.task(name="daymark.sweep")

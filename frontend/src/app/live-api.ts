@@ -4,7 +4,7 @@ import type { Account, Category, Rule, Transaction } from './finance';
 
 export interface Person { id: string; name: string; }
 export interface ProfileEntry extends Person { owner: boolean; }
-export interface Session { user: Person; profiles: ProfileEntry[]; csrfToken: string; plaidEnvironment: string; plaidConfigured: boolean; }
+export interface Session { user: Person; admin?: boolean; profiles: ProfileEntry[]; csrfToken: string; plaidEnvironment: string; plaidConfigured: boolean; }
 export interface BankStatus {
   id: string;
   institution: string;

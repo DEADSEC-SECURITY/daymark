@@ -60,11 +60,11 @@ def runtime(tmp_path):
         bound.dispose()
 
 
-def login(runtime, subject):
+def login(runtime, subject, **claims):
     settings, factory = runtime
     with factory.begin() as db:
         cookie = create_session(db, settings, {"iss": settings.oidc_issuer, "sub": subject,
-                                "email": subject + "@example.test", "email_verified": True, "name": subject.title()})
+                                "email": subject + "@example.test", "email_verified": True, "name": subject.title(), **claims})
         user = db.scalar(select(User).where(User.subject == subject))
         profile = db.scalar(select(Profile).where(Profile.owner_id == user.id))
         return cookie, {"X-Daymark-CSRF": csrf_token(settings, cookie)}, profile.id, user.id
@@ -1216,7 +1216,7 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime):
         challenge = base64.urlsafe_b64encode(hashlib.sha256(parameters["code_verifier"][0].encode()).digest())
         assert challenge.decode().rstrip("=") == auth_params["code_challenge"][0]
         token = jwt.encode({"iss": settings.oidc_issuer, "aud": settings.oidc_client_id, "sub": "signed-user",
-            "nonce": auth_params["nonce"][0], "email": "signed@example.test", "email_verified": True,
+            "nonce": auth_params["nonce"][0], "email": "signed@example.test", "email_verified": True, "daymark_admin": True,
             "iat": now(), "exp": now() + timedelta(minutes=3)}, key, algorithm="RS256", headers={"kid": "test"})
         return httpx.Response(200, json={"access_token": "synthetic-test-value", "token_type": "Bearer", "id_token": token})
 
@@ -1233,6 +1233,7 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime):
         assert "httponly" in response.headers["set-cookie"].lower()
         session = (await client.get("/api/session")).json()
         assert len(session["profiles"]) == 1 and session["profiles"][0]["owner"] is True
+        assert session["admin"] is True
         replay = await client.get("/api/auth/callback", params={"code": "test-auth-code", "state": auth_params["state"][0]})
         assert replay.status_code == 401
 
@@ -2166,3 +2167,53 @@ async def test_ledger_rows_summarize_refund_tracking_for_the_owner(runtime):
         assert (await badges(client))[expense] == {"status": "paused", "remaining": 2000, "matches": 0}
         assert (await client.put(url, headers=owner[1], json={"expected": 4000})).status_code == 200
         assert (await badges(client))[expense] == {"status": "refunded", "remaining": 0, "matches": 0}
+
+
+@pytest.mark.asyncio
+async def test_admin_finnhub_key_is_protected_and_used_by_portfolio(runtime, monkeypatch):
+    from daymark import market_prices
+    from daymark.db import InstanceSecret
+
+    settings, factory = runtime
+    owner = login(runtime, "regular-owner")
+    impostor = login(runtime, "string-claim", daymark_admin="true")
+    admin = login(runtime, "administrator", daymark_admin=True)
+    key = "synthetic-finnhub-test-value"
+
+    def finnhub(endpoint, api_key, **query):
+        assert api_key == key
+        assert query == {"symbol": "AAPL"}
+        if endpoint == "quote":
+            return {"c": 185.25, "t": 1785430211}
+        assert endpoint == "stock/profile2"
+        return {"ticker": "AAPL", "currency": "USD", "name": "Example Company"}
+
+    monkeypatch.setattr(market_prices, "finnhub", finnhub)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        endpoint = "/api/admin/finnhub"
+        assert (await client.get("/api/admin/settings")).status_code == 401
+        for identity in (owner, impostor):
+            use_identity(client, identity)
+            assert (await client.get("/api/session")).json()["admin"] is False
+            assert (await client.get("/api/admin/settings")).status_code == 403
+            assert (await client.put(endpoint, json={"apiKey": key}, headers=identity[1])).status_code == 403
+        use_identity(client, admin)
+        assert (await client.get("/api/session")).json()["admin"] is True
+        assert (await client.get("/api/admin/settings")).json()["finnhubSource"] is None
+        assert (await client.put(endpoint, json={"apiKey": key})).status_code == 403
+        invalid = await client.put(endpoint, json={"apiKey": "must not echo this"}, headers=admin[1])
+        assert invalid.status_code == 422 and "must not echo this" not in invalid.text
+        assert (await client.put(endpoint, json={"apiKey": key}, headers=admin[1])).status_code == 204
+        with factory() as db:
+            encrypted = db.get(InstanceSecret, "finnhub_api_key").ciphertext
+            assert key not in encrypted
+            assert Fernet(settings.encryption_key.get_secret_value()).decrypt(encrypted.encode()).decode() == key
+        status = await client.get("/api/admin/settings")
+        assert status.json() == {"finnhubSource": "daymark", "authentikAdminUrl": "https://auth.example.test/if/admin/"}
+        report = await client.post(endpoint + "/test", headers=admin[1])
+        assert report.json()["quote"]["price"] == "185.25"
+        assert report.json()["companyName"] == "Example Company"
+        profile = await client.get(f"/api/profiles/{admin[2]}/investments/company", params={"symbol": "AAPL", "currency": "USD"})
+        assert profile.json()["profile"]["companyName"] == "Example Company"
+        login(runtime, "administrator", daymark_admin=False)
+        assert (await client.get("/api/admin/settings")).status_code == 403

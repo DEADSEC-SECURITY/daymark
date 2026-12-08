@@ -12,6 +12,6 @@
   ],
   "navigationUrls": [
     "/", "/overview", "/accounts", "/investments", "/transactions", "/cash-flow", "/budget", "/reports",
-    "/recurring", "/review", "/goals", "/goals/**", "/debts", "/categories", "/sharing", "/settings", "/settings/**", "/sign-in"
+    "/recurring", "/review", "/goals", "/goals/**", "/debts", "/categories", "/sharing", "/settings", "/settings/**", "/admin", "/sign-in"
   ]
 }

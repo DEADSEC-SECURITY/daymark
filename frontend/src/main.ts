@@ -46,6 +46,9 @@ bootstrapApplication(Daymark, {
             { path: '', pathMatch: 'full', redirectTo: 'categories' },
           ] },
           { path: 'categories', pathMatch: 'full', redirectTo: 'settings/categories' },
+          { path: 'admin', title: 'Admin · Daymark', canActivate: [() =>
+            inject(PreviewStore).api.session()?.admin === true || inject(Router).parseUrl('/overview'),
+          ], loadComponent: () => import('./app/admin-settings') },
           { path: 'sharing', title: 'Sharing · Daymark', loadComponent: () => import('./app/sharing') },
           { path: '', pathMatch: 'full', redirectTo: 'overview' },
           { path: '**', redirectTo: 'overview' },

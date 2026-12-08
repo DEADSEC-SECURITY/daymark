@@ -11,6 +11,7 @@ from sqlalchemy import and_, select
 
 from .db import MANUAL_SOURCE, Account, BankItem, InvestmentSnapshot, Profile, User, now
 from .manual_accounts import apply_balance_change, opening_dates
+from .market_credentials import finnhub_key
 from .market_prices import SYMBOL, MarketUnavailable, current_quotes, market_quote, search_symbols, supports_market_pricing
 from .security import lock_owned_profile, require_profile
 
@@ -137,20 +138,20 @@ def refresh_scheduled_quotes(factory, api_key):
 
 def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
     path = "/api/profiles/{profile_id}/accounts/{account_id}/manual-holdings"
-    api_key = settings.finnhub_api_key.get_secret_value() if settings.finnhub_api_key else None
 
     @app.get(path)
     def holdings(profile_id: str, account_id: str, db: Database, user: ReadUser):
         require_profile(db, user, profile_id, owner=True)
         account = manual_account(db, profile_id, account_id)
         _, rows = holding_rows(db, account)
-        return {**position_totals(account, rows), "marketConfigured": bool(api_key)}
+        return {**position_totals(account, rows), "marketConfigured": bool(finnhub_key(db, settings))}
 
     @app.get(path + "/search")
     def search(profile_id: str, account_id: str, db: Database, user: ReadUser,
                query: str = Query(min_length=1, max_length=80), kind: Literal["equity", "commodity"] = "equity"):
         require_profile(db, user, profile_id, owner=True)
         account = manual_account(db, profile_id, account_id)
+        api_key = finnhub_key(db, settings)
         if not api_key:
             raise HTTPException(503, "Market lookup requires a Finnhub key. You can enter a value manually.")
         if not query.strip():
@@ -169,6 +170,7 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
                "costBasis": format(body.cost_basis, ".2f") if body.cost_basis is not None else None,
                "assetType": body.asset_type}
         if body.market_symbol:
+            api_key = finnhub_key(db, settings)
             if not api_key:
                 raise HTTPException(503, "Market pricing requires a Finnhub key.")
             if not supports_market_pricing(body.asset_type, account.currency):
@@ -222,6 +224,7 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
     def refresh(profile_id: str, account_id: str, db: Database, user: WriteUser):
         require_profile(db, user, profile_id, owner=True)
         account = manual_account(db, profile_id, account_id)
+        api_key = finnhub_key(db, settings)
         if not api_key:
             raise HTTPException(503, "Market pricing requires a Finnhub key.")
         _, rows = holding_rows(db, account)

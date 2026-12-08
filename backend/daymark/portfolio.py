@@ -8,6 +8,7 @@ from sqlalchemy import and_, func, or_, select
 
 from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, InvestmentSnapshot, InvestmentTrade, now
 from .manual_holdings import is_manual_investment
+from .market_credentials import finnhub_key
 from .market_prices import SYMBOL, company_profile
 from .security import require_profile
 
@@ -108,9 +109,10 @@ def mount_portfolio(app, Database, ReadUser, settings):
     def company(profile_id: str, db: Database, user: ReadUser,
                 symbol: str = Query(min_length=1, max_length=24), currency: str = Query(pattern=r"^[A-Z]{3}$")):
         require_profile(db, user, profile_id, owner=True)
-        if not settings.finnhub_api_key:
+        api_key = finnhub_key(db, settings)
+        if not api_key:
             return {"status": "unconfigured", "profile": None}
         if not re.fullmatch(SYMBOL, symbol):
             return {"status": "unavailable", "profile": None}
-        result = company_profile(symbol, currency, settings.finnhub_api_key.get_secret_value())
+        result = company_profile(symbol, currency, api_key)
         return {"status": "available" if result else "unavailable", "profile": result}
