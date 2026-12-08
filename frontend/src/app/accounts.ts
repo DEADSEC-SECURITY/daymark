@@ -191,7 +191,7 @@ export default class Accounts {
   readonly note = signal('');
   readonly context = computed(() => (this.store.isOwner() ? '' : 'Shared · View only · ') +
     (this.store.live ? (this.store.profile().updated ? 'Last import ' + this.store.profile().updated :
-      this.store.bankStatus().length ? 'Waiting for bank data' : '') :
+      this.store.bankStatus().length ? 'Waiting for account data' : '') :
       'Updated today at ' + this.store.profile().updated));
 
   constructor() {

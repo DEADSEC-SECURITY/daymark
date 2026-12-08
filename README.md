@@ -120,7 +120,8 @@ If a bank asks you to sign in again, go to **Accounts → Bank connections → R
 
 Open **Accounts → Add account → Interactive Brokers** for the guided setup.
 Create an IBKR Activity Flex Query scoped to the brokerage accounts you want in
-Daymark. Include the base-currency NAV section with Account ID, Account Alias,
+Daymark. Check the accounts in **Delivery Configuration → Add/Edit Account(s)**
+even if you already selected them in the portal header. Include the base-currency NAV section with Account ID, Account Alias,
 Currency, Report Date, and Total. Choose XML and Last Business Day, with a
 year-month-day date format. Paste the query ID and Flex Web Service token into
 Daymark. The existing worker syncs daily account values and balance history.

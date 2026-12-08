@@ -19,7 +19,9 @@ import { PreviewStore } from './preview-store';
         <strong>Create an Activity Flex Query</strong>
         <p>Choose <b>Create</b> under <b>Activity Flex Query</b>. Name it Daymark. In <b>Net Asset Value (NAV) in Base</b>,
           select <b>Account ID, Account Alias, Currency, Report Date</b> and <b>Total</b>.</p>
-        <p>Choose <b>XML</b> and <b>Last Business Day</b>. Use a year-month-day date format. When available, choose separate statements per account and leave
+        <p>Under <b>Delivery Configuration</b>, open <b>Add/Edit Account(s)</b> and select the accounts again. The report may
+          default to one account even if the top menu shows several selected.</p>
+        <p>Choose <b>XML</b> and <b>Last Business Day</b>. Use a year-month-day date format and leave
           <b>Display Account Alias in Place of Account ID</b> off. Save the query and copy its <b>Query ID</b> from the list.</p>
         <a class="text-action" href="https://www.ibkrguides.com/clientportal/performanceandstatements/activityflex.htm" target="_blank" rel="noopener noreferrer">IBKR’s illustrated query guide <svg lucideIcon="arrow-right"></svg></a>
       </li>
