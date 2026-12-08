@@ -132,7 +132,7 @@ function validMonth(value: string): boolean {
           }
           @if (store.isOwner()) {
             @if (editing()) {
-              <form class="category-edit" (submit)="saveCategory($event, row.id, categoryChoice(), remember())">
+              <form class="category-edit" data-defer-pwa-update (submit)="saveCategory($event, row.id, categoryChoice(), remember())">
                 <label class="select-field"><span class="sr-only">Assign category</span>
                   <daymark-select>
                     <select (change)="categoryChoice.set(selectValue($event)); remember.set(false)">
