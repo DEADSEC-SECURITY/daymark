@@ -13,6 +13,8 @@ The Angular app is in [frontend/](frontend/). FastAPI, Plaid, Celery, and MCP co
 
 Wrap native dropdowns in [`<daymark-select>`](frontend/src/app/form-select.ts) and import `FormSelect` in the owning component. Keep the label, options, and form bindings on the surrounding form and its native `<select>`. The shared component supplies the field styling and chevron.
 
+[Shared control styles](frontend/src/controls.css) cover native inputs, date and month pickers, text areas, and dropdowns. Use the `button`, `icon-button`, and `text-action` classes on native actions. For an on/off setting, import [`FormSwitch`](frontend/src/app/form-switch.ts) and put `daymarkSwitch` on a button with its own accessible label, `[checked]`, and click handler.
+
 ## Local checks
 
 From the repository root, run the frontend tests and production build.

@@ -18,24 +18,8 @@ import { Icon } from './icon';
 
     daymark-select > select {
       appearance: none;
-      inline-size: 100%;
-      min-inline-size: 0;
-      min-block-size: var(--select-height, 44px);
-      border: 1px solid var(--strong-line);
-      border-radius: var(--select-radius, 8px);
-      padding-block: var(--select-padding-block, 9px);
-      padding-inline: 12px 36px;
-      background: var(--panel);
-      font-size: var(--select-font-size, inherit);
-      font-weight: var(--select-font-weight, inherit);
+      padding-inline-end: 36px;
       text-overflow: ellipsis;
-    }
-
-    daymark-select > select:disabled {
-      cursor: default;
-      color: var(--muted);
-      background: var(--background);
-      opacity: 1;
     }
 
     daymark-select > svg {
