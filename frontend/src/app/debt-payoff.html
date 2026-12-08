@@ -13,11 +13,13 @@
   } @else if (resource.data()?.length) {
     @if (currencyList().length > 1) {
       <label class="workflow-field payoff-currency">Currency
-        <select #code [value]="currency()" [disabled]="comparing()" (change)="selectCurrency(code.value)">
-          @for (option of currencyList(); track option) {
-            <option [value]="option" [selected]="option === currency()">{{ option }}</option>
-          }
-        </select>
+        <daymark-select>
+          <select #code [value]="currency()" [disabled]="comparing()" (change)="selectCurrency(code.value)">
+            @for (option of currencyList(); track option) {
+              <option [value]="option" [selected]="option === currency()">{{ option }}</option>
+            }
+          </select>
+        </daymark-select>
       </label>
     }
     <div class="payoff-totals">

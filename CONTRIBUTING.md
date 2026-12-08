@@ -11,6 +11,8 @@ Use the [README](README.md) to choose between the sample dashboard and a connect
 
 The Angular app is in [frontend/](frontend/). FastAPI, Plaid, Celery, and MCP code is in [backend/daymark/](backend/daymark/), with migrations in [backend/migrations/](backend/migrations/).
 
+Wrap native dropdowns in [`<daymark-select>`](frontend/src/app/form-select.ts) and import `FormSelect` in the owning component. Keep the label, options, and form bindings on the surrounding form and its native `<select>`. The shared component supplies the field styling and chevron.
+
 ## Local checks
 
 From the repository root, run the frontend tests and production build.

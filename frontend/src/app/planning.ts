@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -37,7 +38,7 @@ function currentMonth(): string {
 
 @Component({
   selector: 'daymark-planning',
-  imports: [CategorySymbol, Icon, Modal, NgTemplateOutlet, PageTitle, RouterLink],
+  imports: [FormSelect, CategorySymbol, Icon, Modal, NgTemplateOutlet, PageTitle, RouterLink],
   templateUrl: './planning.html',
   styleUrl: './planning.css',
 })

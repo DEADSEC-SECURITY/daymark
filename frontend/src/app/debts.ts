@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { DebtPayoff } from './debt-payoff';
@@ -60,7 +61,7 @@ function matchScore(name: string, query: string): number {
 
 @Component({
   selector: 'daymark-debts',
-  imports: [DebtPayoff, Icon, Modal, NgTemplateOutlet, PageTitle],
+  imports: [FormSelect, DebtPayoff, Icon, Modal, NgTemplateOutlet, PageTitle],
   templateUrl: './debts.html',
   styleUrl: './debts.css',
 })

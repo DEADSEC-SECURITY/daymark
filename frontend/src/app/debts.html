@@ -151,18 +151,22 @@
       </div>
       <div class="form-pair">
         <label class="workflow-field">Direction
-          <select name="direction" [disabled]="entry.repayments.length > 0">
-            <option value="lent" [selected]="entry.direction === 'lent'">I lent money</option>
-            <option value="borrowed" [selected]="entry.direction === 'borrowed'">I borrowed money</option>
-          </select>
+          <daymark-select>
+            <select name="direction" [disabled]="entry.repayments.length > 0">
+              <option value="lent" [selected]="entry.direction === 'lent'">I lent money</option>
+              <option value="borrowed" [selected]="entry.direction === 'borrowed'">I borrowed money</option>
+            </select>
+          </daymark-select>
           @if (entry.repayments.length) { <input type="hidden" name="direction" [value]="entry.direction"> }
         </label>
         <label class="workflow-field">Currency
-          <select name="currency" [disabled]="entry.repayments.length > 0">
-            @for (code of currencyOptions(entry.currency); track code) {
-              <option [value]="code" [selected]="entry.currency === code">{{ code }} · {{ currencyName(code) }}</option>
-            }
-          </select>
+          <daymark-select>
+            <select name="currency" [disabled]="entry.repayments.length > 0">
+              @for (code of currencyOptions(entry.currency); track code) {
+                <option [value]="code" [selected]="entry.currency === code">{{ code }} · {{ currencyName(code) }}</option>
+              }
+            </select>
+          </daymark-select>
           @if (entry.repayments.length) { <input type="hidden" name="currency" [value]="entry.currency"> }
         </label>
         <label class="workflow-field">Original amount

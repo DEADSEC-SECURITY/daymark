@@ -5,9 +5,11 @@
     <input type="month" [value]="month()" (change)="changeMonth($any($event.target).value)" min="0001-01" max="9999-12">
   </label>
   <label class="form-stack"><span>Currency</span>
-    <span class="select-wrap"><select [value]="currency()" (change)="currency.set($any($event.target).value)">
-      @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
-    </select><svg lucideIcon="chevron-down"></svg></span>
+    <daymark-select>
+      <select [value]="currency()" (change)="currency.set($any($event.target).value)">
+        @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
+      </select>
+    </daymark-select>
   </label>
 </div>
 

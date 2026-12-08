@@ -1,3 +1,4 @@
+import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { categoryLabel, money, type Category, type Transaction } from './finance';
 import { Icon } from './icon';
@@ -9,7 +10,7 @@ interface Part { key: number; categoryId: string; amount: string }
 
 @Component({
   selector: 'daymark-transaction-editor',
-  imports: [Icon],
+  imports: [FormSelect, Icon],
   template: `
     <section class="receipt-editor">
       @if (row().tags?.length) {
@@ -48,12 +49,14 @@ interface Part { key: number; categoryId: string; amount: string }
             @for (part of parts(); track part.key; let i = $index) {
               <div class="split-part">
                 <label class="workflow-field">Category {{ i + 1 }}
-                  <select required [attr.name]="'category-' + part.key" [attr.aria-label]="'Split category ' + (i + 1)">
-                    <option value="" [attr.selected]="part.categoryId ? null : ''">Choose category</option>
-                    @for (category of splitCategories(); track category.id) {
-                      <option [value]="category.id" [attr.selected]="category.id === part.categoryId ? '' : null">{{ categoryName(category.id) }}</option>
-                    }
-                  </select>
+                  <daymark-select>
+                    <select required [attr.name]="'category-' + part.key" [attr.aria-label]="'Split category ' + (i + 1)">
+                      <option value="" [attr.selected]="part.categoryId ? null : ''">Choose category</option>
+                      @for (category of splitCategories(); track category.id) {
+                        <option [value]="category.id" [attr.selected]="category.id === part.categoryId ? '' : null">{{ categoryName(category.id) }}</option>
+                      }
+                    </select>
+                  </daymark-select>
                 </label>
                 <label class="workflow-field">Amount <input required inputmode="decimal" [attr.name]="'amount-' + part.key" [attr.aria-label]="'Split amount ' + (i + 1)" [value]="part.amount"></label>
                 @if (parts().length > 2) {
