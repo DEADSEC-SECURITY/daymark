@@ -154,9 +154,19 @@ export default class Investments {
   percent(value: number): string { return value.toFixed(1) + '%'; }
 
   price(value: string | null, currency: string, signed = false): string {
-    return value === null ? '—' : new Intl.NumberFormat('en-US', {
+    return value === null ? '—' : this.priceFormatter(currency, signed).format(Number(value));
+  }
+
+  gainAmount(value: string, currency: string): string {
+    return this.priceFormatter(currency, true).formatToParts(Number(value))
+      .filter(part => part.type !== 'currency' && part.type !== 'literal')
+      .map(part => part.value).join('');
+  }
+
+  private priceFormatter(currency: string, signed: boolean): Intl.NumberFormat {
+    return new Intl.NumberFormat('en-US', {
       style: 'currency', currency, maximumFractionDigits: 6, signDisplay: signed ? 'exceptZero' : 'auto',
-    }).format(Number(value));
+    });
   }
 
   companySummary(profile: Company): string {
