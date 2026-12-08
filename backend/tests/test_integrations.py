@@ -2010,3 +2010,53 @@ async def test_refund_suggestions_require_confirmation_and_cannot_be_reused_acro
         assert (await client.get(url)).json()["tracking"]["active"] is False
         use_identity(client, other)
         assert (await client.get(url)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_pick_existing_refund_by_amount_across_accounts(runtime):
+    from daymark.refunds import reconcile_refunds
+
+    settings, factory = runtime
+    owner, other = [login(runtime, subject) for subject in ("picker-owner", "picker-other")]
+    bank, account = refund_fixture(factory, owner)
+    external_bank, external_account = refund_fixture(factory, other)
+    charge_date, credit_date = date(2026, 11, 16), date(2026, 11, 12)
+    with factory.begin() as db:
+        checking = Account(profile_id=owner[2], item_id=bank, provider_id="refund-checking", name="Checking",
+                           nickname="Refund account", kind="checking", currency="USD", balance=0)
+        db.add(checking)
+        db.flush()
+        purchase = refund_row(db, owner, bank, account, "Original vendor", -108324, charge_date)
+        credit = refund_row(db, owner, bank, checking.id, "Returns service", 54162, credit_date,
+                            description="Processor credit")
+        small_credit = refund_row(db, owner, bank, checking.id, "Other service", 1200, charge_date)
+        refund_row(db, owner, bank, checking.id, "Pending credit", 54162, charge_date, pending=True)
+        refund_row(db, owner, bank, checking.id, "Card payment", 54162, charge_date)
+        refund_row(db, other, external_bank, external_account, "Foreign profile credit", 54162, credit_date)
+
+    base = "/api/profiles/" + owner[2] + "/transactions/"
+    tracking = base + purchase + "/refund"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        tracked = await client.put(tracking, headers=owner[1], json={"expected": 54162})
+        assert tracked.status_code == 200
+        assert tracked.json()["tracking"]["candidates"] == []
+        assert "merchantHint" not in tracked.json()["tracking"]
+        first = (await client.get(tracking + "/credits", params={"limit": 1})).json()
+        assert first["rows"][0]["id"] == credit and first["nextOffset"] == 1
+        second = (await client.get(tracking + "/credits", params={"limit": 1, "offset": 1})).json()
+        assert [item["id"] for item in second["rows"]] == [small_credit]
+        assert second["nextOffset"] is None
+        for query in ("$541.62", "Returns service", "Processor credit"):
+            found = (await client.get(tracking + "/credits", params={"query": query})).json()
+            assert [(item["id"], item["accountName"]) for item in found["rows"]] == [(credit, "Refund account")]
+        linked = await client.put(tracking + "/matches/" + credit, headers=owner[1], json={"action": "link"})
+        assert linked.json()["tracking"]["returned"] == 54162
+        assert linked.json()["tracking"]["remaining"] == 0
+        with factory.begin() as db:
+            reconcile_refunds(db, owner[2], {account})
+        state = (await client.get(base + credit + "/refund")).json()
+        assert state["original"]["id"] == purchase
+        assert (await client.get(tracking + "/credits", params={"query":"541.62"})).json()["rows"] == []
+        use_identity(client, other)
+        assert (await client.get(tracking + "/credits")).status_code == 404

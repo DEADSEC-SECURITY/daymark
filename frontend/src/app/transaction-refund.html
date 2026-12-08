@@ -48,13 +48,10 @@
         }
       }
       @if (editing()) {
-        <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); save(amount.value, hint.value)">
+        <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); save(amount.value)">
           <label>Expected refund{{ row().currency ? ' (' + row().currency + ')' : '' }}
             <input #amount required inputmode="decimal" maxlength="12"
               [value]="((data?.tracking?.expected ?? -row().amount) / 100).toFixed(2)">
-          </label>
-          <label>Refund statement name (optional)
-            <input #hint maxlength="120" [value]="data?.tracking?.merchantHint ?? ''" placeholder="e.g. newegg.com">
           </label>
           @if (editError()) { <p class="form-error" role="alert">{{ editError() }}</p> }
           <div class="refund-actions">
@@ -67,13 +64,60 @@
           <button type="button" class="text-action" (click)="edit()">
             {{ data?.tracking ? (data?.tracking?.active ? 'Edit expected refund' : 'Resume tracking') : 'Track a refund' }}
           </button>
+          @if (data?.tracking; as tracking) {
+            @if (tracking.returned < -row().amount) {
+              <button type="button" class="button" [disabled]="resource.saving()" (click)="openPicker()">Link a transaction</button>
+            }
+          }
           @if (data?.tracking?.active && data?.tracking?.remaining) {
             <button type="button" class="text-action" [disabled]="resource.saving()" (click)="stop()">Pause tracking</button>
           }
         </div>
       }
     }
-    @if (resource.error()) { <p class="form-error" role="alert">{{ resource.error() }}</p> }
+    @if (resource.error() && !showPicker()) { <p class="form-error" role="alert">{{ resource.error() }}</p> }
     @if (resource.status()) { <p class="change-status" role="status">{{ resource.status() }}</p> }
   </section>
+}
+
+@if (showPicker()) {
+  <daymark-modal title="Link a refund transaction" (dismissed)="!resource.saving() && showPicker.set(false)">
+    <div class="form-stack">
+      <label>Search posted credits
+        <input #search type="search" maxlength="120" placeholder="Amount, merchant, or account"
+          [value]="creditQuery()" (input)="searchCredits(search.value)" autofocus>
+      </label>
+      @if (credits.error() || resource.error()) {
+        <p class="form-error" role="alert">{{ credits.error() || resource.error() }}</p>
+      }
+      @if (credits.loading() || !credits.data() && !credits.error()) {
+        <p class="secondary" role="status">Loading credits…</p>
+      } @else if (credits.data(); as result) {
+        <div class="credit-list" aria-label="Available refund credits">
+          @for (credit of result.rows; track credit.id) {
+            <div class="credit-row">
+              <div>
+                <strong>{{ credit.merchant }}</strong>
+                <small>{{ money(credit.amount, true, credit.currency) }} · {{ date(credit.date, true) }} · {{ credit.accountName }}</small>
+                @if (credit.description !== credit.merchant) { <small class="secondary">{{ credit.description }}</small> }
+              </div>
+              <button type="button" class="button" [disabled]="resource.saving()" (click)="selectCredit(credit.id)">Link refund</button>
+            </div>
+          } @empty {
+            <p class="secondary">No eligible credits match this search.</p>
+          }
+        </div>
+        @if (creditOffset() || result.nextOffset !== null) {
+          <div class="refund-actions">
+            <button type="button" class="button" [disabled]="!creditOffset()" (click)="previousCredits()">Previous</button>
+            <button type="button" class="button" [disabled]="result.nextOffset === null"
+              (click)="creditOffset.set(result.nextOffset ?? 0)">Next</button>
+          </div>
+        }
+      }
+      <div class="modal-actions">
+        <button type="button" class="button" [disabled]="resource.saving()" (click)="showPicker.set(false)">Cancel</button>
+      </div>
+    </div>
+  </daymark-modal>
 }
