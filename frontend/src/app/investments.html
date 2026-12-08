@@ -1,8 +1,8 @@
 <daymark-page-title title="Investments" context="Track brokerage value, gains and holdings.">
   @if (store.live && store.isOwner() && accounts().length > 1) {
     <label class="portfolio-selector">
-      <span>Portfolio</span>
-      <select [value]="account()" (change)="chooseAccount($any($event.target).value)">
+      <span id="investment-portfolio-label">Portfolio</span>
+      <select aria-labelledby="investment-portfolio-label" [value]="account()" (change)="chooseAccount($any($event.target).value)">
         <option value="">All accounts</option>
         @for (item of accounts(); track item.id) { <option [value]="item.id">{{ item.name }}</option> }
       </select>
@@ -37,8 +37,8 @@
             <p class="secondary">Daily closing account value, including cash and transfers.</p>
           </div>
           @if (currencies().length > 1) {
-            <label class="chart-currency"><span>Currency</span>
-              <select [value]="currency()" (change)="chartCurrency.set($any($event.target).value)">
+            <label class="chart-currency"><span id="investment-currency-label">Currency</span>
+              <select aria-labelledby="investment-currency-label" [value]="currency()" (change)="chartCurrency.set($any($event.target).value)">
                 @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
               </select>
             </label>
