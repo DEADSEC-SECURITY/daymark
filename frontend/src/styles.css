@@ -510,6 +510,8 @@ daymark-transaction-notes { display: block; }
 .overview-worth .hero-metric > span.inflow { color: var(--teal-dark); }
 .overview-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .overview-worth .net-chart { margin-block: 18px; }
+.performance-panel .net-chart { margin-block: 18px 12px; }
+.performance-panel .plot { height: clamp(150px, 16vw, 240px); }
 .overview-worth .plot { height: clamp(150px, 16vw, 240px); }
 .overview-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .overview-history-empty + .overview-split { margin-top: 18px; }

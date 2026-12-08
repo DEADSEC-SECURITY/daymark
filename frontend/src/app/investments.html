@@ -1,7 +1,4 @@
-<daymark-page-title title="Investments" context="Track brokerage value, gains and holdings.">
-  @if (manualAccount(); as manual) {
-    <a class="button" routerLink="/accounts" [queryParams]="{selected: manual.id}">Manage manual holdings</a>
-  }
+<daymark-page-title title="Investments">
   @if (store.live && store.isOwner() && accounts().length > 1) {
     <label class="portfolio-selector">
       <span id="investment-portfolio-label">Portfolio</span>
@@ -35,121 +32,175 @@
     </section>
   } @else {
     <div class="investment-page">
-      <section class="panel performance-panel" aria-labelledby="performance-title">
-        <div class="section-heading">
-          <div>
-            <h2 id="performance-title">Portfolio value</h2>
-            <p class="secondary">Recorded account values, including holdings and uninvested cash.</p>
-          </div>
-          @if (currencies().length > 1) {
-            <label class="chart-currency"><span id="investment-currency-label">Currency</span>
-              <daymark-select>
-                <select aria-labelledby="investment-currency-label" [value]="currency()" (change)="chartCurrency.set($any($event.target).value)">
-                  @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
-                </select>
-              </daymark-select>
-            </label>
-          }
-        </div>
-        @if (history().at(-1); as latest) {
+      <div class="investment-main">
+        <section class="panel performance-panel" aria-labelledby="performance-title">
           <div class="chart-head">
-            <div><strong>{{ money(latest.balance, false, currency()) }}</strong><small>As of {{ date(latest.date, true) }}</small></div>
-            <div class="segments" role="group" aria-label="Portfolio value range">
-              @for (item of charts; track item.days) {
-                <button type="button" [attr.aria-pressed]="range() === item.days" (click)="range.set(item.days)">{{ item.label }}</button>
+            <div class="value-block">
+              <h2 id="performance-title">Portfolio value</h2>
+              @if (history().at(-1); as latest) {
+                <strong>{{ money(latest.balance, false, currency()) }}</strong>
+                <small>
+                  @if (change(); as shift) {
+                    <b [class.gain-positive]="shift > 0" [class.gain-negative]="shift < 0">{{ money(shift, true, currency()) }}</b>
+                    since {{ date(history()[0].date, true) }} ·
+                  }
+                  As of {{ date(latest.date, true) }}
+                </small>
+              }
+            </div>
+            <div class="chart-controls">
+              @if (currencies().length > 1) {
+                <label class="chart-currency"><span id="investment-currency-label">Currency</span>
+                  <daymark-select>
+                    <select aria-labelledby="investment-currency-label" [value]="currency()" (change)="chartCurrency.set($any($event.target).value)">
+                      @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
+                    </select>
+                  </daymark-select>
+                </label>
+              }
+              @if (history().length) {
+                <div class="segments" role="group" aria-label="Portfolio value range">
+                  @for (item of charts; track item.days) {
+                    <button type="button" [attr.aria-pressed]="range() === item.days" (click)="range.set(item.days)">{{ item.label }}</button>
+                  }
+                </div>
               }
             </div>
           </div>
-          @if (history().length > 1) {
-            <daymark-net-worth-chart label="Portfolio value" [currency]="currency()" [history]="history()"
-              [netWorth]="latest.balance" [range]="range()" />
+          @if (history().at(-1); as latest) {
+            @if (history().length > 1) {
+              <daymark-net-worth-chart label="Portfolio value" [currency]="currency()" [history]="history()"
+                [netWorth]="latest.balance" [range]="range()" />
+            } @else {
+              <p class="chart-empty secondary">A second closing balance is needed to draw the chart.</p>
+            }
           } @else {
-            <p class="chart-empty secondary">A second closing balance is needed to draw the chart.</p>
+            <p class="chart-empty secondary">No matching closing balances for this selection yet.</p>
           }
-        } @else {
-          <p class="chart-empty secondary">No matching closing balances for this selection yet.</p>
-        }
-      </section>
-
-      <div class="gains">
-        <section class="panel gain-panel" aria-labelledby="realized-title">
-          <h2 id="realized-title">Realized gain or loss</h2>
-          <p class="secondary">Broker-reported gains on imported executions</p>
-          <div class="gain-values">
-            @for (entry of entries(portfolio.realized); track entry[0]) {
-              <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ price(entry[1], entry[0], true) }} <small>{{ entry[0] }}</small></strong>
-            } @empty { <strong>—</strong> }
-          </div>
-          <small>{{ portfolio.tradeCount }} imported {{ portfolio.tradeCount === 1 ? 'execution' : 'executions' }}
-            @if (portfolio.earliestTrade) { · from {{ date(portfolio.earliestTrade, true) }} }</small>
+          <p class="secondary value-note">Recorded account values, including holdings and uninvested cash.</p>
         </section>
-        <section class="panel gain-panel" aria-labelledby="unrealized-title">
-          <h2 id="unrealized-title">Unrealized gain or loss</h2>
-          <p class="secondary">Gains on open positions with a known cost basis</p>
-          <div class="gain-values">
-            @for (entry of entries(portfolio.unrealized); track entry[0]) {
-              <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ price(entry[1], entry[0], true) }} <small>{{ entry[0] }}</small></strong>
-            } @empty { <strong>—</strong> }
+
+        <section class="panel holdings-panel" aria-labelledby="holdings-title">
+          <div class="holdings-head">
+            <h2 id="holdings-title">Holdings</h2>
+            <span class="secondary">{{ portfolio.holdings.length }} open {{ portfolio.holdings.length === 1 ? 'position' : 'positions' }}</span>
           </div>
-          <small>{{ portfolio.holdings.length }} open {{ portfolio.holdings.length === 1 ? 'position' : 'positions' }}</small>
+          @if (portfolio.holdings.length) {
+            <div class="table-frame holdings-list">
+              <table class="data-table data-table-stacked" role="table" aria-label="Brokerage holdings">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">Security</th>
+                    <th role="columnheader" scope="col">Share of holdings</th>
+                    <th role="columnheader" scope="col" class="table-number">Market value</th>
+                    <th role="columnheader" scope="col" class="table-number">Unrealized gain or loss</th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  @for (holding of portfolio.holdings; track holding.account + holding.id) {
+                    @let share = shareOf(holding);
+                    <tr class="holding-row" role="row">
+                      <th role="rowheader" scope="row">
+                        <button type="button" class="security-link" (click)="openHolding(holding)">
+                          <strong>{{ holding.symbol }}</strong>
+                          @if (holding.description && holding.description !== holding.symbol) { <span>{{ holding.description }}</span> }
+                          <small>{{ holding.accountName }} · {{ holding.quantity }} units</small>
+                        </button>
+                      </th>
+                      <td role="cell">
+                        <span class="table-mobile-label" aria-hidden="true">Share of holdings</span>
+                        @if (share !== null) {
+                          <span class="share"><span class="share-bar" aria-hidden="true"><span [style.inline-size.%]="share"></span></span>{{ percent(share) }}</span>
+                        } @else { — }
+                      </td>
+                      <td role="cell" class="table-number">
+                        <span class="table-mobile-label" aria-hidden="true">Market value</span>
+                        <strong>{{ price(holding.marketValue, holding.currency) }}</strong>
+                      </td>
+                      <td role="cell" class="table-number">
+                        <span class="table-mobile-label" aria-hidden="true">Unrealized gain or loss</span>
+                        <strong [class.gain-positive]="+(holding.unrealizedPnl ?? 0) > 0"
+                          [class.gain-negative]="+(holding.unrealizedPnl ?? 0) < 0">{{ price(holding.unrealizedPnl, holding.currency, true) }}</strong>
+                        @if (returnOf(holding); as rate) { <small>{{ rate }}</small> }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="secondary holdings-empty">No open positions in the selected accounts.</p>
+          }
         </section>
       </div>
 
-      <section class="panel holdings-panel" aria-labelledby="holdings-title">
-        <div class="section-heading">
-          <div><h2 id="holdings-title">Holdings</h2><p class="secondary">Select an asset to see its position and valuation.</p></div>
-        </div>
-        @if (portfolio.holdings.length) {
-          <div class="table-frame holdings-list">
-            <table class="data-table data-table-stacked" role="table" aria-label="Brokerage holdings">
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th role="columnheader" scope="col">Security</th>
-                  <th role="columnheader" scope="col" class="table-number">Market value</th>
-                  <th role="columnheader" scope="col" class="table-number">Unrealized gain or loss</th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                @for (holding of portfolio.holdings; track holding.account + holding.id) {
-                  <tr class="holding-row" role="row">
-                    <th role="rowheader" scope="row">
-                      <button type="button" class="security-link" (click)="openHolding(holding)">
-                        <strong>{{ holding.symbol }}</strong>
-                        @if (holding.description && holding.description !== holding.symbol) { <span>{{ holding.description }}</span> }
-                        <small>{{ holding.accountName }} · {{ holding.quantity }} units</small>
-                      </button>
-                    </th>
-                    <td role="cell" class="table-number">
-                      <span class="table-mobile-label" aria-hidden="true">Market value</span>
-                      <strong>{{ price(holding.marketValue, holding.currency) }}</strong>
-                    </td>
-                    <td role="cell" class="table-number">
-                      <span class="table-mobile-label" aria-hidden="true">Unrealized gain or loss</span>
-                      <strong [class.gain-positive]="+(holding.unrealizedPnl ?? 0) > 0"
-                        [class.gain-negative]="+(holding.unrealizedPnl ?? 0) < 0">{{ price(holding.unrealizedPnl, holding.currency, true) }}</strong>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+      <div class="investment-side">
+        <section class="panel side-panel gains-panel" aria-labelledby="gains-title">
+          <h2 id="gains-title">Gains and losses</h2>
+          <div class="gain-tile">
+            <span>Unrealized</span>
+            <div class="gain-values">
+              @for (entry of entries(portfolio.unrealized); track entry[0]) {
+                <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ price(entry[1], entry[0], true) }} <small>{{ entry[0] }}</small></strong>
+              } @empty { <strong>—</strong> }
+            </div>
+            <small>{{ portfolio.holdings.length }} open {{ portfolio.holdings.length === 1 ? 'position' : 'positions' }} · where the cost basis is known</small>
           </div>
-        } @else {
-          <p class="secondary holdings-empty">No open positions in the selected accounts.</p>
+          <div class="gain-tile">
+            <span>Realized</span>
+            <div class="gain-values">
+              @for (entry of entries(portfolio.realized); track entry[0]) {
+                <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ price(entry[1], entry[0], true) }} <small>{{ entry[0] }}</small></strong>
+              } @empty { <strong>—</strong> }
+            </div>
+            <small>Broker-reported · {{ portfolio.tradeCount }} imported {{ portfolio.tradeCount === 1 ? 'execution' : 'executions' }}
+              @if (portfolio.earliestTrade) { · from {{ date(portfolio.earliestTrade, true) }} }</small>
+          </div>
+        </section>
+
+        @if (allocation().length) {
+          <section class="panel side-panel allocation-panel" aria-labelledby="allocation-title">
+            <h2 id="allocation-title">Allocation</h2>
+            @for (group of allocation(); track group.currency) {
+              <div class="allocation">
+                <p class="secondary">{{ price(group.total.toFixed(2), group.currency) }} in holdings@if (allocation().length > 1) { · {{ group.currency }} }</p>
+                <div class="allocation-bar" aria-hidden="true">
+                  @for (part of group.parts; track part.label) { <span [style.flex-grow]="part.share" [style.background]="part.color"></span> }
+                </div>
+                <ul class="allocation-legend">
+                  @for (part of group.parts; track part.label) {
+                    <li><i [style.background]="part.color"></i><span>{{ part.label }}</span><span>{{ percent(part.share) }}</span></li>
+                  }
+                </ul>
+              </div>
+            }
+          </section>
         }
-        <ul class="coverage">
-          @for (item of portfolio.coverage; track item.account) {
-            <li><strong>{{ item.name }}</strong>
-              @if (item.manual) {
-                <span>Manual account{{ item.holdingsDate ? ' · updated ' + date(item.holdingsDate, true) : '' }}</span>
-              } @else {
-                <span>Positions {{ item.holdingsDate ? date(item.holdingsDate, true) : 'awaiting report' }}</span>
-                <span>Trades {{ item.tradesThrough ? 'through ' + date(item.tradesThrough, true) : 'awaiting report' }}</span>
-              }
-              @if (item.issue) { <span>Some report fields need attention</span> }
-            </li>
-          }
-        </ul>
-      </section>
+
+        <section class="panel side-panel coverage-panel" aria-labelledby="coverage-title">
+          <h2 id="coverage-title">Data coverage</h2>
+          <ul class="coverage">
+            @for (item of portfolio.coverage; track item.account) {
+              <li>
+                <div><strong>{{ item.name }}</strong>
+                  @if (item.manual) {
+                    <small>Manual account{{ item.holdingsDate ? ' · updated ' + date(item.holdingsDate, true) : '' }}</small>
+                  } @else {
+                    <small>Positions {{ item.holdingsDate ? date(item.holdingsDate, true) : 'awaiting report' }}</small>
+                    <small>Trades {{ item.tradesThrough ? 'through ' + date(item.tradesThrough, true) : 'awaiting report' }}</small>
+                  }
+                  @if (item.issue) { <small>Some report fields need attention</small> }
+                </div>
+                @if (item.manual) {
+                  <a class="text-action" routerLink="/accounts" [queryParams]="{selected: item.account}">Manage</a>
+                } @else if (item.issue) {
+                  <span class="pill notice">Needs attention</span>
+                }
+              </li>
+            }
+          </ul>
+        </section>
+      </div>
     </div>
   }
 } @else {

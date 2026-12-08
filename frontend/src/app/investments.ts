@@ -7,6 +7,8 @@ import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
 import { WorkflowResource } from './workflow-tools';
 
+const allocationColors = ['#17604b', '#53ac9a', '#0c7970', '#9fd0c4', '#7a8f84', '#c8ddd2', '#cad3cb'];
+
 interface Holding {
   id: string; account: string; accountName: string; symbol: string; description: string; currency: string;
   quantity: string; quote: string | null; marketValue: string; costBasis: string | null;
@@ -46,7 +48,6 @@ export default class Investments {
   readonly companyLoading = signal(false);
   readonly detail = new WorkflowResource<Portfolio>(this.store, () => this.path());
   readonly accounts = computed(() => this.store.profile().accounts.filter(account => account.hasInvestmentFeed));
-  readonly manualAccount = computed(() => this.accounts().find(account => account.isManual && (!this.account() || account.id === this.account())));
   readonly data = this.detail.data;
   readonly currencies = computed(() => Object.keys(this.data()?.history ?? {}).sort());
   readonly currency = computed(() => this.currencies().includes(this.chartCurrency()) ? this.chartCurrency() : this.currencies()[0] ?? 'USD');
@@ -56,6 +57,29 @@ export default class Investments {
     const cutoff = new Date(points[points.length - 1].date);
     cutoff.setUTCDate(cutoff.getUTCDate() - this.range());
     return points.filter(point => point.date >= cutoff.toISOString().slice(0, 10));
+  });
+  readonly change = computed(() => {
+    const points = this.history();
+    return points.length > 1 ? points[points.length - 1].balance - points[0].balance : 0;
+  });
+  /** Positive holdings per currency, merged by symbol: the six largest, then the rest as Other. */
+  readonly allocation = computed(() => {
+    const groups = new Map<string, Map<string, number>>();
+    for (const holding of this.data()?.holdings ?? []) {
+      const value = Number(holding.marketValue);
+      if (!(value > 0)) continue;
+      const symbols = groups.get(holding.currency) ?? new Map<string, number>();
+      symbols.set(holding.symbol, (symbols.get(holding.symbol) ?? 0) + value);
+      groups.set(holding.currency, symbols);
+    }
+    return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([currency, symbols]) => {
+      const ranked = [...symbols].sort((a, b) => b[1] - a[1]);
+      const total = ranked.reduce((sum, [, value]) => sum + value, 0);
+      const rest = ranked.slice(6).reduce((sum, [, value]) => sum + value, 0);
+      const parts = [...ranked.slice(0, 6), ...(rest ? [['Other', rest] as [string, number]] : [])]
+        .map(([label, value], index) => ({label, share: value / total * 100, color: allocationColors[index]}));
+      return {currency, total, parts};
+    });
   });
   readonly charts = [{label: '1M', days: 30}, {label: '3M', days: 90}, {label: '1Y', days: 365}];
   readonly date = dateLabel;
@@ -111,6 +135,23 @@ export default class Investments {
       if (this.activeHolding() === holding) this.companyLoading.set(false);
     }
   }
+
+  /** A holding's share of the positive holdings in its own currency, as a percentage. */
+  shareOf(holding: Holding): number | null {
+    const total = this.allocation().find(group => group.currency === holding.currency)?.total ?? 0;
+    const value = Number(holding.marketValue);
+    return value > 0 && total > 0 ? value / total * 100 : null;
+  }
+
+  /** Unrealized gain as a signed percentage of cost basis, or blank when the basis is unknown. */
+  returnOf(holding: Holding): string {
+    const basis = Number(holding.costBasis);
+    if (holding.costBasis === null || holding.unrealizedPnl === null || !(basis > 0)) return '';
+    const rate = Number(holding.unrealizedPnl) / basis * 100;
+    return (rate > 0 ? '+' : rate < 0 ? '-' : '') + Math.abs(rate).toFixed(1) + '%';
+  }
+
+  percent(value: number): string { return value.toFixed(1) + '%'; }
 
   price(value: string | null, currency: string, signed = false): string {
     return value === null ? '—' : new Intl.NumberFormat('en-US', {
