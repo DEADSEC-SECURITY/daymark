@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { DebtPayoff } from './debt-payoff';
 import { money } from './finance';
 import { Icon } from './icon';
@@ -10,6 +11,7 @@ type Direction = 'lent' | 'borrowed';
 type DebtTab = 'payoff' | 'open' | 'settled' | 'shared' | 'people';
 interface Person { id: string; name: string; linked: boolean; email: string | null }
 interface DebtDocument { id: string; name: string }
+interface PendingDocument { id: string; file: File }
 interface Repayment {
   id: string; paidOn: string; amount: number; note?: string;
   interestPaid: number; principalPaid: number; balanceAfter: number;
@@ -25,6 +27,8 @@ interface Debt {
 const currencyNames = new Intl.DisplayNames('en', { type: 'currency' });
 const currencyCodes = Intl.supportedValuesOf('currency').filter(code =>
   new Intl.NumberFormat('en', {style: 'currency', currency: code}).resolvedOptions().maximumFractionDigits === 2);
+const maxDocuments = 20;
+const maxDocumentSize = 5 * 1024 * 1024;
 
 function normalize(value: string): string {
   return value.toLowerCase().trim().replace(/\s+/g, ' ');
@@ -56,7 +60,7 @@ function matchScore(name: string, query: string): number {
 
 @Component({
   selector: 'daymark-debts',
-  imports: [DebtPayoff, Icon, Modal, PageTitle],
+  imports: [DebtPayoff, Icon, Modal, NgTemplateOutlet, PageTitle],
   templateUrl: './debts.html',
   styleUrl: './debts.css',
 })
@@ -78,6 +82,10 @@ export default class Debts {
   readonly pickerOpen = signal(false);
   readonly shareWithPerson = signal(false);
   readonly documentToRemove = signal('');
+  readonly pendingDocuments = signal<PendingDocument[]>([]);
+  readonly documentsSaving = signal(false);
+  readonly documentError = signal('');
+  readonly busy = computed(() => this.resource.saving() || this.documentsSaving());
   readonly matches = computed(() => (this.people.data() ?? [])
     .map(person => ({ person, score: matchScore(searchable(person.name), searchable(this.personSearch())) }))
     .filter(match => Number.isFinite(match.score))
@@ -158,6 +166,8 @@ export default class Debts {
     this.selected.set('');
     this.error.set('');
     this.documentToRemove.set('');
+    this.pendingDocuments.set([]);
+    this.documentError.set('');
     this.pickerOpen.set(false);
   }
 
@@ -179,6 +189,10 @@ export default class Debts {
     this.error.set('');
     this.resource.error.set('');
     this.confirmRemove.set(false);
+    if (!entry) {
+      this.pendingDocuments.set([]);
+      this.documentError.set('');
+    }
     this.personChoice.set(this.people.data()?.find(person => person.id === entry?.personId) ?? null);
     this.personSearch.set(entry?.counterparty ?? '');
     this.shareWithPerson.set(entry?.shared ?? false);
@@ -238,7 +252,9 @@ export default class Debts {
   }
 
   cancelEditor(): void {
-    if (this.resource.saving()) return;
+    if (this.busy()) return;
+    this.pendingDocuments.set([]);
+    this.documentError.set('');
     const entry = this.debt();
     if (entry) this.openDetail(entry);
     else this.close();
@@ -246,6 +262,8 @@ export default class Debts {
 
   async saveDebt(event: Event, form: HTMLFormElement, entry: Debt): Promise<void> {
     event.preventDefault();
+    if (this.busy()) return;
+    const profile = this.store.activeId();
     this.error.set('');
     const values = new FormData(form);
     try {
@@ -262,11 +280,14 @@ export default class Debts {
         principal: amount, opened_on: values.get('openedOn'), due_on: values.get('dueOn') || null, note: values.get('note'),
         interest_bps: interest, grace_through: values.get('graceThrough') || null,
       }, 'Debt saved.');
-      if (!ok) return;
+      if (!ok || profile !== this.store.activeId()) return;
       if (!person) void this.people.load();
+      this.documentError.set('');
+      if (this.pendingDocuments().length) await this.uploadDocuments(entry.id);
+      if (profile !== this.store.activeId()) return;
       const saved = this.resource.data()?.find(row => row.id === entry.id);
       if (saved) this.openDetail(saved);
-      else this.close();
+      else if (!this.pendingDocuments().length) this.close();
     } catch (error) { this.error.set(errorText(error)); }
   }
 
@@ -301,30 +322,78 @@ export default class Debts {
     if (await this.resource.save('DELETE', '/debts/' + debt.id, undefined, 'Debt removed.')) this.close();
   }
 
-  documentPath(debt: Debt, id: string): string {
-    return '/debts/' + debt.id + '/documents/' + id;
+  private documentPath(debtId: string, id: string): string {
+    return '/debts/' + debtId + '/documents/' + id;
   }
 
   documentLink(debt: Debt, document: DebtDocument): string {
-    return '/api/profiles/' + encodeURIComponent(this.store.activeId()) + this.documentPath(debt, document.id);
+    return '/api/profiles/' + encodeURIComponent(this.store.activeId()) + this.documentPath(debt.id, document.id);
   }
 
-  async attachDocument(debt: Debt, input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0];
+  chooseDocuments(debt: Debt, input: HTMLInputElement, uploadNow = false): void {
+    const files = Array.from(input.files ?? []);
     input.value = '';
-    if (!file) return;
-    this.error.set('');
-    if (file.size > 5 * 1024 * 1024) {
-      this.error.set('Choose a document up to 5 MB.');
-      return;
+    if (!files.length || this.busy()) return;
+    const queue = this.pendingDocuments().slice();
+    const messages: string[] = [];
+    const existing = this.resource.data()?.find(row => row.id === debt.id)?.documents.length ?? debt.documents.length;
+    for (const file of files) {
+      if (file.size <= 0 || file.size > maxDocumentSize || !/\.(pdf|jpe?g|png)$/i.test(file.name)) {
+        messages.push('Choose PDF, JPEG, or PNG files up to 5 MB.');
+      } else if (queue.some(entry => entry.file.name === file.name && entry.file.size === file.size &&
+          entry.file.lastModified === file.lastModified)) {
+        continue;
+      } else if (existing + queue.length >= maxDocuments) {
+        messages.push('A debt can have up to 20 documents.');
+      } else {
+        queue.push({id: crypto.randomUUID(), file});
+      }
     }
-    await this.resource.save('PUT', this.documentPath(debt, crypto.randomUUID()), file, 'Document attached.',
-      {'X-Daymark-Filename': encodeURIComponent(file.name)});
+    const added = queue.length > this.pendingDocuments().length;
+    this.pendingDocuments.set(queue);
+    this.documentError.set([...new Set(messages)].join(' '));
+    if (uploadNow && added && !messages.length) void this.uploadDocuments(debt.id);
+  }
+
+  discardPendingDocument(id: string): void {
+    this.pendingDocuments.update(queue => queue.filter(item => item.id !== id));
+    this.documentError.set('');
+  }
+
+  async uploadDocuments(debtId: string): Promise<void> {
+    const profile = this.store.activeId();
+    if (!profile || !this.store.isOwner() || this.busy() || !this.pendingDocuments().length) return;
+    this.documentsSaving.set(true);
+    this.documentError.set('');
+    let uploaded = 0;
+    try {
+      for (const item of this.pendingDocuments()) {
+        if (profile !== this.store.activeId()) return;
+        try {
+          await this.store.api.profile(profile, 'PUT', this.documentPath(debtId, item.id), item.file,
+            {'X-Daymark-Filename': encodeURIComponent(item.file.name)});
+        } catch (error) {
+          if (profile === this.store.activeId()) {
+            this.documentError.set(`Could not attach “${item.file.name}”. ${errorText(error)}`);
+          }
+          break;
+        }
+        if (profile !== this.store.activeId()) return;
+        this.pendingDocuments.update(queue => queue.filter(entry => entry.id !== item.id));
+        uploaded++;
+      }
+      if (profile === this.store.activeId() && uploaded) {
+        this.resource.status.set(uploaded === 1 ? 'Document attached.' : `${uploaded} documents attached.`);
+        await this.resource.load();
+      }
+    } finally {
+      this.documentsSaving.set(false);
+    }
   }
 
   async removeDocument(debt: Debt, document: DebtDocument): Promise<void> {
     this.error.set('');
-    if (await this.resource.save('DELETE', this.documentPath(debt, document.id), undefined, 'Document removed.')) {
+    if (await this.resource.save('DELETE', this.documentPath(debt.id, document.id), undefined, 'Document removed.')) {
       this.documentToRemove.set('');
     }
   }
