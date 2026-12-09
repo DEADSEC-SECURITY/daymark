@@ -1,6 +1,6 @@
 import {
   LucideArrowLeftRight, LucideArrowRight, LucideBookOpen, LucideBriefcaseBusiness,
-  LucideBusFront, LucideCalendarDays, LucideCheck, LucideInbox, LucideTarget, LucideChartColumn, LucideChartNoAxesCombined, LucideChevronDown, LucideChevronsLeft, LucideChevronsRight, LucideCoffee,
+  LucideBusFront, LucideCalendarDays, LucideCheck, LucideInbox, LucideTarget, LucideChartColumn, LucideChartNoAxesCombined, LucideChevronDown, LucideChevronLeft, LucideChevronRight, LucideChevronsLeft, LucideChevronsRight, LucideCoffee,
   LucideCopy, LucideCreditCard, LucideFlag, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMenu, LucideMove, LucidePencil,
   LucidePiggyBank, LucidePlus, LucideSearch, LucideSettings, LucideShoppingCart, LucideSplit, LucideTramFront,
   LucideTrash2, LucideTrendingUp, LucideUsersRound, LucideUtensils, LucideWallet, LucideX, LucideZap,
@@ -16,6 +16,8 @@ const icons = {
   'briefcase-business': LucideBriefcaseBusiness,
   'bus-front': LucideBusFront,
   'chevron-down': LucideChevronDown,
+  'chevron-left': LucideChevronLeft,
+  'chevron-right': LucideChevronRight,
   check: LucideCheck,
   'collapse-sidebar': LucideChevronsLeft,
   'expand-sidebar': LucideChevronsRight,

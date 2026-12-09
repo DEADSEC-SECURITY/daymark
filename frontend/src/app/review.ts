@@ -1,7 +1,9 @@
 import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { CategorySymbol } from './category-symbol';
 import { categoryLabel, dateLabel, money, type Transaction } from './finance';
+import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { TransactionEditor } from './transaction-editor';
 import { PageTitle } from './ui';
@@ -12,10 +14,9 @@ interface Queue { count: number; rows: LedgerRow[] }
 
 @Component({
   selector: 'daymark-review',
-  imports: [FormSelect, PageTitle, TransactionEditor, RouterLink],
+  imports: [CategorySymbol, FormSelect, Icon, PageTitle, TransactionEditor, RouterLink],
   template: `
-    <daymark-page-title title="Transaction review"
-      [context]="resource.data() ? resource.data()!.count + ' to review' : ''">
+    <daymark-page-title title="Review" [badge]="resource.data()?.count ? resource.data()!.count + ' to review' : ''">
       <a class="button" routerLink="/transactions">All transactions</a>
     </daymark-page-title>
     @if (!store.isOwner()) {
@@ -29,7 +30,7 @@ interface Queue { count: number; rows: LedgerRow[] }
       @if (resource.data(); as data) {
         <div class="review-layout" [class.review-selected]="item()">
           <section class="panel workflow-panel">
-            <div class="workflow-toolbar">
+            <div class="workflow-toolbar review-toolbar">
               <label class="check-line">
                 <input type="checkbox" [checked]="allSelected()" [indeterminate]="selected().size > 0 && !allSelected()"
                   [disabled]="!data.rows.length" (change)="selectAll($any($event.target).checked)">
@@ -43,7 +44,7 @@ interface Queue { count: number; rows: LedgerRow[] }
                     @for (entry of store.categoryChoices(); track entry.id) { <option [value]="entry.id">{{ categoryName(entry.id) }}</option> }
                   </select></daymark-select></label>
                   <button class="button" type="button" [disabled]="resource.saving()" (click)="categorize(category.value)">Categorize</button>
-                  <button class="button primary" type="button" [disabled]="resource.saving()" (click)="bulk({review_status: 'reviewed'}, 'Marked reviewed.')">Mark reviewed</button>
+                  <button class="button primary" type="button" [disabled]="resource.saving()" (click)="bulk({review_status: 'reviewed'}, 'Marked reviewed.')"><svg lucideIcon="check"></svg>Mark reviewed</button>
                 </div>
               }
             </div>
@@ -53,7 +54,11 @@ interface Queue { count: number; rows: LedgerRow[] }
                   <input type="checkbox" [attr.aria-label]="'Select ' + row.merchant + ' on ' + date(row.date)"
                     [checked]="selected().has(row.id)" (change)="select(row.id, $any($event.target).checked)">
                   <button class="review-item" type="button" [attr.aria-expanded]="row.id === current()" (click)="current.set(row.id)">
-                    <span><strong>{{ row.merchant }}</strong><small>{{ date(row.date) }} · {{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}</small></span>
+                    <span class="account-symbol"><daymark-category-symbol [category]="categoryEntry(row.categoryId)" [size]="18" /></span>
+                    <span class="account-name"><strong>{{ row.merchant }}</strong>
+                      <small>{{ date(row.date) }}
+                        @if (row.categoryId) { · {{ categoryName(row.categoryId) }} } @else { <span class="pill notice">Uncategorized</span> }
+                      </small></span>
                     <span class="amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</span>
                   </button>
                 </li>
@@ -63,11 +68,25 @@ interface Queue { count: number; rows: LedgerRow[] }
           </section>
           @if (item(); as row) {
             <aside class="panel workflow-panel review-detail">
-              <header class="panel-heading"><h2>{{ row.merchant }}</h2><button class="text-action" type="button" (click)="current.set(null)">Close</button></header>
-              <p class="secondary">{{ date(row.date, true) }} · {{ money(row.amount, true, row.currency) }}</p>
-              <p class="secondary">{{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}</p>
+              <header class="panel-heading"><h2>Reviewing</h2>
+                <button class="icon-button" type="button" aria-label="Close transaction" (click)="current.set(null)"><svg lucideIcon="x"></svg></button></header>
+              <div class="detail-head">
+                <span class="detail-symbol"><daymark-category-symbol [category]="categoryEntry(row.categoryId)" [size]="22" /></span>
+                <p class="detail-merchant"><strong>{{ row.merchant }}</strong><span class="secondary">{{ date(row.date, true) }}</span></p>
+              </div>
+              <p class="detail-amount"><span class="transaction-amount amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</span></p>
+              <label class="review-category" [class.unset]="!row.categoryId"><span>Category</span>
+                <daymark-select>
+                  <select [disabled]="resource.saving() || recategorizing()" (change)="recategorize(row.id, $any($event.target).value)">
+                    <option value="" [selected]="!row.categoryId">Uncategorized</option>
+                    @for (entry of store.categoryChoices(); track entry.id) {
+                      <option [value]="entry.id" [selected]="entry.id === row.categoryId">{{ categoryName(entry.id) }}</option>
+                    }
+                  </select>
+                </daymark-select>
+              </label>
               <daymark-transaction-editor [row]="row" (changed)="updated()" />
-              <a class="text-action" routerLink="/transactions" [queryParams]="{selected: row.id, month: row.date.slice(0, 7)}">Open in Transactions</a>
+              <a class="text-action" routerLink="/transactions" [queryParams]="{selected: row.id, month: row.date.slice(0, 7)}">Open in Transactions <svg lucideIcon="arrow-right"></svg></a>
             </aside>
           }
         </div>
@@ -98,7 +117,24 @@ export default class Review {
     });
   }
 
+  readonly recategorizing = signal(false);
+
   categoryName(id: string): string { return categoryLabel(this.store.profile().categories, id); }
+  categoryEntry(id: string | null) { return this.store.profile().categories.find(entry => entry.id === id); }
+
+  async recategorize(id: string, value: string): Promise<void> {
+    if (this.recategorizing()) return;
+    this.recategorizing.set(true);
+    this.resource.error.set('');
+    try {
+      const message = await this.store.setCategory(id, value || null, false);
+      if (message === 'Category updated.') {
+        this.resource.status.set(message);
+        await this.updated();
+      } else if (message) this.resource.error.set(message);
+    } finally { this.recategorizing.set(false); }
+  }
+
   select(id: string, checked: boolean): void {
     this.selected.update(old => {
       const next = new Set(old);
