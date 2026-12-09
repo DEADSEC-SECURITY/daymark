@@ -1,26 +1,29 @@
 .manual-holdings { display: grid; gap: 12px; margin-block: 22px; }
 .holdings-head, .position-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .holdings-head { justify-content: space-between; }
-.holdings-head h3 { margin: 0; }
+.holdings-head h3 { margin: 0; font-size: clamp(1rem, 1.2vw, 1.1rem); }
+.holdings-head .button { gap: 7px; min-height: 44px; padding-inline: 12px; font-size: .88rem; }
+.holdings-head .button svg { width: 16px; height: 16px; }
+.manual-holdings .account-facts { margin-block: 0; }
 .position-actions { justify-content: flex-end; }
 .holding-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 8px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+  gap: 8px 12px;
+  min-height: 60px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
 }
 .holding-row > span { display: grid; gap: 2px; min-inline-size: 0; overflow-wrap: anywhere; }
 .holding-row .icon-button { min-inline-size: 44px; min-block-size: 44px; }
 
 .holding-form {
-  --holding-line: #e6dfd4;
-  --holding-edge: #cfc8bd;
-  --holding-surface: #f3efe8;
+  --holding-line: var(--line);
+  --holding-surface: var(--background);
   display: grid;
-  gap: 18px;
-  font-size: .92rem;
+  gap: 16px;
 }
 .valuation-options, .holding-details {
   display: grid;
@@ -34,15 +37,15 @@
   gap: 10px;
   min-block-size: 70px;
   padding: 11px 13px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: var(--holding-surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
   text-align: start;
 }
-.valuation-option:hover { background: #eee8df; }
+.valuation-option:hover { border-color: var(--strong-line); }
 .valuation-option[aria-pressed="true"] {
   border-color: var(--teal);
-  background: #edf1e8;
+  background: var(--teal-soft);
 }
 .valuation-option > svg { inline-size: 23px; block-size: 23px; color: var(--teal-dark); }
 .valuation-option span, .asset-selection span, .asset-match span { display: grid; min-inline-size: 0; gap: 3px; }
@@ -52,11 +55,7 @@
 .holding-asset { display: grid; gap: 8px; }
 .holding-note, .holding-fx { margin: 0; font-size: .85rem; line-height: 1.45; color: var(--muted); }
 .asset-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.asset-search .button {
-  --action-border: var(--holding-edge);
-  --action-background: var(--holding-surface);
-  --action-text: var(--teal-dark);
-}
+.asset-search .button { min-block-size: 44px; }
 .search-input, .currency-input { position: relative; display: block; min-inline-size: 0; }
 .search-input svg, .currency-input > span {
   position: absolute;
@@ -70,8 +69,6 @@
 .currency-input > span { inset-inline-end: 12px; font-size: .79rem; }
 .currency-input input { padding-inline-end: 43px; }
 .currency-input input::-webkit-inner-spin-button { margin-inline-end: 0; appearance: none; }
-.holding-form input { background: #fffdf9; border-color: var(--holding-edge); }
-.holding-form input:user-invalid { border-color: var(--control-danger); }
 
 .asset-results {
   max-block-size: min(200px, 31dvh);
@@ -81,7 +78,7 @@
   list-style: none;
   border: 1px solid var(--holding-line);
   border-radius: 10px;
-  background: #fffdf9;
+  background: var(--panel);
   scroll-padding: 4px;
 }
 .asset-results li + li { border-block-start: 1px solid var(--holding-line); }
@@ -103,19 +100,15 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   min-block-size: 56px;
   padding-inline: 11px;
-  border: 1px solid #d6e2d5;
+  border: 1px solid transparent;
   border-radius: 10px;
-  background: #edf1e8;
+  background: var(--teal-soft);
 }
 .asset-selection > svg { inline-size: 19px; color: var(--teal-dark); }
 
 .holding-details { gap: 12px; padding-block-start: 15px; border-block-start: 1px solid var(--holding-line); }
 .holding-details.manual-details { grid-template-columns: .7fr 1fr 1.16fr; }
-.holding-details .workflow-field small { font-weight: 425; }
-.holding-actions { margin: 0; padding-block-start: 12px; border-color: var(--holding-line); }
-.holding-actions .holding-cancel, .holding-actions .holding-remove { min-block-size: 44px; padding-inline: 10px; }
-.holding-actions .holding-remove { margin-inline-end: auto; color: var(--control-danger); }
-.holding-actions .button { flex: 0 1 auto; min-inline-size: 118px; }
+.holding-form > .modal-actions { margin-block-start: 0; }
 
 @media (max-width: 500px) {
   .holding-form { gap: 15px; }

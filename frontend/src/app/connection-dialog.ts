@@ -97,13 +97,15 @@ const providers: { id: Provider; name: string; description: string; icon: IconNa
     }
   `,
   styles: `
-    .provider-options { display: grid; gap: 9px; margin: 20px 0 4px; }
+    .provider-options { display: grid; gap: 8px; margin: 14px 0 4px; }
     .provider-option { display: grid; grid-template-columns: 40px minmax(0,1fr) auto; align-items: center;
       gap: 12px; min-height: 65px; width: 100%; padding: 10px 14px; border: 1px solid var(--line);
-      border-radius: 11px; background: var(--panel); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
-    .provider-option:hover { background: var(--background); }
+      border-radius: 10px; background: var(--panel); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+    .provider-option:hover { border-color: var(--strong-line); background: #fcfcfa; }
     .provider-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-    .provider-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--background); }
+    .provider-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--teal-soft); color: var(--teal-dark); }
+    .provider-icon svg { width: 18px; height: 18px; }
+    .provider-copy strong { font-weight: 620; }
     .provider-copy { display: grid; gap: 2px; }
     .provider-copy small { color: var(--muted); }
     .provider-option > svg { width: 16px; height: 16px; color: var(--muted); }

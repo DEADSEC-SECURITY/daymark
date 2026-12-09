@@ -131,7 +131,7 @@ type EntryKind = 'expense' | 'deposit' | 'withdrawal' | 'income';
           @if (kind() === 'deposit' || kind() === 'withdrawal') {
             <p class="secondary">{{ liability() ? 'Payments and balance increases update what you owe and count as transfers.' : 'Deposits and withdrawals update the balance and are excluded from cash flow.' }}</p>
           }
-          <label>Note (optional) <textarea #note rows="2" maxlength="2000"></textarea></label>
+          <label><span>Note <small>· Optional</small></span> <textarea #note rows="2" maxlength="2000"></textarea></label>
           @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
           <div class="inline-actions">
             <button type="submit" class="button primary" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save transaction' }}</button>

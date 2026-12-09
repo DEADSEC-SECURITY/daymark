@@ -18,10 +18,10 @@
   }
   @if (resource.status()) { <p class="secondary" role="status">{{ resource.status() }}</p> }
   @if (resource.data(); as result) {
-    <div class="account-facts">
-      <div class="metric"><span>Cash</span><strong>{{ readout.label(result.cashBalance, result.currency) }}</strong></div>
-      <div class="metric"><span>Holdings value</span><strong>{{ readout.label(result.holdingsValue, result.currency) }}</strong></div>
-    </div>
+    <dl class="account-facts">
+      <div class="account-fact"><dt>Cash</dt><dd>{{ readout.label(result.cashBalance, result.currency) }}</dd></div>
+      <div class="account-fact"><dt>Holdings value</dt><dd>{{ readout.label(result.holdingsValue, result.currency) }}</dd></div>
+    </dl>
     @if (!result.holdings.length) {
       <p class="secondary">Add a stock, commodity, or an asset with a value you set.</p>
     }
@@ -48,7 +48,7 @@
 </section>
 
 @if (draft(); as entry) {
-  <daymark-modal class="holding-dialog" [title]="entry.position ? 'Edit holding' : 'Add holding'"
+  <daymark-modal [title]="entry.position ? 'Edit holding' : 'Add holding'"
     [context]="account().name + ' · ' + account().currency" (dismissed)="!resource.saving() && close()">
     <form #form class="holding-form" data-defer-pwa-update (submit)="$event.preventDefault(); save(form)">
       <div class="valuation-options" role="group" aria-label="Valuation method">
@@ -140,7 +140,7 @@
           </div>
         }
         <label class="workflow-field holding-basis">
-          <span>Total cost basis <small>(optional)</small></span>
+          <span>Total cost basis <small>· Optional</small></span>
           <span class="currency-input">
             <input name="basis" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal"
               [value]="entry.position?.costBasis ?? ''">
@@ -149,12 +149,12 @@
         </label>
       </div>
       @if (resource.error()) { <p class="form-error" role="alert">{{ resource.error() }}</p> }
-      <div class="modal-actions holding-actions">
+      <div class="modal-actions">
         @if (entry.position; as position) {
-          <button type="button" class="text-action holding-remove" [disabled]="resource.saving()"
-            (click)="remove.set(position); close()">Remove</button>
+          <button type="button" class="text-action danger-action modal-secondary" [disabled]="resource.saving()"
+            (click)="remove.set(position); close()">Remove holding</button>
         }
-        <button type="button" class="text-action holding-cancel" [disabled]="resource.saving()" (click)="close()">Cancel</button>
+        <button type="button" class="button" [disabled]="resource.saving()" (click)="close()">Cancel</button>
         <button type="submit" class="button primary" [disabled]="resource.saving() || (pricing() === 'market' && (!canPriceDraft() || !choice()))">
           {{ resource.saving() ? 'Saving…' : entry.position ? 'Save holding' : 'Add holding' }}
         </button>
@@ -165,7 +165,7 @@
 
 @if (remove(); as position) {
   <daymark-modal title="Remove holding" (dismissed)="!resource.saving() && remove.set(null)">
-    <p>Remove {{ position.description }} from this account? Earlier account valuations stay in your history.</p>
+    <p>Remove <strong>{{ position.description }}</strong> from this account? Earlier account valuations stay in your history.</p>
     @if (resource.error()) { <p class="form-error" role="alert">{{ resource.error() }}</p> }
     <div class="modal-actions">
       <button type="button" class="button" [disabled]="resource.saving()" (click)="remove.set(null)">Cancel</button>

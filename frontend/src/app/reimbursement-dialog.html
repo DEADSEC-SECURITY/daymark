@@ -2,7 +2,7 @@
   @if (group()) {
     <div class="form-stack" data-defer-pwa-update>
       @if (!initialGroup() && !purchases().length) {
-        <button type="button" class="text-action" (click)="back()">All reimbursements</button>
+        <button type="button" class="text-action reimbursement-back" (click)="back()"><svg lucideIcon="chevron-left"></svg>All reimbursements</button>
       }
       @if (detail.data(); as entry) {
         <dl class="reimbursement-amounts">
@@ -59,19 +59,25 @@
       @if (detail.loading()) { <p class="secondary" role="status">Loading reimbursement…</p> }
       @if (detail.error() || (query() && search.error()) || error()) { <p class="form-error" role="alert">{{ error() || detail.error() || search.error() }}</p> }
       @if (detail.data()) {
-        <div class="modal-actions">
-          @if (confirmStop()) {
-            <button type="button" class="button" (click)="confirmStop.set(false)">Keep tracking</button>
-            <button type="button" class="button" [disabled]="busy()" (click)="stop()">Stop tracking reimbursement</button>
-          } @else {
-            <button type="button" class="text-action" [disabled]="busy()" (click)="confirmStop.set(true)">Stop tracking</button>
-          }
-        </div>
+        @if (confirmStop()) {
+          <div class="modal-actions remove-confirm" role="alert">
+            <strong>Stop tracking this reimbursement?</strong>
+            <span class="inline-actions">
+              <button type="button" class="button" [disabled]="busy()" (click)="confirmStop.set(false)">Keep tracking</button>
+              <button type="button" class="button danger" [disabled]="busy()" (click)="stop()">Stop tracking</button>
+            </span>
+          </div>
+        } @else {
+          <div class="modal-actions">
+            <button type="button" class="text-action danger-action modal-secondary" [disabled]="busy()" (click)="confirmStop.set(true)">Stop tracking</button>
+            <button type="button" class="button" [disabled]="busy()" (click)="closed.emit()">Done</button>
+          </div>
+        }
       }
     </div>
   } @else if (purchases().length) {
     <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); create(expected.value)">
-      <p class="secondary">{{ purchases().length }} {{ purchases().length === 1 ? 'purchase' : 'purchases' }} · {{ money(total(), false, currency()) }}</p>
+      <p>{{ purchases().length }} {{ purchases().length === 1 ? 'purchase' : 'purchases' }} selected, {{ money(total(), false, currency()) }} in total.</p>
       <label>Who will pay you back?
         <daymark-select><select #person [value]="personId()" (change)="personId.set(person.value)">
           <option value="">Add a person</option>
