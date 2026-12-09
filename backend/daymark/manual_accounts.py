@@ -180,6 +180,7 @@ def mount_manual_accounts(app, Database, WriteUser):
     def edit_manual_amount(profile_id: str, account_id: str, transaction_id: str,
                            body: ManualAmountInput, db: Database, user: WriteUser):
         from .refunds import ledger_refunds, reconcile_refunds, validate_amount_change
+        from .reimbursements import validate_reimbursed_purchase_amount
 
         lock_owned_profile(db, user, profile_id)
         account = get_manual_account(db, profile_id, account_id)
@@ -194,6 +195,7 @@ def mount_manual_accounts(app, Database, WriteUser):
         amount = -body.amount if entry.amount < 0 else body.amount
         delta = amount - entry.amount
         if delta:
+            validate_reimbursed_purchase_amount(db, entry, amount)
             accounts = validate_amount_change(db, entry, amount)
             apply_balance_change(db, account, entry.date, -delta if account.kind in {"credit", "loan"} else delta)
             entry.amount = amount

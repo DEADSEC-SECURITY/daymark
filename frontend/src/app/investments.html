@@ -36,7 +36,7 @@
         <section class="panel performance-panel" aria-labelledby="performance-title">
           <div class="chart-head">
             <h2 id="performance-title">Portfolio value</h2>
-            @if (histories().length) {
+            @if (history()) {
               <div class="chart-controls">
                 <div class="segments" role="group" aria-label="Portfolio value range">
                   @for (item of charts; track item.days) {
@@ -46,13 +46,9 @@
               </div>
             }
           </div>
-          @if (hasUnconvertedHistory() && !detail.loading()) {
-            <p class="secondary chart-fx">Converted history is unavailable. Showing original currencies.</p>
-          }
-          @for (series of histories(); track series.currency) {
+          @if (history(); as series) {
             <div class="portfolio-history">
               <div class="value-block">
-                @if (histories().length > 1) { <h3>{{ series.currency }}</h3> }
                 <strong>{{ money(series.latest.balance, false, series.currency) }}</strong>
                 <small>
                   @if (series.change; as shift) {
@@ -69,8 +65,8 @@
                 <p class="chart-empty secondary">A second closing balance is needed to draw the chart.</p>
               }
             </div>
-          } @empty {
-            <p class="chart-empty secondary">No matching closing balances for this selection yet.</p>
+          } @else {
+            <p class="chart-empty secondary">Portfolio history in {{ store.configuredCurrency() }} needs closing balances and exchange rates for all currencies.</p>
           }
           <p class="secondary value-note">Recorded account values, including holdings and uninvested cash.</p>
         </section>
@@ -133,12 +129,12 @@
         <section class="panel side-panel gains-panel" aria-labelledby="gains-title">
           <h2 id="gains-title">Gains and losses</h2>
           @if (primary()?.unrealized === null || primary()?.realized === null) {
-            <p class="secondary">Some dated rates are unavailable. Affected totals show original currencies.</p>
+            <p class="secondary">Some dated exchange rates are unavailable.</p>
           }
           <div class="gain-tile">
             <span>Unrealized</span>
             <div class="gain-values">
-              @for (entry of entries(primary()?.unrealized ?? portfolio.unrealized); track entry[0]) {
+              @for (entry of entries(primary()?.unrealized ?? {}); track entry[0]) {
                 <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ gainAmount(entry[1], entry[0]) }} <small>{{ entry[0] }}</small></strong>
               } @empty { <strong>—</strong> }
             </div>
@@ -147,7 +143,7 @@
           <div class="gain-tile">
             <span>Realized</span>
             <div class="gain-values">
-              @for (entry of entries(primary()?.realized ?? portfolio.realized); track entry[0]) {
+              @for (entry of entries(primary()?.realized ?? {}); track entry[0]) {
                 <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ gainAmount(entry[1], entry[0]) }} <small>{{ entry[0] }}</small></strong>
               } @empty { <strong>—</strong> }
             </div>
@@ -156,21 +152,23 @@
           </div>
         </section>
 
-        @if (allocation().length) {
+        @if (positiveHoldings().length) {
           <section class="panel side-panel allocation-panel" aria-labelledby="allocation-title">
             <h2 id="allocation-title">Allocation</h2>
-            @for (group of allocation(); track group.currency) {
+            @if (allocation(); as group) {
               <div class="allocation">
-                <p class="secondary">{{ price(group.total, group.currency) }} in holdings@if (allocation().length > 1) { · {{ group.currency }} }</p>
+                <p class="secondary">{{ price(group.total, group.currency) }} in holdings</p>
                 <div class="allocation-bar" aria-hidden="true">
-                  @for (part of group.parts; track part.label) { <span [style.flex-grow]="part.share" [style.background]="part.color"></span> }
+                  @for (part of group.parts; track part.color) { <span [style.flex-grow]="part.share" [style.background]="part.color"></span> }
                 </div>
                 <ul class="allocation-legend">
-                  @for (part of group.parts; track part.label) {
+                  @for (part of group.parts; track part.color) {
                     <li><i [style.background]="part.color"></i><span>{{ part.label }}</span><span>{{ percent(part.share) }}</span></li>
                   }
                 </ul>
               </div>
+            } @else {
+              <p class="secondary">Some exchange rates are unavailable for this allocation.</p>
             }
           </section>
         }

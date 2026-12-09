@@ -1742,6 +1742,7 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
         latest: {"EUR": Decimal(1), "USD": Decimal("1.40")},
     })
     monkeypatch.setattr(overview, "reference_rates", lambda _: table)
+    account_ids = {}
     with factory.begin() as db:
         item = BankItem(profile_id=owner[2], environment="ibkr", provider_id="multi-currency", institution="Sample",
                         token_ciphertext="fixture-data")
@@ -1757,6 +1758,7 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
                               kind=kind, currency=currency, balance=snapshots[-1][1])
             db.add(account)
             db.flush()
+            account_ids[key] = account.id
             for day, balance in snapshots:
                 db.add(BalanceSnapshot(profile_id=owner[2], account_id=account.id, date=day, balance=balance,
                                        currency=currency, source="ibkr"))
@@ -1779,6 +1781,8 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
         data = response.json()
         assert data["combined"] == {
             "currency": "USD", "cash": 68140, "cards": -7000, "netWorth": 75140, "rateDate": latest.isoformat(),
+            "accountBalances": {account_ids["checking"]: 40000, account_ids["card"]: -7000,
+                                account_ids["personal"]: 16940, account_ids["research"]: 11200},
             "history": [
                 {"date": second.isoformat(), "balance": 49000},
                 {"date": third.isoformat(), "balance": 59000},
@@ -2263,6 +2267,67 @@ async def test_refund_picker_finds_similar_merchant_and_shows_pending_credit(run
         assert [(row["id"], row["pending"]) for row in result["rows"]] == [(posted, False)]
         linked = await client.put(url + f"/matches/{posted}", headers=owner[1], json={"action": "link"})
         assert linked.json()["tracking"]["returned"] == 54162
+
+
+@pytest.mark.asyncio
+async def test_reimbursement_groups_purchases_and_suggests_incoming_credits(runtime):
+    settings, factory = runtime
+    owner, viewer = [login(runtime, subject) for subject in ("reimbursement-owner", "reimbursement-viewer")]
+    bank, card = refund_fixture(factory, owner)
+    foreign_bank, foreign_account = refund_fixture(factory, viewer)
+    today = now().date()
+    previous = today - timedelta(days=2)
+    with factory.begin() as db:
+        checking = Account(profile_id=owner[2], item_id=bank, provider_id="checking-for-reimbursements", name="Checking",
+                           kind="checking", currency="USD", balance=0)
+        db.add(checking)
+        db.flush()
+        lunch = refund_row(db, owner, bank, card, "Lunch", -6000, previous)
+        tickets = refund_row(db, owner, bank, card, "Tickets", -4000, previous)
+        unrelated = refund_row(db, owner, bank, card, "Unrelated purchase", -12000, previous)
+        exact = refund_row(db, owner, bank, checking.id, "Payment from Alex", 10000, today, transfer=True)
+        near = refund_row(db, owner, bank, checking.id, "Another deposit", 9800, today)
+        refund_row(db, owner, bank, checking.id, "Pending transfer", 10000, today, pending=True)
+        refund_row(db, viewer, foreign_bank, foreign_account, "Foreign credit", 10000, today)
+
+    base = f"/api/profiles/{owner[2]}"
+    groups = base + "/reimbursements"
+    group = groups + "/" + str(uuid4())
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        headers = owner[1]
+        assert (await client.post(base + "/viewers", headers=headers, json={"email": "reimbursement-viewer@example.test"})).status_code == 201
+        body = {"purchases": [lunch, tickets], "person_name": "Alex"}
+        for _ in range(2):
+            response = await client.put(group, headers=headers, json=body)
+            assert response.status_code == 201
+            assert response.json()["expected"] == 10000 and response.json()["person"] == "Alex"
+        assert len((await client.get(groups)).json()) == 1
+        assert (await client.put(groups + "/" + str(uuid4()), headers=headers, json=body)).status_code == 409
+        data = (await client.get(group)).json()
+        assert data["received"] == 0 and {row["id"] for row in data["purchases"]} == {lunch, tickets}
+        assert [candidate["id"] for candidate in data["candidates"]] == [exact, near]
+        assert (await client.put(base + f"/transactions/{lunch}/refund", headers=headers, json={"expected": 1000})).status_code == 409
+        for _ in range(2):
+            assert (await client.put(group + f"/payments/{exact}", headers=headers)).status_code == 204
+        data = (await client.get(group)).json()
+        assert data["remaining"] == 0 and data["received"] == 10000
+        assert [row["id"] for row in data["payments"]] == [exact]
+        refund = base + f"/transactions/{unrelated}/refund"
+        assert (await client.put(refund, headers=headers, json={"expected": 10000})).status_code == 200
+        assert (await client.put(refund + f"/matches/{exact}", headers=headers, json={"action": "link"})).status_code == 409
+        ledger = {row["id"]: row for row in (await client.get(base + "/transactions")).json()["rows"]}
+        assert ledger[lunch]["reimbursement"]["role"] == "purchase" and ledger[lunch]["amount"] == -6000
+        assert ledger[exact]["reimbursement"]["role"] == "payment" and ledger[exact]["amount"] == 10000
+
+        use_identity(client, viewer)
+        assert (await client.get(group)).status_code == 403
+        assert "reimbursement" not in (await client.get(base + f"/transactions/{lunch}")).json()
+        use_identity(client, owner)
+        assert (await client.delete(group + f"/payments/{exact}", headers=headers)).status_code == 204
+        assert (await client.get(group)).json()["remaining"] == 10000
+        assert (await client.delete(group, headers=headers)).status_code == 204
+        assert "reimbursement" not in (await client.get(base + f"/transactions/{lunch}")).json()
 
 
 @pytest.mark.asyncio

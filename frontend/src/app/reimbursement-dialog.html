@@ -1,0 +1,109 @@
+<daymark-modal [title]="title()" [context]="group() ? detail.data()?.person ?? '' : ''" (dismissed)="!busy() && closed.emit()">
+  @if (group()) {
+    <div class="form-stack" data-defer-pwa-update>
+      @if (!initialGroup() && !purchases().length) {
+        <button type="button" class="text-action" (click)="back()">All reimbursements</button>
+      }
+      @if (detail.data(); as entry) {
+        <dl class="reimbursement-amounts">
+          <div><dt>Expected</dt><dd>{{ money(entry.expected, false, entry.currency) }}</dd></div>
+          <div><dt>Received</dt><dd>{{ money(entry.received, false, entry.currency) }}</dd></div>
+          <div><dt>Still owed</dt><dd>{{ money(entry.remaining, false, entry.currency) }}</dd></div>
+        </dl>
+        <h3>Purchases</h3>
+        <ul class="reimbursement-list">
+          @for (row of entry.purchases; track row.id) {
+            <li class="reimbursement-row">
+              <span><button type="button" class="text-action" (click)="opened.emit(row.id)">{{ row.merchant }}</button>
+                <small>{{ date(row.date, true) }}</small></span>
+              <strong class="amount">{{ money(row.amount, false, row.currency) }}</strong>
+            </li>
+          } @empty { <li class="empty">The original purchases are no longer in the ledger.</li> }
+        </ul>
+        @if (entry.payments.length) {
+          <h3>Linked payments</h3>
+          <ul class="reimbursement-list">
+            @for (row of entry.payments; track row.id) {
+              <li class="reimbursement-row">
+                <span><button type="button" class="text-action" (click)="opened.emit(row.id)">{{ row.merchant }}</button>
+                  <small>{{ date(row.date, true) }}</small></span>
+                <strong class="amount inflow">{{ money(row.amount, true, row.currency) }}</strong>
+                <button type="button" class="icon-button" [attr.aria-label]="'Unlink ' + row.merchant" [disabled]="busy()"
+                  (click)="payment(row.id, 'DELETE')"><svg lucideIcon="x"></svg></button>
+              </li>
+            }
+          </ul>
+        }
+      }
+      @if (detail.data(); as entry) {
+        @if (entry.remaining && entry.purchases.length) {
+          <h3>{{ query() ? 'Find a payment' : 'Possible payments' }}</h3>
+          <label>Search incoming payments <input #searchField type="search" placeholder="Amount, merchant, or account" maxlength="120"
+            [value]="query()" (input)="query.set(searchField.value)"></label>
+          <ul class="reimbursement-list">
+            @for (row of candidates(); track row.id) {
+              <li class="reimbursement-row">
+                <span><strong>{{ row.merchant }}</strong>
+                  <small>{{ money(row.amount, true, row.currency) }} · {{ date(row.date, true) }} · {{ row.accountName }}</small>
+                  @if (row.description !== row.merchant) { <small>{{ row.description }}</small> }
+                  @if (!query()) { <small>{{ row.amount === entry.remaining ? 'Expected amount matches' : 'Similar amount' }}</small> }
+                </span>
+                <button type="button" class="button" [disabled]="busy()" (click)="payment(row.id, 'PUT')">Link payment</button>
+              </li>
+            } @empty {
+              <li class="empty">{{ query() ? (search.data() ? 'No posted payments match this search.' : 'Searching payments…') : 'Waiting for a posted payment near the amount still owed.' }}</li>
+            }
+          </ul>
+        }
+      }
+      @if (detail.loading()) { <p class="secondary" role="status">Loading reimbursement…</p> }
+      @if (detail.error() || (query() && search.error()) || error()) { <p class="form-error" role="alert">{{ error() || detail.error() || search.error() }}</p> }
+      @if (detail.data()) {
+        <div class="modal-actions">
+          @if (confirmStop()) {
+            <button type="button" class="button" (click)="confirmStop.set(false)">Keep tracking</button>
+            <button type="button" class="button" [disabled]="busy()" (click)="stop()">Stop tracking reimbursement</button>
+          } @else {
+            <button type="button" class="text-action" [disabled]="busy()" (click)="confirmStop.set(true)">Stop tracking</button>
+          }
+        </div>
+      }
+    </div>
+  } @else if (purchases().length) {
+    <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); create(expected.value)">
+      <p class="secondary">{{ purchases().length }} {{ purchases().length === 1 ? 'purchase' : 'purchases' }} · {{ money(total(), false, currency()) }}</p>
+      <label>Who will pay you back?
+        <daymark-select><select #person [value]="personId()" (change)="personId.set(person.value)">
+          <option value="">Add a person</option>
+          @for (entry of people.data() ?? []; track entry.id) { <option [value]="entry.id">{{ entry.name }}</option> }
+        </select></daymark-select>
+      </label>
+      @if (!personId()) {
+        <label>Person’s name <input #personName type="text" maxlength="100" autocomplete="off"
+          [value]="newPersonName()" (input)="newPersonName.set(personName.value)"></label>
+      }
+      <label>Expected reimbursement ({{ currency() }})
+        <input #expected type="text" inputmode="decimal" maxlength="15" [value]="(total() / 100).toFixed(2)">
+      </label>
+      @if (people.error() || error()) { <p class="form-error" role="alert">{{ error() || people.error() }}</p> }
+      <div class="modal-actions">
+        <button type="button" class="button" [disabled]="busy()" (click)="closed.emit()">Cancel</button>
+        <button type="submit" class="button primary" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Track reimbursement' }}</button>
+      </div>
+    </form>
+  } @else {
+    <div class="form-stack">
+      <ul class="reimbursement-list">
+        @for (entry of list.data() ?? []; track entry.id) {
+          <li class="reimbursement-row">
+            <span><strong>{{ entry.person }}</strong>
+              <small>{{ entry.remaining ? money(entry.remaining, false, entry.currency) + ' still owed' : 'Reimbursed' }} · {{ entry.purchases.length }} {{ entry.purchases.length === 1 ? 'purchase' : 'purchases' }}</small></span>
+            <button type="button" class="button" (click)="selectGroup(entry.id)">View</button>
+          </li>
+        } @empty { <li class="empty">{{ list.loading() ? 'Loading reimbursements…' : 'No reimbursements tracked yet.' }}</li> }
+      </ul>
+      @if (list.error()) { <p class="form-error" role="alert">{{ list.error() }}</p> }
+      <div class="modal-actions"><button type="button" class="button primary" (click)="selecting.emit()">Select purchases</button></div>
+    </div>
+  }
+</daymark-modal>

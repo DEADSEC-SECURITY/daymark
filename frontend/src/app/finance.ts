@@ -79,7 +79,13 @@ export interface Transaction {
   splits?: {categoryId: string; amount: number}[];
   monarchDetails?: { category: string; notes: string; tags: string };
   refund?: RefundBadge | null;
+  reimbursement?: {id: string; role: 'purchase' | 'payment'};
   displayValue?: DisplayValue | null;
+}
+
+export function canTrackReimbursement(row: Transaction, categories: Category[]): boolean {
+  return row.amount < 0 && !row.pending && !row.transfer && !row.refund && !row.reimbursement &&
+    categories.find(category => category.id === row.categoryId)?.kind !== 'transfer';
 }
 
 export interface Profile {

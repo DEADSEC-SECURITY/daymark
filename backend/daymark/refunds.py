@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import raiseload
 
-from .db import Account, Category, RefundExpectation, RefundMatch, Transaction
+from .db import Account, Category, ReimbursementTransaction, RefundExpectation, RefundMatch, Transaction
 from .ledger import normalize
 from .security import lock_owned_profile, require_profile
 
@@ -144,6 +144,10 @@ def credit_query(expense):
     return posted_credits(expense).where(Transaction.account_id == expense.account_id, Transaction.date >= expense.date)
 
 
+def reimbursed_transactions(profile_id):
+    return select(ReimbursementTransaction.transaction_id).where(ReimbursementTransaction.profile_id == profile_id)
+
+
 def suggestions(db, expense, tracking, returned):
     remaining = tracking.expected - returned
     if not tracking.active or remaining <= 0 or not purchase_eligible(db, expense):
@@ -155,6 +159,7 @@ def suggestions(db, expense, tracking, returned):
     credits = db.scalars(credit_query(expense).where(
         Transaction.amount <= -expense.amount - returned,
         Transaction.id.not_in(blocked),
+        Transaction.id.not_in(reimbursed_transactions(expense.profile_id)),
     ).order_by(Transaction.date.desc(), Transaction.id))
     return [(credit, confidence) for credit in credits if usable_credit(db, expense, credit)
             and (confidence := evidence(expense, credit, tracking.merchant_hint, remaining))]
@@ -213,7 +218,8 @@ def available_credits(db, expense, query, offset, limit):
     )
     credits = refund_credits(expense).add_columns(Account).join(Account, and_(
         Account.profile_id == Transaction.profile_id, Account.id == Transaction.account_id,
-    )).where(Transaction.id.not_in(linked), Transaction.amount <= -expense.amount - returned)
+    )).where(Transaction.id.not_in(linked), Transaction.id.not_in(reimbursed_transactions(expense.profile_id)),
+             Transaction.amount <= -expense.amount - returned)
     term = query.strip()
     similar = False
     if term:
@@ -322,6 +328,8 @@ def mount_refunds(app, Database, ReadUser, WriteUser):
         row = transaction(db, profile_id, transaction_id)
         if not purchase_eligible(db, row) or body.expected > -row.amount:
             raise HTTPException(422, "Enter a refund amount up to the original posted purchase.")
+        if db.get(ReimbursementTransaction, (profile_id, transaction_id)):
+            raise HTTPException(409, "This purchase is already tracked as a reimbursement.")
         tracking = db.get(RefundExpectation, (profile_id, transaction_id))
         if tracking is None:
             tracking = RefundExpectation(profile_id=profile_id, expense_id=transaction_id)
@@ -359,6 +367,8 @@ def mount_refunds(app, Database, ReadUser, WriteUser):
             raise HTTPException(404, "Tracked purchase not found.")
         link = db.get(RefundMatch, (profile_id, transaction_id, credit_id))
         if body.action == "link" and (link is None or link.state == "dismissed"):
+            if db.get(ReimbursementTransaction, (profile_id, credit_id)):
+                raise HTTPException(409, "This credit is already linked to a reimbursement.")
             credit = db.scalar(posted_credits(expense).where(Transaction.id == credit_id))
             if credit is None or not can_link_credit(db, expense, credit):
                 raise HTTPException(422, "Choose a posted refund credit in the same currency.")

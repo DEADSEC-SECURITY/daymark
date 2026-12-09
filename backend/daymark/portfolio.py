@@ -7,7 +7,7 @@ from fastapi import HTTPException, Query
 from sqlalchemy import and_, func, or_, select
 
 from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, InvestmentSnapshot, InvestmentTrade, now
-from .fx import primary_conversion
+from .fx import CurrencyConversion
 from .manual_holdings import is_manual_investment
 from .market_credentials import finnhub_key
 from .market_prices import SYMBOL, company_profile
@@ -69,7 +69,9 @@ def gains(rows, field):
     return {currency: format(amount, "f") for currency, amount in sorted(amounts.items())}
 
 
-def primary_history(series, conversion):
+def primary_history(series, conversion, required_currencies):
+    if not required_currencies <= series.keys():
+        return []
     daily = defaultdict(dict)
     for currency, points in series.items():
         for point in points:
@@ -151,7 +153,7 @@ def portfolio(db, profile_id, accounts, manual_ids, conversion=None):
                                   for trade in trades), conversion)
         result["display"] = {
             "currency": conversion.currency,
-            "history": primary_history(series, conversion),
+            "history": primary_history(series, conversion, {account.currency for account in accounts if account.balance is not None}),
             "unrealized": unrealized,
             "realized": realized,
         }
@@ -168,7 +170,7 @@ def mount_portfolio(app, Database, ReadUser, settings):
             raise HTTPException(404, "Investment account not found")
         return {"accounts": [{"id": row.id, "name": row.nickname or row.name, "manual": manual} for row, manual in accounts],
                 **portfolio(db, profile_id, selected, {row.id for row, manual in accounts if manual},
-                            primary_conversion(user, now().date()))}
+                            CurrencyConversion(user.primary_currency, now().date()))}
 
     @app.get("/api/profiles/{profile_id}/investments/company")
     def company(profile_id: str, db: Database, user: ReadUser,

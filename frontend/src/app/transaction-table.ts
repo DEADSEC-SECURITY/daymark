@@ -1,7 +1,7 @@
 import { Component, inject, input, output } from '@angular/core';
 import { CategorySymbol } from './category-symbol';
 import { PreviewStore } from './preview-store';
-import { dateLabel, money, monthName, type Profile, type Transaction } from './finance';
+import { canTrackReimbursement, dateLabel, money, monthName, type Profile, type Transaction } from './finance';
 
 @Component({
   selector: 'daymark-transaction-table',
@@ -10,16 +10,25 @@ import { dateLabel, money, monthName, type Profile, type Transaction } from './f
     @if (rows().length) {
       <div class="table-frame">
         <table class="data-table transaction-table" [class.detail-open]="!!selected()" [attr.aria-label]="label()">
-          <thead><tr><th scope="col">Merchant</th><th scope="col" class="account-col">Account</th>
+          <thead><tr>
+            @if (selectingPurchases()) { <th scope="col" class="transaction-check"><span class="sr-only">Select purchase</span></th> }
+            <th scope="col">Merchant</th><th scope="col" class="account-col">Account</th>
             <th scope="col" class="date-col">Date</th><th scope="col" class="table-number">Amount</th>
             @if (target()) { <th scope="col" class="table-number transaction-conversion">In {{ target() }}</th> }
           </tr></thead>
           <tbody>
             @for (row of rows(); track row.id; let index = $index) {
               @if (grouped() && (!index || rows()[index - 1].date.slice(0, 7) !== row.date.slice(0, 7))) {
-                <tr class="month-row"><th [attr.colspan]="target() ? 5 : 4" scope="colgroup">{{ monthName(row.date) }}</th></tr>
+                <tr class="month-row"><th [attr.colspan]="4 + (target() ? 1 : 0) + (selectingPurchases() ? 1 : 0)"
+                  scope="colgroup">{{ monthName(row.date) }}</th></tr>
               }
               <tr [class.selected-row]="selected() === row.id" (click)="picked.emit(row.id)">
+                @if (selectingPurchases()) {
+                  <td class="transaction-check" (click)="$event.stopPropagation()">
+                    <input type="checkbox" [attr.aria-label]="'Select ' + row.merchant" [checked]="selectedPurchases().has(row.id)"
+                      [disabled]="!canTrackReimbursement(row, profile().categories)" (change)="purchaseToggled.emit(row)">
+                  </td>
+                }
                 <td>
                   <button type="button" class="merchant-button" [attr.aria-label]="'View ' + row.merchant + ' transaction details'"
                     [attr.aria-pressed]="selected() ? selected() === row.id : null"
@@ -33,6 +42,7 @@ import { dateLabel, money, monthName, type Profile, type Transaction } from './f
                           <span class="pill" [class.notice]="refund.status === 'due' || refund.status === 'possible'"
                             [class.done]="refund.status === 'refunded' || refund.status === 'linked'">{{ refundLabel(row) }}</span>
                         }
+                        @if (row.reimbursement) { <span class="pill">{{ row.reimbursement.role === 'purchase' ? 'Reimbursement' : 'Repayment' }}</span> }
                       </small>
                       <small class="transaction-compact-date">{{ dateLabel(row.date) }}</small>
                     </span>
@@ -63,10 +73,14 @@ export class TransactionTable {
   readonly label = input('Transactions');
   readonly showPending = input(true);
   readonly grouped = input(false);
+  readonly selectingPurchases = input(false);
+  readonly selectedPurchases = input<ReadonlySet<string>>(new Set());
+  readonly purchaseToggled = output<Transaction>();
   readonly picked = output<string>();
   readonly dateLabel = dateLabel;
   readonly money = money;
   readonly monthName = monthName;
+  readonly canTrackReimbursement = canTrackReimbursement;
 
   converted(row: Transaction): string {
     const value = row.displayValue;

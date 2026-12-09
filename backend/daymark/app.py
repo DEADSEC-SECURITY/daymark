@@ -324,10 +324,14 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         page = [transaction_json(row, include_import_details=include_private, conversion=conversion) for row in rows[:limit]]
         if include_private:
             from .refunds import ledger_refunds
+            from .reimbursements import ledger_reimbursements
             badges = ledger_refunds(db, profile_id, rows[:limit])
+            reimbursements = ledger_reimbursements(db, profile_id, rows[:limit])
             for item in page:
                 if item["id"] in badges:
                     item["refund"] = badges[item["id"]]
+                if item["id"] in reimbursements:
+                    item["reimbursement"] = reimbursements[item["id"]]
         return {"rows": page, "nextAfter": f"{rows[limit - 1].date}/{rows[limit - 1].id}" if len(rows) > limit else None}
 
     @app.get("/api/profiles/{profile_id}/transactions/{transaction_id}")
@@ -337,10 +341,14 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         if row is None:
             raise HTTPException(404, "Transaction not found")
         access = request.scope.get(TOOL_SCOPE_KEY)
-        return transaction_json(row, conversion=primary_conversion(user, now().date()),
-                                include_import_details=profile.owner_id == user.id and (
-            access is None or access.access.can_write
-        ))
+        include_private = profile.owner_id == user.id and (access is None or access.access.can_write)
+        result = transaction_json(row, conversion=primary_conversion(user, now().date()), include_import_details=include_private)
+        if include_private:
+            from .reimbursements import ledger_reimbursements
+            badge = ledger_reimbursements(db, profile_id, [row]).get(row.id)
+            if badge:
+                result["reimbursement"] = badge
+        return result
 
     @app.patch("/api/profiles/{profile_id}/accounts/{account_id}")
     def rename_account(profile_id: str, account_id: str, body: AccountNickname, db: Database, user: WriteUser):
@@ -536,6 +544,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .portfolio import mount_portfolio
     from .recurring import mount_recurring_routes
     from .refunds import mount_refunds
+    from .reimbursements import mount_reimbursements
     from .reports import mount_reports_routes
     from .review import mount_review_routes
 
@@ -554,6 +563,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_admin(app, Database, ReadUser, WriteUser, settings)
     mount_recurring_routes(app, Database, ReadUser, WriteUser)
     mount_refunds(app, Database, ReadUser, WriteUser)
+    mount_reimbursements(app, Database, ReadUser, WriteUser)
     mount_reports_routes(app, Database, ReadUser, WriteUser)
     mount_review_routes(app, Database, ReadUser, WriteUser)
     mcp = create_mcp(app, factory, settings.origin)

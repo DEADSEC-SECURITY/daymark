@@ -72,9 +72,6 @@
         <div class="report-filters">
           <label class="workflow-field">From <input #from type="date" required [value]="filters().start" (change)="update({start: from.value})"></label>
           <label class="workflow-field">Through <input #through type="date" required [value]="filters().end" (change)="update({end: through.value})"></label>
-          <label class="workflow-field">Currency <daymark-select><select #currency [value]="store.primaryCurrency() ?? filters().currency" [disabled]="!!store.primaryCurrency()" (change)="update({currency: currency.value})">
-            @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
-          </select></daymark-select></label>
           <label class="workflow-field">Account <daymark-select><select #account [value]="filters().account_id ?? ''" (change)="update({account_id: account.value || null})">
             <option value="">All accounts</option>
             @for (entry of store.profile().accounts; track entry.id) { <option [value]="entry.id">{{ entry.name }}</option> }
