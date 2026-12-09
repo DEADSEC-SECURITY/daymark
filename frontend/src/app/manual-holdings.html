@@ -108,7 +108,7 @@
               </ul>
             }
           }
-          @if (account().currency === 'EUR' && canPriceDraft()) {
+          @if ((entry.position?.currency ?? account().currency) === 'EUR' && canPriceDraft()) {
             <p class="holding-fx">U.S. quotes are converted to EUR using ECB reference rates.</p>
           }
         } @else {
@@ -132,7 +132,7 @@
             <div class="workflow-field">
               <label class="sr-only" for="holding-value-currency">Value currency</label>
               <daymark-select>
-                <select id="holding-value-currency" name="unit_currency" [value]="entry.position?.originalValue?.currency ?? account().currency">
+                <select id="holding-value-currency" name="unit_currency" [value]="entry.position?.originalValue?.currency ?? entry.position?.currency ?? account().currency">
                   @for (code of sourceCurrencies(); track code) { <option [value]="code">{{ code }}</option> }
                 </select>
               </daymark-select>
@@ -144,7 +144,7 @@
           <span class="currency-input">
             <input name="basis" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal"
               [value]="entry.position?.costBasis ?? ''">
-            <span aria-hidden="true">{{ account().currency }}</span>
+            <span aria-hidden="true">{{ entry.position?.currency ?? account().currency }}</span>
           </span>
         </label>
       </div>

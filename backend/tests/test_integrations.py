@@ -1983,6 +1983,74 @@ async def test_manual_investment_positions_track_cash_net_worth_and_quote_histor
         assert (await client.get(url)).json()["holdings"][0]["quote"] == "60"
 
 
+@pytest.mark.asyncio
+async def test_manual_investment_retains_usd_positions_with_eur_cash(runtime, monkeypatch):
+    from decimal import Decimal
+    from daymark import fx, manual_holdings
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={"finnhub_api_key": settings.plaid_client_id})
+    day = now().date()
+    rates = fx.ReferenceRates({day: {"EUR": Decimal("1"), "USD": Decimal("1.25")}})
+    monkeypatch.setattr(fx, "reference_rates", lambda today: rates)
+    price = Decimal("60")
+
+    def quote():
+        return price, 2, day
+
+    monkeypatch.setattr(manual_holdings, "current_quotes", lambda key, symbols: {symbol: quote() for symbol in symbols})
+    monkeypatch.setattr(manual_holdings, "market_quote", lambda key, symbol: quote())
+    monkeypatch.setattr(manual_holdings, "search_symbols", lambda key, query, kind, currency: [
+        {"symbol": "XYZ", "name": "Example listing", "unit": "USD"},
+    ])
+    owner = login(runtime, "manual-mixed-currency-owner")
+    base = "/api/profiles/" + owner[2]
+    holding_id = str(uuid4())
+    original = {
+        "id": holding_id, "symbol": "XYZ", "description": "Example listing", "currency": "USD",
+        "assetType": "equity", "pricing": "market", "marketUnit": "USD", "marketTimestamp": 1,
+        "quantity": "1", "quote": "50", "marketValue": "50.00", "costBasis": "40.00",
+        "unrealizedPnl": "10.00", "valuationDate": day.isoformat(),
+    }
+
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        account = await client.post(base + "/accounts/manual", headers=owner[1], json={
+            "request_id": str(uuid4()), "name": "EUR brokerage", "kind": "investment",
+            "currency": "EUR", "opening_date": day.isoformat(), "opening_balance": 10000,
+        })
+        assert account.status_code == 201
+        account_id = account.json()["id"]
+        url = base + f"/accounts/{account_id}/manual-holdings"
+        with factory.begin() as db:
+            row = db.get(Account, account_id)
+            booked = manual_holdings.with_account_value(original, fx.CurrencyConversion("EUR", day))
+            manual_holdings.save_positions(db, row, None, [booked])
+
+        initial = (await client.get(url)).json()
+        assert initial["cashBalance"] == 10000 and initial["holdingsValue"] == 4000
+        assert initial["holdings"] == [{
+            **original, "accountValue": {"amount": 4000, "currency": "EUR", "rateDate": day.isoformat()},
+        }]
+        refreshed = await client.post(url + "/refresh", headers=owner[1])
+        assert refreshed.status_code == 200
+        updated = refreshed.json()
+        position = updated["holdings"][0]
+        assert updated["cashBalance"] == 10000 and updated["holdingsValue"] == 4800
+        assert (position["currency"], position["quote"], position["costBasis"]) == ("USD", "60", "40.00")
+        assert position["marketValue"] == "60.00" and position["unrealizedPnl"] == "20.00"
+
+        saved = await client.put(url + "/" + holding_id, json={
+            "market_symbol": "XYZ", "asset_type": "equity", "quantity": "2", "cost_basis": "40",
+        }, headers=owner[1])
+        assert saved.status_code == 200
+        assert saved.json()["marketValue"] == "120.00" and saved.json()["currency"] == "USD"
+        edited = (await client.get(url)).json()
+        assert edited["cashBalance"] == 10000 and edited["holdingsValue"] == 9600
+        assert (await client.delete(url + "/" + holding_id, headers=owner[1])).status_code == 204
+        assert (await client.get(url)).json()["cashBalance"] == 10000
+
+
 def test_finnhub_market_lookup_quotes_and_company_profile(monkeypatch):
     from daymark import market_prices
 
