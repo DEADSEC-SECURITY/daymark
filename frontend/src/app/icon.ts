@@ -1,7 +1,7 @@
 import {
   LucideArrowLeftRight, LucideArrowRight, LucideBookOpen, LucideBriefcaseBusiness,
   LucideBusFront, LucideCalendarDays, LucideCheck, LucideInbox, LucideTarget, LucideChartColumn, LucideChartNoAxesCombined, LucideChevronDown, LucideChevronLeft, LucideChevronRight, LucideChevronsLeft, LucideChevronsRight, LucideCoffee,
-  LucideCopy, LucideCreditCard, LucideFlag, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMenu, LucideMove, LucidePencil,
+  LucideCopy, LucideCreditCard, LucideFileText, LucideFlag, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMenu, LucideMove, LucidePaperclip, LucidePencil,
   LucidePiggyBank, LucidePlus, LucideSearch, LucideSettings, LucideShoppingCart, LucideSplit, LucideTramFront,
   LucideTrash2, LucideTrendingUp, LucideUsersRound, LucideUtensils, LucideWallet, LucideX, LucideZap,
   provideLucideConfig, provideLucideIcons,
@@ -52,6 +52,8 @@ const icons = {
   delete: LucideTrash2,
   flag: LucideFlag,
   split: LucideSplit,
+  paperclip: LucidePaperclip,
+  'file-text': LucideFileText,
 };
 
 export type IconName = keyof typeof icons;

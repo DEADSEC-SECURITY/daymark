@@ -84,6 +84,7 @@ export default class Debts {
   readonly personChoice = signal<Person | null>(null);
   readonly pickerOpen = signal(false);
   readonly shareWithPerson = signal(false);
+  readonly direction = signal<Direction>('lent');
   readonly documentToRemove = signal('');
   readonly pendingDocuments = signal<PendingDocument[]>([]);
   readonly documentsSaving = signal(false);
@@ -165,6 +166,18 @@ export default class Debts {
     return currencyNames.of(currency) ?? currency;
   }
 
+  initials(name: string): string {
+    return name.trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join('');
+  }
+
+  repaidShare(debt: Debt): number {
+    return debt.principal > 0 ? Math.min(100, Math.max(0, (debt.principal - debt.principalOutstanding) * 100 / debt.principal)) : 0;
+  }
+
+  detailContext(debt: Debt): string {
+    return 'Personal loan' + (debt.ownerProfileId ? ' · shared by ' + debt.counterparty : debt.shared ? ' · shared with ' + debt.counterparty : '');
+  }
+
   rowKey(entry: Debt): string {
     return entry.ownerProfileId ? entry.ownerProfileId + '/' + entry.id : entry.id;
   }
@@ -208,6 +221,7 @@ export default class Debts {
     this.personChoice.set(this.people.data()?.find(person => person.id === entry?.personId) ?? null);
     this.personSearch.set(entry?.counterparty ?? '');
     this.shareWithPerson.set(entry?.shared ?? false);
+    this.direction.set(entry?.direction ?? 'lent');
     this.pickerOpen.set(false);
     this.editor.set(entry ?? {
       id: crypto.randomUUID(), counterparty: '', currency: 'USD', direction: 'lent', principal: 0, outstanding: 0,

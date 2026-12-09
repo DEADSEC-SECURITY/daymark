@@ -1,5 +1,5 @@
 @if (id()) {
-  <a class="goal-back" routerLink="/goals"><svg lucideIcon="arrow-right"></svg>All savings goals</a>
+  <a class="goal-back" routerLink="/goals"><svg lucideIcon="chevron-left"></svg>All savings goals</a>
   @if (details.data(); as goal) {
     <daymark-page-title [title]="goal.name" context="Savings goal">
       @if (store.isOwner()) {
@@ -9,8 +9,9 @@
     @if (resource.status()) { <p role="status" class="status-note">{{ resource.status() }}</p> }
 
     <div class="goal-overview">
-      <section class="panel goal-summary" aria-label="Goal progress">
-        <div class="goal-progress-label"><span>Saved for this goal</span><span>{{ percent(goal) }}% funded</span></div>
+      <section class="panel goal-summary" aria-labelledby="goal-progress-title">
+        <div class="goal-progress-label"><h2 id="goal-progress-title">Saved for this goal</h2>
+          <span class="pill" [class.done]="!remaining(goal)">{{ percent(goal) }}% funded</span></div>
         <div class="goal-hero-amount">{{ readout.label(goal.saved, goal.currency, goal.asOf) }}</div>
         <progress class="goal-progress" [value]="percent(goal)" max="100" [attr.aria-label]="goal.name + ' progress'"></progress>
         <dl class="goal-summary-facts">
@@ -20,10 +21,10 @@
         </dl>
       </section>
 
-      <section class="panel goal-estimate" aria-label="Estimated completion">
-        <svg lucideIcon="calendar" aria-hidden="true"></svg>
-        <h2>Estimated completion</h2>
+      <section class="panel goal-estimate" aria-labelledby="goal-estimate-title">
+        <h2 id="goal-estimate-title">Estimated completion</h2>
         <strong>{{ forecastLabel(goal.forecast) }}</strong>
+        @if (pace(goal); as note) { <span class="pill" [class.notice]="note.late" [class.done]="!note.late">{{ note.text }}</span> }
         @if (goal.forecast.status === 'estimated') {
           <p class="secondary">About {{ goal.forecast.monthsRemaining }} {{ goal.forecast.monthsRemaining === 1 ? 'month' : 'months' }}
             at {{ readout.label(goal.forecast.monthlyRate ?? 0, goal.currency, goal.asOf) }} per month.</p>
@@ -40,6 +41,7 @@
       </section>
     </div>
 
+    <div class="goal-columns">
     <section class="panel goals-section" aria-labelledby="goal-history-title">
       <div class="panel-heading">
         <div><h2 id="goal-history-title">Contribution history</h2><p class="secondary">{{ historyCaption(goal) }}</p></div>
@@ -85,26 +87,27 @@
       @if (goal.fundingGap) {
         <p class="status-note">A funding account is unavailable or has fallen below its allocations.</p>
       }
-      <ul class="workflow-list goal-funding">
+      <ul class="goal-funding">
         @for (account of goal.funding; track account.id) {
           <li>
-            <span class="funding-icon" aria-hidden="true"><svg lucideIcon="accounts"></svg></span>
-            <span class="funding-name">
-              <strong>{{ account.name }}</strong><small>{{ account.institution ?? 'Account unavailable' }}</small>
+            <span class="account-symbol" aria-hidden="true"><svg lucideIcon="accounts"></svg></span>
+            <span class="account-name">
+              <strong>{{ account.name }}</strong>
+              <small>{{ account.institution ?? 'Account unavailable' }} · {{ account.mode === 'balance' ? 'Full balance' : 'Fixed amount' }}</small>
             </span>
-            <small>{{ account.mode === 'balance' ? 'Full balance' : 'Fixed amount' }}</small>
             <strong class="funding-amount">{{ account.mode === 'balance' && account.balance === null ? 'Unavailable' : readout.label(account.amount, goal.currency, goal.asOf) }}</strong>
           </li>
         } @empty { <li class="empty">Link an account to include its balance in this goal.</li> }
       </ul>
     </section>
+    </div>
   } @else if (details.error()) {
     <p role="alert" class="form-error">{{ details.error() }} <button class="text-action" type="button" (click)="details.load()">Retry</button></p>
   } @else if (store.live) {
     <p class="empty" role="status">Loading goal…</p>
   }
 } @else {
-  <daymark-page-title title="Savings goals" context="Track what you’re saving for and when you might get there.">
+  <daymark-page-title title="Savings goals">
     @if (store.live && store.isOwner()) {
       <button class="button primary" type="button" (click)="open()"><svg lucideIcon="plus"></svg>Add goal</button>
     }
@@ -116,13 +119,28 @@
   @if (resource.loading() && !resource.data()) {
     <p class="empty" role="status">Loading goals…</p>
   } @else if (resource.data()?.length) {
+    @if (summary(); as total) {
+      <dl class="stat-tiles">
+        <div><dt>Saved across goals</dt><dd>{{ readout.label(total.saved, total.currency) }}</dd>
+          <dd class="note">of {{ readout.label(total.target, total.currency) }} in targets</dd></div>
+        <div><dt>Still to save</dt><dd>{{ readout.label(total.remaining, total.currency) }}</dd>
+          <dd class="note">across {{ total.open }} open {{ total.open === 1 ? 'goal' : 'goals' }}</dd></div>
+        @if (total.gaps.length) {
+          <div class="notice"><dt>Needs attention</dt><dd>{{ total.gaps.length }} {{ total.gaps.length === 1 ? 'goal' : 'goals' }}</dd>
+            <dd class="note">{{ total.gaps.length === 1 ? total.gaps[0] + ' has a funding gap' : 'Funding accounts need a look' }}</dd></div>
+        }
+      </dl>
+    }
     <ul class="goals-grid" aria-label="Savings goals">
       @for (goal of resource.data(); track goal.id) {
         <li>
           <a class="panel goal-card" [routerLink]="['/goals', goal.id]">
             <div class="goal-card-head">
-              <span class="funding-icon" aria-hidden="true"><svg lucideIcon="goal"></svg></span>
-              <h2>{{ goal.name }}</h2><svg class="goal-card-arrow" lucideIcon="arrow-right" aria-hidden="true"></svg>
+              <span class="account-symbol" aria-hidden="true"><svg lucideIcon="goal"></svg></span>
+              <h2>{{ goal.name }}</h2>
+              @if (goal.fundingGap) { <span class="pill notice">Check funding</span> }
+              @else if (!remaining(goal)) { <span class="pill done">Goal reached</span> }
+              @else { <span class="pill">{{ percent(goal) }}%</span> }
             </div>
             <div class="goal-card-balance">
               <strong>{{ readout.label(goal.saved, goal.currency) }}</strong>
@@ -130,20 +148,17 @@
             </div>
             <progress class="goal-progress" [value]="percent(goal)" max="100" [attr.aria-label]="goal.name + ' progress'"></progress>
             <div class="goal-card-progress">
-              <span>{{ goal.fundingGap ? 'Check funding' : remaining(goal) ? readout.label(remaining(goal), goal.currency) + ' left' : 'Goal reached' }}</span>
-              <span>{{ percent(goal) }}%</span>
+              <strong>{{ remaining(goal) ? readout.label(remaining(goal), goal.currency) + ' left' : 'Fully funded' }}</strong>
+              <span>{{ goal.deadline ? date(goal.deadline) : 'No target date' }}</span>
             </div>
-            <div class="goal-card-foot">
-              <span><svg lucideIcon="accounts"></svg>{{ goal.funding.length ? goal.funding.length + (goal.funding.length === 1 ? ' account' : ' accounts') : 'No linked accounts' }}</span>
-              @if (goal.deadline) { <span><svg lucideIcon="calendar"></svg>{{ date(goal.deadline) }}</span> }
-            </div>
+            <p class="goal-card-foot">{{ goal.funding.length ? goal.funding.length + (goal.funding.length === 1 ? ' account' : ' accounts') : 'No linked accounts' }}</p>
           </a>
         </li>
       }
     </ul>
   } @else if (!resource.error()) {
     <section class="panel goal-empty">
-      <span class="funding-icon" aria-hidden="true"><svg lucideIcon="goal"></svg></span>
+      <span class="account-symbol large" aria-hidden="true"><svg lucideIcon="goal"></svg></span>
       <h2>{{ store.live ? 'No savings goals yet' : 'Savings goal preview' }}</h2>
       <p class="secondary">{{ store.live ? 'Create a goal to track savings across one or more accounts.' : 'Sign in to track savings goals and link your accounts.' }}</p>
       @if (store.live && store.isOwner()) {
@@ -154,7 +169,7 @@
 }
 
 @if (editor(); as goal) {
-  <daymark-modal [title]="goal.id ? 'Edit savings goal' : 'Add savings goal'" [wide]="true"
+  <daymark-modal [title]="goal.id ? 'Edit savings goal' : 'Add savings goal'" [wide]="true" [context]="editorContext(goal)"
     (dismissed)="!resource.saving() && editor.set(null)">
     <form #formElement class="goal-editor" (submit)="save($event, formElement, goal)">
       <div class="goal-editor-content">
@@ -174,13 +189,15 @@
           @if (currencies().length > 1) {
             <fieldset class="goal-currencies">
               <legend>Currency</legend>
-              @for (code of currencies(); track code) {
-                <button type="button" [attr.aria-pressed]="currency() === code" (click)="currency.set(code)">{{ code }}</button>
-              }
+              <div class="segments">
+                @for (code of currencies(); track code) {
+                  <button type="button" [attr.aria-pressed]="currency() === code" (click)="currency.set(code)">{{ code }}</button>
+                }
+              </div>
             </fieldset>
           }
           <label class="workflow-field">
-            <span class="goal-field-caption">Target date <small>Optional</small></span>
+            <span>Target date <small>· Optional</small></span>
             <input name="deadline" type="date" [value]="goal.deadline ?? ''">
           </label>
         </section>
@@ -188,7 +205,7 @@
         <section class="goal-editor-funding" aria-labelledby="goal-account-heading">
           <div class="goal-edit-section-head">
             <h3 id="goal-account-heading">Funding accounts</h3>
-            @if (selectedCount()) { <span>{{ selectedCount() }} linked</span> }
+            @if (selectedCount()) { <span class="pill done">{{ selectedCount() }} linked</span> }
           </div>
           <p class="goal-editor-hint">Choose the accounts that count toward this goal.</p>
           <ul class="goal-account-options">
@@ -206,7 +223,7 @@
                     <small>{{ account.institution }}@if (account.mask) { · •••• {{ account.mask }} }</small>
                   </span>
                   @if (choice.dedicated; as existing) {
-                    <small class="goal-account-meta">Linked to {{ existing.name }}</small>
+                    <span class="pill">Linked to {{ existing.name }}</span>
                   } @else {
                     <span class="goal-account-meta">
                       @if (account.balance === null) {
@@ -259,22 +276,22 @@
           </ul>
         </section>
       </div>
-      <footer class="modal-footer">
+      <footer class="modal-footer" [class.removing]="confirmRemove()">
         @if (editorError() || resource.error()) {
           <p class="form-error goal-editor-error" role="alert">{{ editorError() || resource.error() }}</p>
         }
         @if (confirmRemove()) {
-          <p class="goal-delete-note">Remove this goal and its recorded contributions?</p>
-          <div class="modal-actions">
-            <button class="button" type="button" [disabled]="resource.saving()" (click)="confirmRemove.set(false)">Keep goal</button>
-            <button class="button danger" type="button" [disabled]="resource.saving()" (click)="remove(goal)">Remove goal</button>
+          <div class="modal-actions goal-remove-confirm" role="alert">
+            <strong>Remove this goal and its recorded contributions?</strong>
+            <span class="inline-actions">
+              <button class="button" type="button" [disabled]="resource.saving()" (click)="confirmRemove.set(false)">Keep goal</button>
+              <button class="button danger" type="button" [disabled]="resource.saving()" (click)="remove(goal)">Remove goal</button>
+            </span>
           </div>
         } @else {
           <div class="modal-actions">
             @if (goal.id) {
-              <button class="text-action goal-delete" type="button" [disabled]="resource.saving()" (click)="confirmRemove.set(true)">
-                <svg lucideIcon="delete"></svg>Remove goal
-              </button>
+              <button class="text-action danger-action modal-secondary" type="button" [disabled]="resource.saving()" (click)="confirmRemove.set(true)">Remove goal</button>
             }
             <button class="button" type="button" [disabled]="resource.saving()" (click)="editor.set(null)">Cancel</button>
             <button class="button primary" type="submit" [disabled]="resource.saving()">Save goal</button>

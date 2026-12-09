@@ -6,18 +6,20 @@ import { PreviewStore } from './preview-store';
   selector: 'daymark-data-settings',
   imports: [MonarchImport],
   template: `
-    <section class="panel settings-panel" aria-labelledby="settings-data">
+    <section class="panel settings-card settings-data" aria-labelledby="settings-data">
       <header class="panel-heading settings-heading">
-        <h2 id="settings-data">Data</h2>
+        <div>
+          <h2 id="settings-data">Import history</h2>
+          @if (!store.live) { <p class="secondary">Import history is available in a connected Daymark installation.</p> }
+          @else if (store.profile().accounts.length) { <p class="secondary">Import transactions or balance history from a Monarch CSV.</p> }
+          @else { <p class="secondary">Connect an account before importing history.</p> }
+        </div>
         @if (store.live) {
-          <button class="button" type="button" [disabled]="!store.profile().accounts.length"
-            (click)="importProfile.set(store.activeId())">Import history</button>
+          <button class="button primary" type="button" [disabled]="!store.profile().accounts.length"
+            (click)="importProfile.set(store.activeId())">Import from Monarch</button>
         }
       </header>
-      @if (!store.live) { <p class="secondary">Import history is available in a connected Daymark installation.</p> }
-      @else if (store.profile().accounts.length) { <p class="secondary">Import transactions or balance history from a Monarch CSV.</p> }
-      @else { <p class="secondary">Connect an account before importing history.</p> }
-      @if (importNote()?.profile === store.activeId()) { <p class="change-status" role="status">{{ importNote()?.message }}</p> }
+      @if (importNote()?.profile === store.activeId()) { <p class="status-note" role="status">{{ importNote()?.message }}</p> }
     </section>
     @if (importProfile() === store.activeId()) {
       <daymark-monarch-import (closed)="importProfile.set(null)" (imported)="imported($event)" />

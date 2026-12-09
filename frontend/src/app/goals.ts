@@ -88,6 +88,16 @@ export default class Goals {
   });
 
   readonly readout = inject(CurrencyReadout);
+  readonly summary = computed(() => {
+    const goals = this.resource.data() ?? [];
+    const currency = goals[0]?.currency;
+    if (goals.length < 2 || goals.some(goal => goal.currency !== currency)) return null;
+    const open = goals.filter(goal => goal.saved < goal.target);
+    return {currency, saved: goals.reduce((sum, goal) => sum + goal.saved, 0),
+      target: goals.reduce((sum, goal) => sum + goal.target, 0),
+      remaining: open.reduce((sum, goal) => sum + goal.target - goal.saved, 0), open: open.length,
+      gaps: goals.filter(goal => goal.fundingGap).map(goal => goal.name)};
+  });
 
   constructor() {
     effect(() => {
@@ -136,6 +146,20 @@ export default class Goals {
       case 'funding-gap': return 'Check funding accounts';
       default: return 'More history needed';
     }
+  }
+
+  pace(goal: GoalDetail): {late: boolean; text: string} | null {
+    const expected = goal.forecast.expectedOn;
+    if (!expected || !goal.deadline) return null;
+    const count = (value: string) => +value.slice(0, 4) * 12 + +value.slice(5, 7);
+    const months = count(expected) - count(goal.deadline);
+    if (!months) return {late: false, text: 'In line with your target date'};
+    const span = Math.abs(months) + (Math.abs(months) === 1 ? ' month' : ' months');
+    return {late: months > 0, text: span + (months > 0 ? ' after' : ' ahead of') + ' your target date'};
+  }
+
+  editorContext(goal: Goal): string {
+    return goal.id ? goal.name + ' · ' + money(goal.saved, false, goal.currency) + ' of ' + money(goal.target, false, goal.currency) + ' saved' : '';
   }
 
   historyCaption(goal: GoalDetail): string {

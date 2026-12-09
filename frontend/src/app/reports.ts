@@ -11,6 +11,7 @@ import { chartKey, monthlyTrend, sampleReport, type Report, type ReportFilters, 
 import { Modal, PageTitle } from './ui';
 import { dateKey, dayLabel, errorText, WorkflowResource } from './workflow-tools';
 
+const rangeMessage = 'Choose a date range of up to two years.';
 const allModes = [
   {key: 'cash-flow', label: 'Cash Flow'},
   {key: 'spending', label: 'Spending'},
@@ -62,6 +63,12 @@ export default class Reports {
   readonly changedFilters = computed(() => JSON.stringify(this.filters()) !== JSON.stringify(this.applied()));
   readonly loading = signal(false);
   readonly error = signal('');
+  readonly rangeError = computed(() => this.error() === rangeMessage);
+  private readonly shareFlow = computed<Flow>(() => this.mode() === 'income' ? 'income' : 'spending');
+  private readonly shareTotal = computed(() => {
+    const flow = this.shareFlow();
+    return (this.report()?.rows ?? []).reduce((sum, row) => sum + Math.max(row[flow], 0), 0);
+  });
   private revision = 0;
   readonly visibleTotal = computed(() => this.report()?.current[this.selectedFlow() ?? 'net'] ?? 0);
   readonly previousTotal = computed(() => this.report()?.previous[this.selectedFlow() ?? 'net'] ?? 0);
@@ -167,7 +174,7 @@ export default class Reports {
     try {
       const days = (Date.parse(filters.end) - Date.parse(filters.start)) / 86_400_000;
       if (!(days >= 0 && days <= 730) || filters.start < '1900-01-01' || filters.end > '2200-12-31') {
-        throw new Error('Choose a date range of up to two years.');
+        throw new Error(rangeMessage);
       }
       const body = {...filters, currency: this.store.configuredCurrency(), convert_currency: true};
       const value = this.store.live ? await this.store.api.profile<Report>(profile, 'POST', '/reports/query', body)
@@ -199,6 +206,35 @@ export default class Reports {
     if (group === 'merchant') return key ?? 'Unknown merchant';
     if (group === 'account') return this.store.profile().accounts.find(account => account.id === key)?.name ?? 'Account';
     return key ? this.categoryName(key) : 'Uncategorized';
+  }
+
+  shareLabel(): string { return this.shareFlow() === 'income' ? 'Share of income' : 'Share of spending'; }
+
+  share(row: {income: number; spending: number}): number {
+    const total = this.shareTotal();
+    return total > 0 ? Math.max(row[this.shareFlow()], 0) / total : 0;
+  }
+
+  percent(value: number): string {
+    return new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 1}).format(value);
+  }
+
+  rowGroup(key: string | null): string {
+    if (this.applied()?.group !== 'category') return '';
+    const parent = this.categoryEntry(key)?.parentId;
+    return parent ? this.categoryEntry(parent)?.name ?? '' : '';
+  }
+
+  rowName(key: string | null): string {
+    return this.rowGroup(key) ? this.categoryEntry(key)?.name ?? this.rowLabel(key) : this.rowLabel(key);
+  }
+
+  describe(draft: SavedReport): string {
+    const mode = draft.presentation?.mode ?? 'cash-flow';
+    const chart = chartsByMode[mode].find(type => type === draft.presentation?.chart) ?? chartsByMode[mode][0];
+    return [allModes.find(entry => entry.key === mode)?.label,
+      dayLabel(draft.filters.start, this.dateFormat) + ' – ' + dayLabel(draft.filters.end, this.dateFormat),
+      chartNames[chart]].join(' · ');
   }
 
   private entries(metric: Flow): ChartDatum[] {
