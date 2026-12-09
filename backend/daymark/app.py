@@ -28,7 +28,7 @@ from .ledger import account_json, category_json, find_category, remember, rule_j
 from .mcp_actions import TOOL_SCOPE_KEY, DelegatedAction, McpAccess
 from .mcp_server import create_mcp
 from .plaid import Plaid, PlaidError
-from .reporting_ledger import effective_ledger, income_part, valid_split_ids
+from .reporting_ledger import effective_category, effective_ledger, income_part, valid_split_ids
 from .security import COOKIE_NAME, SESSION_HOURS, create_oauth, create_session, csrf_token, digest, is_admin_session, oidc_claims, require_csrf, require_profile, signed_in
 
 
@@ -272,6 +272,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             conditions.append(merchant_name == exact_merchant)
         choices = select(Category.id).where(Category.profile_id == profile_id,
                                            or_(Category.id == category, Category.parent_id == category))
+        ledger_category = effective_category()
         if posted_only or flow:
             ledger = effective_ledger(profile_id, start or date.min, end or date.max, currency or None)
             parts = (select(ledger.c.transaction_id).outerjoin(Category, and_(
@@ -286,22 +287,23 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             conditions.append(Transaction.id.in_(parts))
         elif category:
             split_ids = valid_split_ids(profile_id)
-            primary = Transaction.category_id.is_(None) if category == "uncategorized" else Transaction.category_id.in_(choices)
+            linked = Transaction.refund_category_id.is_not(None)
+            primary = ledger_category.is_(None) if category == "uncategorized" else ledger_category.in_(choices)
             split = select(TransactionSplit.transaction_id).where(
                 TransactionSplit.profile_id == profile_id, TransactionSplit.category_id.in_(choices),
                 TransactionSplit.transaction_id.in_(split_ids),
             )
-            conditions.append(or_(primary & Transaction.id.not_in(split_ids), Transaction.id.in_(split)))
+            conditions.append(or_(primary & (linked | Transaction.id.not_in(split_ids)), ~linked & Transaction.id.in_(split)))
         if query.strip():
             query = query.strip()
             common = [Transaction.merchant.icontains(query, autoescape=True), Transaction.merchant_override.icontains(query, autoescape=True), Transaction.description.icontains(query, autoescape=True),
                 Transaction.account_id.in_(select(Account.id).where(Account.profile_id == profile_id, or_(
                     Account.nickname.icontains(query, autoescape=True), Account.name.icontains(query, autoescape=True)))),
-                Transaction.category_id.in_(select(Category.id).where(Category.profile_id == profile_id, Category.name.icontains(query, autoescape=True)))]
+                ledger_category.in_(select(Category.id).where(Category.profile_id == profile_id, Category.name.icontains(query, autoescape=True)))]
             if include_private:
                 common.append(cast(Transaction.tags, Text).icontains(query, autoescape=True))
             if query.lower() in "uncategorized":
-                common.append(Transaction.category_id.is_(None))
+                common.append(ledger_category.is_(None))
             conditions.append(or_(*common))
         if month:
             try:
@@ -512,6 +514,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         row = db.scalar(select(Transaction).where(Transaction.profile_id == profile_id, Transaction.id == transaction_id))
         if not row:
             raise HTTPException(404, "Transaction not found")
+        if row.refund_category_id is not None:
+            raise HTTPException(422, "Change the category on the original purchase for this linked refund.")
         if body.category_id:
             find_category(db, profile_id, body.category_id, assignable=True)
         row.category_id = body.category_id

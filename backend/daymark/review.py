@@ -29,7 +29,8 @@ class SplitInput(BaseModel):
 def needs_review_condition():
     return or_(Transaction.review_status == "needs_review", and_(
         Transaction.review_status.is_(None), Transaction.pending.is_(False),
-        Transaction.category_id.is_(None), ~Transaction.splits.any(),
+        or_(Transaction.refund_category_id == "", and_(Transaction.refund_category_id.is_(None),
+                                                      Transaction.category_id.is_(None), ~Transaction.splits.any())),
     ))
 
 
@@ -71,8 +72,11 @@ def mount_review_routes(app, Database, ReadUser, WriteUser):
         if not changes:
             raise HTTPException(422, "Choose a transaction change")
         rows = owned_rows(db, profile_id, body.ids)
-        if "category_id" in changes and body.category_id:
-            find_category(db, profile_id, body.category_id, assignable=True)
+        if "category_id" in changes:
+            if any(row.refund_category_id is not None for row in rows):
+                raise HTTPException(422, "Change the category on the original purchase for linked refunds.")
+            if body.category_id:
+                find_category(db, profile_id, body.category_id, assignable=True)
         tags = normalized_tags(body.tags) if "tags" in changes else None
         for row in rows:
             if "review_status" not in changes and needs_review(row):
@@ -92,6 +96,8 @@ def mount_review_routes(app, Database, ReadUser, WriteUser):
     def save_splits(profile_id: str, transaction_id: str, body: SplitInput, db: Database, user: WriteUser):
         require_profile(db, user, profile_id, owner=True, lock=True)
         row = owned_rows(db, profile_id, [transaction_id])[0]
+        if row.refund_category_id is not None:
+            raise HTTPException(422, "A linked refund uses the category from its original purchase.")
         if body.parts:
             if len(body.parts) < 2 or sum(part.amount for part in body.parts) != row.amount:
                 raise HTTPException(422, "Split amounts must add up to the transaction total")

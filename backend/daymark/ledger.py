@@ -107,9 +107,9 @@ def provider_categories(db, profile_id):
 
 
 def needs_review(row):
-    return row.review_status == "needs_review" or (
-        row.review_status is None and not row.pending and row.category_id is None and not row.splits
-    )
+    uncategorized = (row.refund_category_id == "" if row.refund_category_id is not None
+                     else row.category_id is None and not row.splits)
+    return row.review_status == "needs_review" or (row.review_status is None and not row.pending and uncategorized)
 
 
 def rule_matches(rule, transaction):
@@ -380,11 +380,15 @@ def account_json(account, item):
 
 
 def transaction_json(row, *, include_import_details=False, conversion=None):
+    refund_category = row.refund_category_id
     data = {"id": row.id, "accountId": row.account_id, "merchant": row.merchant_override or row.merchant, "description": row.description,
             "amount": row.amount, "currency": row.currency, "date": row.date.isoformat(),
             "categoryId": row.category_id, "categorySource": row.category_source, "categoryReason": row.category_reason,
             "pending": row.pending, "transfer": row.transfer}
-    data["splits"] = [{"categoryId": part.category_id, "amount": part.amount} for part in row.splits]
+    if refund_category is not None:
+        data.update(categoryId=refund_category or None, categorySource="refund", categoryReason=None, splits=[])
+    else:
+        data["splits"] = [{"categoryId": part.category_id, "amount": part.amount} for part in row.splits]
     if include_import_details:
         data.update({"originalMerchant": row.merchant, "merchantOverride": row.merchant_override,
                      "reviewStatus": "needs_review" if needs_review(row) else row.review_status,

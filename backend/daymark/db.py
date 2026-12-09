@@ -2,8 +2,8 @@ from datetime import date as DateValue
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, String, Text, UniqueConstraint, create_engine, event, false, text, true
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, String, Text, UniqueConstraint, and_, case, create_engine, event, false, func, select, text, true
+from sqlalchemy.orm import DeclarativeBase, Mapped, column_property, mapped_column, relationship, sessionmaker
 
 
 MANUAL_SOURCE = "manual"
@@ -285,6 +285,38 @@ class RefundMatch(Base):
         Index("uq_refund_matches_linked_credit", "profile_id", "credit_id", unique=True,
               postgresql_where=text("state <> 'dismissed'"), sqlite_where=text("state <> 'dismissed'")),
     )
+
+
+def linked_refund_category():
+    credit = Transaction.__table__
+    purchase = credit.alias("refund_purchase")
+    match = RefundMatch.__table__
+    categories = Category.__table__
+    purchase_category = categories.alias("refund_purchase_category")
+    credit_category = categories.alias("refund_credit_category")
+    # An empty string means the linked purchase is uncategorized. NULL means there is no active link.
+    category_id = (
+        select(func.coalesce(purchase.c.category_id, ""))
+        .select_from(match)
+        .join(purchase, and_(purchase.c.id == match.c.expense_id, purchase.c.profile_id == match.c.profile_id))
+        .outerjoin(purchase_category, and_(purchase_category.c.id == purchase.c.category_id,
+                                           purchase_category.c.profile_id == purchase.c.profile_id))
+        .outerjoin(credit_category, and_(credit_category.c.id == credit.c.category_id,
+                                         credit_category.c.profile_id == credit.c.profile_id))
+        .where(match.c.profile_id == credit.c.profile_id, match.c.credit_id == credit.c.id,
+               match.c.state != "dismissed", purchase.c.amount < 0, purchase.c.pending.is_(False),
+               purchase.c.transfer.is_(False), purchase.c.currency == credit.c.currency,
+               func.coalesce(purchase_category.c.kind != "transfer", true()),
+               func.coalesce(credit_category.c.kind != "transfer", true()),
+               (match.c.state == "confirmed") | and_(purchase.c.account_id == credit.c.account_id,
+                                                      purchase.c.date <= credit.c.date))
+        .correlate(credit).scalar_subquery()
+    )
+    eligible_credit = and_(credit.c.amount > 0, credit.c.pending.is_(False), credit.c.transfer.is_(False))
+    return case((eligible_credit, category_id))
+
+
+Transaction.refund_category_id = column_property(linked_refund_category())
 
 
 class TransactionSplit(Base):

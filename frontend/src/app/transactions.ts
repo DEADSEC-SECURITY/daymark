@@ -183,7 +183,7 @@ function validMonth(value: string): boolean {
           }
           <dl class="detail-facts">
             <div><dt>Category</dt><dd>
-              @if (store.isOwner() && !editing()) {
+              @if (store.isOwner() && row.categorySource !== 'refund' && !editing()) {
                 <button type="button" class="button category-button" [attr.aria-label]="'Change category, currently ' + categoryText"
                   (click)="startCategoryEdit(row.categoryId)">
                   <daymark-category-symbol [category]="categoryEntry(row.categoryId)" />{{ categoryText }}<svg lucideIcon="chevron-down"></svg>
@@ -211,12 +211,14 @@ function validMonth(value: string): boolean {
             </p>
           } @else if (row.categorySource === 'provider') {
             <p class="category-reason secondary">Automatically assigned using Plaid’s category.</p>
+          } @else if (row.categorySource === 'refund') {
+            <p class="category-reason secondary">Uses the original purchase’s category.</p>
           } @else if (row.categoryReason) {
             <p class="category-reason secondary">Matched “{{ row.categoryReason }}”.</p>
           } @else if (row.categorySource === 'manual') {
             <p class="category-reason secondary">Set manually</p>
           }
-          @if (store.isOwner() && editing()) {
+          @if (store.isOwner() && row.categorySource !== 'refund' && editing()) {
               <form class="category-edit" data-defer-pwa-update (submit)="saveCategory($event, row.id, categoryChoice(), remember())">
                 <label class="select-field"><span class="sr-only">Assign category</span>
                   <daymark-select>
@@ -330,7 +332,7 @@ export default class Transactions {
     let received = 0;
     for (const row of included) {
       const amount = converted && row.currency !== target ? row.displayValue!.amount : row.amount;
-      if (amount < 0) spent -= amount;
+      if (amount < 0 || row.categorySource === 'refund') spent -= amount;
       else received += amount;
     }
     return {label, flows: {spent, received, net: received - spent, currency: converted ? target : [...currencies][0]}};
@@ -540,6 +542,8 @@ export default class Transactions {
     };
     this.history.update(page => page && ({...page, rows: page.rows.map(apply)}));
     this.linkedRow.update(entry => entry && ({...entry, row: apply(entry.row)}));
+    void this.loadHistory();
+    void this.store.refresh();
   }
 
   clearReportFilter(): void {
@@ -569,6 +573,7 @@ export default class Transactions {
       this.history.update(page => page && ({ ...page, rows: page.rows.map(row => row.id === id
         ? { ...row, ...patch } : row) }));
       this.linkedRow.update(entry => entry?.row.id === id ? {...entry, row: {...entry.row, ...patch}} : entry);
+      void this.loadHistory();
     }
     this.editing.set(false);
   }
