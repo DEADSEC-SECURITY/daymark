@@ -48,6 +48,7 @@ export class DebtPayoff {
     scheduled: this.rows().reduce((sum, row) => sum + (this.ready(row) ? row.planned ?? row.minimum ?? 0 : 0), 0),
     ready: this.rows().filter(row => this.ready(row)).length,
   }));
+  readonly pending = computed(() => this.rows().filter(row => this.rowState(row) === 'Needs payoff details').length);
   readonly editor = signal<Liability | null>(null);
   readonly adding = signal(false);
   readonly comparison = signal<Comparison | null>(null);
@@ -103,6 +104,12 @@ export class DebtPayoff {
   ready(row: Liability): boolean {
     return !row.excluded && (row.balance ?? 0) > 0 && row.aprBps !== null
       && (row.minimum !== null || row.planned !== null);
+  }
+
+  terms(row: Liability): string {
+    const payment = row.planned ?? row.minimum;
+    return (row.aprBps === null ? 'No APR set' : row.aprBps / 100 + '% APR') + ' · '
+      + (payment === null ? 'no payment set' : this.figure(payment) + ' a month');
   }
 
   rowState(row: Liability): string {

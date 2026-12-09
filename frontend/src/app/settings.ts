@@ -8,21 +8,19 @@ import { FormSelect } from './form-select';
   selector: 'daymark-settings',
   imports: [PageTitle, FormSelect, RouterLink, RouterLinkActive, RouterOutlet],
   template: `
-    <daymark-page-title title="Settings" [context]="store.profile().name + ' · Finance profile'" />
-    @if (store.currencyDisplay(); as display) {
-      <section class="panel settings-panel primary-currency-settings" aria-labelledby="primary-currency-label">
-        <label class="workflow-field">
+    <daymark-page-title title="Settings" [context]="store.profile().name + ' · Finance profile'">
+      @if (store.currencyDisplay(); as display) {
+        <label class="workflow-field settings-currency">
           <span id="primary-currency-label">Primary currency</span>
           <daymark-select>
-            <select #currency [value]="display.currency" [disabled]="store.changingCurrency()"
+            <select #currency [value]="display.currency" [disabled]="store.changingCurrency()" aria-describedby="primary-currency-note"
               (change)="store.setCurrencyDisplay(currency.value, display.enabled)">
               @for (code of display.supported; track code) { <option [value]="code">{{ code }}</option> }
             </select>
           </daymark-select>
         </label>
-        <p class="secondary">Use the sidebar switch to see converted amounts. Daymark keeps original currencies and uses the ECB rate for each value’s date.</p>
-      </section>
-    }
+      }
+    </daymark-page-title>
     @if (store.isOwner()) {
       <nav class="settings-nav" aria-label="Settings sections">
         @for (section of sections; track section.path) {
@@ -31,7 +29,10 @@ import { FormSelect } from './form-select';
       </nav>
       <router-outlet />
     } @else {
-      <section class="panel settings-panel"><p>This profile is shared with you for viewing.</p></section>
+      <section class="panel settings-card"><p>This profile is shared with you for viewing.</p></section>
+    }
+    @if (store.currencyDisplay()) {
+      <p class="secondary settings-currency-note" id="primary-currency-note">Use the sidebar switch to see converted amounts. Daymark keeps original currencies and uses the ECB rate for each value’s date.</p>
     }
   `,
 })

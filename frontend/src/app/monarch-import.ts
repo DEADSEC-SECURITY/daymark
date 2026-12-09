@@ -32,104 +32,111 @@ interface ImportResult { imported: number; skipped: number }
   selector: 'daymark-monarch-import',
   imports: [FormSelect, Modal],
   template: `
-    <daymark-modal title="Import from Monarch" (dismissed)="!busy() && closed.emit()">
-      <div class="form-stack monarch-fields">
-        <p class="secondary">Use a transaction or account balance CSV from Monarch. Match the accounts and review any overlaps before importing.</p>
-        <label>Import type
-          <daymark-select>
-            <select #type [value]="kind()" [disabled]="busy()" (change)="changeType(type.value)">
-              <option value="transactions">Transactions</option>
-              <option value="balances">Balance history</option>
-            </select>
-          </daymark-select>
-        </label>
-        <label>Monarch CSV
-          <input type="file" accept=".csv,text/csv" [disabled]="busy()" (change)="loadFile($event)">
-        </label>
-      </div>
-      @if (sources().length) {
-        <section class="import-section form-stack" aria-labelledby="import-mapping">
-          <h3 id="import-mapping">Match accounts</h3>
-          @for (source of sources(); track source) {
-            <label>{{ source || 'Account for this file' }}
-              <daymark-select>
-                <select #target [value]="mapping().get(source) ?? ''" [disabled]="busy()"
-                    (change)="mapAccount(source, target.value)">
-                  <option value="">Choose a Daymark account</option>
-                  @for (account of store.profile().accounts; track account.id) {
-                    <option [value]="account.id">{{ account.name }}@if (account.mask) { · ••{{ account.mask }} } · {{ account.institution }}</option>
-                  }
-                </select>
-              </daymark-select>
+    <daymark-modal title="Import from Monarch" [wide]="true" [context]="store.profile().name + ' · Finance profile'" (dismissed)="!busy() && closed.emit()">
+      <div class="monarch-import">
+        <div class="monarch-body">
+          <div class="monarch-setup workflow-form">
+            <p class="secondary">Use a transaction or account balance CSV from Monarch. Match the accounts and review any overlaps before importing.</p>
+            <div class="workflow-field"><span id="import-type">Import type</span>
+              <div class="segments direction-switch" role="group" aria-labelledby="import-type">
+                <button type="button" [attr.aria-pressed]="kind() === 'transactions'" [disabled]="busy()" (click)="changeType('transactions')">Transactions</button>
+                <button type="button" [attr.aria-pressed]="kind() === 'balances'" [disabled]="busy()" (click)="changeType('balances')">Balance history</button>
+              </div>
+            </div>
+            <label class="workflow-field">Monarch CSV
+              <input type="file" accept=".csv,text/csv" [disabled]="busy()" (change)="loadFile($event)">
             </label>
-          }
-        </section>
-      }
-      @if (review(); as preview) {
-        <section class="import-section" aria-labelledby="import-review">
-          <header class="panel-heading">
-            <h3 id="import-review">Import preview</h3>
-            <daymark-select>
-              <select #view aria-label="Show" [value]="filter()" (change)="setFilter(view.value)">
-                <option value="all">All rows</option>
-                <option value="possible">Possible duplicates</option>
-                <option value="skipped">Skipped rows</option>
-              </select>
-            </daymark-select>
-          </header>
-          <p class="secondary">{{ preview.counts.ready }} ready · {{ preview.counts.possible }} {{ preview.counts.possible === 1 ? 'possible duplicate' : 'possible duplicates' }} ·
-            {{ preview.counts.duplicate + preview.counts.conflict + preview.counts.invalid }} skipped</p>
-          @if (preview.counts.possible) {
-            <p class="secondary">Possible duplicates are skipped unless you select them. Only include a match when it is a separate charge.</p>
-          }
-          <ul class="rule-list import-rows">
-            @for (row of pageRows(); track row.row) {
-              <li>
-                <div class="panel-heading">
-                  <strong>{{ row.merchant || (row.date ? dateLabel(row.date, true) : 'Row ' + row.row) }}</strong>
-                  @if (row.amount !== undefined) { <span class="amount">{{ money(row.amount, kind() === 'transactions', row.currency) }}</span> }
-                </div>
-                <p>{{ labels[row.status] }} · {{ row.reason }}</p>
-                <p class="secondary">Row {{ row.row }}@if (row.date && row.merchant) { · {{ dateLabel(row.date, true) }} }@if (row.account) { · {{ row.account }} }</p>
-                @if (row.unmappedCategory) {
-                  <p class="secondary">No unique Daymark category named {{ row.unmappedCategory }}. The original category is retained.</p>
-                }
-                @if (row.existingBalance !== undefined && row.status === 'conflict') {
-                  <p class="secondary">Existing balance {{ money(row.existingBalance, false, row.existingCurrency) }}</p>
-                }
-                @for (match of row.matches; track match.id) {
-                  <p class="secondary">{{ match.source === 'monarch' ? 'Earlier import' : 'Bank match' }} · {{ match.merchant }}{{ match.pending ? ' · Pending' : '' }}</p>
-                }
-                @if (row.status === 'possible') {
-                  <label class="import-choice">
-                    <input type="checkbox" [value]="row.row" [checked]="included().has(row.row)" [disabled]="busy()" (change)="toggle(row.row, $event)">
-                    Include row {{ row.row }}
+            @if (sources().length) {
+              <section class="workflow-form" aria-labelledby="import-mapping">
+                <h3 id="import-mapping">Match accounts</h3>
+                @for (source of sources(); track source) {
+                  <label class="workflow-field">
+                    <span class="monarch-source">{{ source || 'Account for this file' }}
+                      @if (!mapping().get(source)) { <span class="pill notice">Not matched</span> }</span>
+                    <daymark-select>
+                      <select #target [value]="mapping().get(source) ?? ''" [disabled]="busy()"
+                          (change)="mapAccount(source, target.value)">
+                        <option value="">Choose a Daymark account</option>
+                        @for (account of store.profile().accounts; track account.id) {
+                          <option [value]="account.id">{{ account.name }}@if (account.mask) { · ••{{ account.mask }} } · {{ account.institution }}</option>
+                        }
+                      </select>
+                    </daymark-select>
                   </label>
                 }
-              </li>
-            } @empty { <li class="secondary">No rows in this view.</li> }
-          </ul>
-          @if (filtered().length > pageSize) {
-            <div class="panel-heading import-pagination">
-              <button class="button" type="button" [disabled]="page() === 0" (click)="page.update(previousPage)">Previous</button>
-              <span class="secondary">Page {{ page() + 1 }} of {{ pageCount() }}</span>
-              <button class="button" type="button" [disabled]="page() + 1 >= pageCount()" (click)="page.update(nextPage)">Next</button>
-            </div>
-          }
-        </section>
-      }
-      @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
-      @if (busy()) { <p class="secondary" role="status">Working on the import…</p> }
-      <div class="modal-actions">
-        <button class="button" type="button" (click)="closed.emit()" [disabled]="busy()">Cancel</button>
-        @if (review()) {
-          <button class="button" type="button" (click)="getPreview()" [disabled]="busy()">Refresh preview</button>
-          <button class="button primary" type="button" (click)="save()" [disabled]="busy() || !willImport()">
-            Import {{ willImport() }} {{ willImport() === 1 ? 'row' : 'rows' }}
-          </button>
-        } @else {
-          <button class="button primary" type="button" (click)="getPreview()" [disabled]="busy() || !canPreview()">Preview import</button>
-        }
+              </section>
+            }
+          </div>
+          <section class="monarch-review" aria-labelledby="import-review">
+            <header class="panel-heading">
+              <h3 id="import-review">Import preview</h3>
+              @if (review(); as preview) {
+                <span class="secondary">{{ preview.counts.ready }} ready · {{ preview.counts.possible }} {{ preview.counts.possible === 1 ? 'possible duplicate' : 'possible duplicates' }} ·
+                  {{ preview.counts.duplicate + preview.counts.conflict + preview.counts.invalid }} skipped</span>
+              }
+            </header>
+            @if (review(); as preview) {
+              <div class="segments" role="group" aria-label="Rows to show">
+                <button type="button" [attr.aria-pressed]="filter() === 'all'" (click)="setFilter('all')">All rows</button>
+                <button type="button" [attr.aria-pressed]="filter() === 'possible'" (click)="setFilter('possible')">Possible duplicates</button>
+                <button type="button" [attr.aria-pressed]="filter() === 'skipped'" (click)="setFilter('skipped')">Skipped rows</button>
+              </div>
+              @if (preview.counts.possible) {
+                <p class="secondary">Possible duplicates are skipped unless you select them. Only include a match when it is a separate charge.</p>
+              }
+              <ul class="import-rows">
+                @for (row of pageRows(); track row.row) {
+                  <li [class.possible]="row.status === 'possible'" [class.skipped]="row.status !== 'ready' && row.status !== 'possible'">
+                    @if (row.status === 'possible') {
+                      <input type="checkbox" [value]="row.row" [checked]="included().has(row.row)" [disabled]="busy()"
+                        [attr.aria-label]="'Include row ' + row.row" (change)="toggle(row.row, $event)">
+                    }
+                    <span class="account-name">
+                      <strong>{{ row.merchant || (row.date ? dateLabel(row.date, true) : 'Row ' + row.row) }}</strong>
+                      <small>Row {{ row.row }}@if (row.date && row.merchant) { · {{ dateLabel(row.date, true) }} }@if (row.account) { · {{ row.account }} }</small>
+                      @if (row.status !== 'ready') { <small class="import-reason">{{ row.reason }}</small> }
+                      @if (row.unmappedCategory) {
+                        <small>No unique Daymark category named {{ row.unmappedCategory }}. The original category is retained.</small>
+                      }
+                      @if (row.existingBalance !== undefined && row.status === 'conflict') {
+                        <small>Existing balance {{ money(row.existingBalance, false, row.existingCurrency) }}</small>
+                      }
+                      @for (match of row.matches; track match.id) {
+                        <small>{{ match.source === 'monarch' ? 'Earlier import' : 'Bank match' }} · {{ match.merchant }}{{ match.pending ? ' · Pending' : '' }}</small>
+                      }
+                    </span>
+                    <span class="pill" [class.done]="row.status === 'ready'" [class.notice]="row.status === 'possible'">{{ labels[row.status] }}</span>
+                    @if (row.amount !== undefined) { <span class="amount">{{ money(row.amount, kind() === 'transactions', row.currency) }}</span> }
+                  </li>
+                } @empty { <li class="empty">No rows in this view.</li> }
+              </ul>
+              @if (filtered().length > pageSize) {
+                <div class="panel-heading import-pagination">
+                  <button class="button" type="button" [disabled]="page() === 0" (click)="page.update(previousPage)">Previous</button>
+                  <span class="secondary">Page {{ page() + 1 }} of {{ pageCount() }}</span>
+                  <button class="button" type="button" [disabled]="page() + 1 >= pageCount()" (click)="page.update(nextPage)">Next</button>
+                </div>
+              }
+            } @else {
+              <p class="monarch-placeholder secondary">Choose a file and match its accounts, then preview the import. Rows you can review will appear here.</p>
+            }
+          </section>
+        </div>
+        <footer class="modal-footer">
+          @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
+          @if (busy()) { <p class="secondary" role="status">Working on the import…</p> }
+          <div class="modal-actions">
+            <button class="button modal-secondary" type="button" (click)="closed.emit()" [disabled]="busy()">Cancel</button>
+            @if (review()) {
+              <button class="button" type="button" (click)="getPreview()" [disabled]="busy()">Refresh preview</button>
+              <button class="button primary" type="button" (click)="save()" [disabled]="busy() || !willImport()">
+                Import {{ willImport() }} {{ willImport() === 1 ? 'row' : 'rows' }}
+              </button>
+            } @else {
+              <button class="button primary" type="button" (click)="getPreview()" [disabled]="busy() || !canPreview()">Preview import</button>
+            }
+          </div>
+        </footer>
       </div>
     </daymark-modal>
   `,

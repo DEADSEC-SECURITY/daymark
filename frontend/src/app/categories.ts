@@ -14,12 +14,12 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
   selector: 'daymark-categories',
   imports: [FormSelect, Modal, Icon, CategoryIconPicker, CategorySymbol, NgTemplateOutlet],
   template: `
-    <section class="panel settings-panel" aria-labelledby="settings-categories">
+    <section class="panel settings-card" aria-labelledby="settings-categories">
       <header class="panel-heading settings-heading">
         <h2 id="settings-categories">Categories</h2>
         <div class="category-actions">
           <button type="button" class="button" (click)="open('create', null, true)">Add group</button>
-          <button type="button" class="button" (click)="open('create')"><svg lucideIcon="plus"></svg>Add category</button>
+          <button type="button" class="button primary" (click)="open('create')"><svg lucideIcon="plus"></svg>Add category</button>
         </div>
       </header>
       @for (type of kinds; track type.id) {
@@ -75,21 +75,20 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
 
     @if (action() && store.isOwner()) {
       @let entry = selected();
-      <daymark-modal [title]="title()" (dismissed)="close()">
+      <daymark-modal [title]="title()" [context]="action() === 'move' && entry ? entry.name : ''" (dismissed)="close()">
         @switch (action()) {
           @case ('move') {
             @if (entry) {
-              <form class="form-stack" (submit)="move($event, entry)">
-                <p class="secondary">{{ entry.name }}</p>
+              <form class="form-stack workflow-form" (submit)="move($event, entry)">
                 @if (!entry.group) {
-                  <label>Destination group<daymark-select><select (change)="selectDestination($event)">
+                  <label class="workflow-field">Destination group<daymark-select><select (change)="selectDestination($event)">
                     <option value="" [selected]="!destination()">No group</option>
                     @for (group of store.groups(); track group.id) {
                       <option [value]="group.id" [selected]="group.id === destination()">{{ group.name }} · {{ kindLabel(group.kind) }}</option>
                     }
                   </select></daymark-select></label>
                 }
-                <label>Position<daymark-select><select (change)="selectPosition($event)">
+                <label class="workflow-field">Position<daymark-select><select (change)="selectPosition($event)">
                   @for (sibling of siblings(); track sibling.id) {
                     <option [value]="sibling.id" [selected]="sibling.id === position()">Before {{ sibling.name }}</option>
                   }
@@ -105,22 +104,21 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
           }
           @case ('delete') {
             @if (entry) {
-              <form class="form-stack" (submit)="remove($event, entry, replacement.value)">
-                <p><strong>{{ entry.name }}</strong></p>
+              <form class="form-stack workflow-form" (submit)="remove($event, entry, replacement.value)">
                 @if (children(entry.id).length) {
-                  <p>Move or delete the categories in this group before deleting it.</p>
+                  <p><strong>{{ entry.name }}</strong> still has categories in it. Move or delete them before deleting the group.</p>
                 } @else if (usage().transactions || usage().rules) {
-                  <p>Used by {{ usage().transactions }} {{ usage().transactions === 1 ? 'transaction' : 'transactions' }} and {{ usage().rules }} {{ usage().rules === 1 ? 'rule' : 'rules' }}.</p>
-                  <p class="secondary">Choose a replacement to update both. Uncategorized clears the category from those transactions and removes the linked rules.</p>
+                  <p><strong>{{ entry.name }}</strong> is used by {{ usage().transactions }} {{ usage().transactions === 1 ? 'transaction' : 'transactions' }} and {{ usage().rules }} {{ usage().rules === 1 ? 'rule' : 'rules' }}.</p>
                 } @else {
-                  <p class="secondary">This {{ entry.group ? 'group' : 'category' }} has no linked transactions or rules.</p>
+                  <p><strong>{{ entry.name }}</strong> isn’t used by any transactions or rules.</p>
                 }
-                <label [hidden]="!(usage().transactions || usage().rules)">Replace with<daymark-select><select #replacement>
+                <label class="workflow-field" [hidden]="!(usage().transactions || usage().rules)">Replace with<daymark-select><select #replacement>
                   <option value="">Uncategorized</option>
                   @for (option of store.categoryChoices(); track option.id) {
                     @if (option.id !== entry.id) { <option [value]="option.id">{{ categoryName(option.id) }}</option> }
                   }
-                </select></daymark-select></label>
+                </select></daymark-select>
+                  <small>Choose a replacement to update both. Uncategorized clears the category from those transactions and removes the linked rules.</small></label>
                 @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
                 <div class="modal-actions">
                   <button class="button" type="button" (click)="close()">Cancel</button>
@@ -130,21 +128,23 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
             }
           }
           @default {
-            <form class="form-stack" (submit)="save($event, name.value, type.value)">
-              <label>{{ creatingGroup() || entry?.group ? 'Group name' : 'Category name' }}
+            <form class="form-stack workflow-form" (submit)="save($event, name.value, type.value)">
+              <label class="workflow-field">{{ creatingGroup() || entry?.group ? 'Group name' : 'Category name' }}
                 <input #name type="text" [value]="draftName()" (input)="draftName.set(name.value)" maxlength="48" required autocomplete="off" autofocus>
               </label>
-              @if (!entry && !creatingGroup()) {
-                <label>Group<daymark-select><select (change)="selectDestination($event)">
-                  <option value="">No group</option>
-                  @for (group of store.groups(); track group.id) {
-                    <option [value]="group.id">{{ group.name }} · {{ kindLabel(group.kind) }}</option>
-                  }
+              <div class="field-row">
+                @if (!entry && !creatingGroup()) {
+                  <label class="workflow-field">Group<daymark-select><select (change)="selectDestination($event)">
+                    <option value="">No group</option>
+                    @for (group of store.groups(); track group.id) {
+                      <option [value]="group.id">{{ group.name }} · {{ kindLabel(group.kind) }}</option>
+                    }
+                  </select></daymark-select></label>
+                }
+                <label class="workflow-field" [hidden]="entry || destination()">Type<daymark-select><select #type (change)="setDraftKind(type.value)">
+                  @for (kind of kinds; track kind.id) { <option [value]="kind.id" [selected]="kind.id === 'expense'">{{ kind.label }}</option> }
                 </select></daymark-select></label>
-              }
-              <label [hidden]="entry || destination()">Type<daymark-select><select #type (change)="setDraftKind(type.value)">
-                @for (kind of kinds; track kind.id) { <option [value]="kind.id" [selected]="kind.id === 'expense'">{{ kind.label }}</option> }
-              </select></daymark-select></label>
+              </div>
               <daymark-category-icon-picker [category]="iconDraft()" (picked)="draftIcon.set($event)" />
               @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
               <div class="modal-actions">

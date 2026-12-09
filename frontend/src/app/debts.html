@@ -1,4 +1,4 @@
-<daymark-page-title title="Debts" context="Track personal loans and plan payments on cards and other debt.">
+<daymark-page-title title="Debts">
   @if (store.live && store.isOwner()) {
     <button class="button primary" type="button" (click)="openEditor()"><svg lucideIcon="plus"></svg>Add debt</button>
   }
@@ -7,52 +7,58 @@
 @if (!store.live || !store.isOwner()) {
   <section class="panel workflow-panel"><p class="empty">Open your personal profile in Daymark to track debts.</p></section>
 } @else {
+  <div class="segments debt-tabs" role="group" aria-label="Debt views">
+    @for (item of tabs; track item.id) {
+      <button type="button" [attr.aria-pressed]="tab() === item.id" (click)="tab.set(item.id)">
+        {{ item.title }}
+        @if (item.id === 'shared' && unreadCount()) {
+          <span class="pill notice" [attr.aria-label]="unreadCount() + ' unread'">{{ unreadCount() }}</span>
+        }
+      </button>
+    }
+  </div>
   @if (resource.error() && !dialog() && tab() !== 'shared') {
     <p class="form-error" role="alert">{{ resource.error() }} <button class="text-action" type="button" (click)="resource.load()">Retry</button></p>
   }
   @if (resource.status() && !dialog()) { <p class="status-note" role="status">{{ resource.status() }}</p> }
 
-  @if (balances().length && tab() !== 'payoff') {
-    <div class="debt-totals" aria-label="Outstanding debt">
+  @if (tab() === 'payoff') {
+    <daymark-debt-payoff />
+  } @else {
+  @if (balances().length) {
+    <dl class="stat-tiles" aria-label="Outstanding debt">
       @for (total of balances(); track total.currency) {
-        <section class="panel debt-summary">
-          <div class="metric"><span>Owed to you · {{ total.currency }}</span><strong>{{ figure(total.lent, total.currency) }}</strong></div>
-          <div class="metric"><span>You owe · {{ total.currency }}</span><strong>{{ figure(total.borrowed, total.currency) }}</strong></div>
-        </section>
+        <div><dt>Owed to you · {{ total.currency }}</dt><dd>{{ figure(total.lent, total.currency) }}</dd></div>
+        <div><dt>You owe · {{ total.currency }}</dt><dd>{{ figure(total.borrowed, total.currency) }}</dd></div>
       }
-    </div>
+    </dl>
   }
 
-  <section class="panel workflow-panel">
-    <header class="panel-heading debt-list-heading">
-      <h2>{{ tab() === 'payoff' ? 'Payoff planner' : tab() === 'people' ? 'People' : 'Personal loans' }}</h2>
-      <div class="segments debt-tabs" aria-label="Debt views">
-        @for (item of tabs; track item.id) {
-          <button type="button" [attr.aria-pressed]="tab() === item.id" (click)="tab.set(item.id)">
-            {{ item.title }}
-            @if (item.id === 'shared' && unreadCount()) {
-              <span class="unread-count" [attr.aria-label]="unreadCount() + ' unread'">{{ unreadCount() }}</span>
-            }
-          </button>
-        }
-      </div>
+  <section class="panel debt-card">
+    <header class="panel-heading">
+      @if (tab() === 'people' && personFilter(); as person) {
+        <div><button class="text-action debt-back" type="button" (click)="personFilter.set(null)"><svg lucideIcon="chevron-left"></svg>All people</button>
+          <h2>{{ person.name }}</h2></div>
+        <button class="button" type="button" (click)="openPerson(person)"><svg lucideIcon="edit"></svg>Edit person</button>
+      } @else {
+        <h2>{{ tab() === 'people' ? 'People' : tab() === 'settled' ? 'Settled' : tab() === 'shared' ? 'Shared with me' : 'Personal loans' }}</h2>
+        @if (tab() === 'people') {
+          <button class="button" type="button" (click)="openPerson()"><svg lucideIcon="plus"></svg>Add person</button>
+        } @else if (tab() === 'open' && shown().length > 1) { <span class="secondary">Sorted by due date</span> }
+      }
     </header>
-    @if (tab() === 'payoff') {
-      <daymark-debt-payoff />
-    } @else if (tab() === 'people' && !personFilter()) {
-      <div class="people-actions">
-        <button class="button" type="button" (click)="openPerson()"><svg lucideIcon="plus"></svg>Add person</button>
-      </div>
+    @if (tab() === 'people' && !personFilter()) {
       @if (people.error() && !dialog()) {
         <p class="form-error" role="alert">{{ people.error() }} <button class="text-action" type="button" (click)="people.load()">Retry</button></p>
       }
       @if (people.status() && !dialog()) { <p class="secondary" role="status">{{ people.status() }}</p> }
-      <ul class="workflow-list debt-activity">
+      <ul class="debt-people">
         @for (person of people.data() ?? []; track person.id) {
           <li>
             <button class="person-ledger" type="button" (click)="personFilter.set(person)">
-              <strong>{{ person.name }}</strong>
-              @if (person.linked) { <small>Linked Daymark account</small> }
+              <span class="avatar" aria-hidden="true">{{ initials(person.name) }}</span>
+              <span class="account-name"><strong>{{ person.name }}</strong>
+                @if (person.linked) { <small>Linked Daymark account</small> }</span>
             </button>
             <button class="icon-button" type="button" [attr.aria-label]="'Edit ' + person.name" (click)="openPerson(person)">
               <svg lucideIcon="edit"></svg>
@@ -67,30 +73,30 @@
     } @else if (tab() === 'shared' ? shared.loading() && !shared.data() : resource.loading() && !resource.data()) {
       <p class="empty" role="status">Loading debts…</p>
     } @else {
-      @if (tab() === 'people' && personFilter(); as person) {
-        <div class="people-actions">
-          <button class="text-action" type="button" (click)="personFilter.set(null)">All people</button>
-          <h3>{{ person.name }}</h3>
-          <button class="button" type="button" (click)="openPerson(person)"><svg lucideIcon="edit"></svg>Edit person</button>
-        </div>
-      }
-      <ul class="workflow-list debt-list">
+      <ul class="debt-list">
         @for (entry of shown(); track rowKey(entry)) {
           <li>
             <button class="debt-row" type="button" (click)="openDetail(entry)">
-              <span class="debt-row-name">
-                <strong>{{ entry.counterparty }} @if (entry.unread) { <span class="unread-count">New</span> }</strong>
-                <small>{{ entry.direction === 'lent' ? 'Owes you' : 'You owe' }}
-                  @if (overdue(entry)) { · Overdue }
-                  @else if (entry.dueOn && entry.outstanding) { · Due {{ displayDate(entry.dueOn) }} }
-                  @else { · {{ displayDate(entry.openedOn) }} }
-                </small>
+              <span class="avatar" aria-hidden="true">{{ initials(entry.counterparty) }}</span>
+              <span class="account-name">
+                <strong>{{ entry.counterparty }}</strong>
+                <span class="debt-row-tags">
+                  @if (entry.unread) { <span class="pill notice">New</span> }
+                  <span class="pill" [class.done]="entry.direction === 'lent'">{{ entry.direction === 'lent' ? 'Owes you' : 'You owe' }}</span>
+                  @if (overdue(entry)) { <span class="pill notice">Overdue · was due {{ displayDate(entry.dueOn!) }}</span> }
+                  @else if (!entry.outstanding) { <span class="pill done">Paid in full</span> }
+                  @else if (entry.dueOn) { <span class="pill">Due {{ displayDate(entry.dueOn) }}</span> }
+                  @else { <span class="pill">Since {{ displayDate(entry.openedOn) }}</span> }
+                </span>
+              </span>
+              <span class="debt-row-progress">
+                <span class="meter" aria-hidden="true"><span [style.inline-size.%]="repaidShare(entry)"></span></span>
+                <small>{{ readout.label(entry.principal - entry.principalOutstanding, entry.currency, entry.asOf) }} repaid of {{ readout.label(entry.principal, entry.currency, entry.openedOn) }}</small>
               </span>
               <span class="debt-row-value">
                 <strong>{{ readout.label(entry.outstanding, entry.currency, entry.asOf) }}</strong>
-                <small>of {{ readout.label(entry.principal, entry.currency, entry.openedOn) }}</small>
+                <small>outstanding</small>
               </span>
-              <svg lucideIcon="arrow-right"></svg>
             </button>
           </li>
         } @empty {
@@ -102,6 +108,7 @@
       </ul>
     }
   </section>
+  }
 }
 
 @if (dialog() === 'person' && personEditor(); as person) {
@@ -110,10 +117,10 @@
       <label class="workflow-field">Name
         <input #name required maxlength="100" [value]="person.name" autofocus>
       </label>
-      <label class="workflow-field">Daymark sign-in email (optional)
-        <input #email type="email" maxlength="320" [value]="person.email ?? ''" autocomplete="off">
+      <label class="workflow-field"><span>Daymark sign-in email <small>· Optional</small></span>
+        <input #email type="email" maxlength="320" [value]="person.email ?? ''" autocomplete="off" placeholder="name@example.com">
+        <small>Use the verified email of someone who has signed in to Daymark. Each debt is shared separately.</small>
       </label>
-      <p class="secondary">Use the verified email of someone who has signed in to Daymark. Each debt is shared separately.</p>
       @if (people.error()) { <p class="form-error" role="alert">{{ people.error() }}</p> }
       <div class="modal-actions">
         <button class="button" type="button" [disabled]="people.saving()" (click)="close()">Cancel</button>
@@ -124,7 +131,7 @@
 }
 
 @if (dialog() === 'edit' && editor(); as entry) {
-  <daymark-modal [title]="debt() ? 'Edit debt' : 'Add debt'" (dismissed)="cancelEditor()">
+  <daymark-modal [title]="debt() ? 'Edit debt' : 'Add debt'" context="Money you lent or borrowed" (dismissed)="cancelEditor()">
     <form #form class="form-stack workflow-form" (submit)="saveDebt($event, form, entry)">
       <div class="person-picker">
         <label class="workflow-field">Person or organization
@@ -149,16 +156,14 @@
           <p class="form-error" role="alert">{{ people.error() }} <button class="text-action" type="button" (click)="people.load()">Retry</button></p>
         }
       </div>
+      <div class="workflow-field"><span id="debt-direction">Direction</span>
+        <div class="segments direction-switch" role="group" aria-labelledby="debt-direction">
+          <button type="button" [attr.aria-pressed]="direction() === 'lent'" [disabled]="entry.repayments.length > 0" (click)="direction.set('lent')">I lent money</button>
+          <button type="button" [attr.aria-pressed]="direction() === 'borrowed'" [disabled]="entry.repayments.length > 0" (click)="direction.set('borrowed')">I borrowed money</button>
+        </div>
+        <input type="hidden" name="direction" [value]="direction()">
+      </div>
       <div class="form-pair">
-        <label class="workflow-field">Direction
-          <daymark-select>
-            <select name="direction" [disabled]="entry.repayments.length > 0">
-              <option value="lent" [selected]="entry.direction === 'lent'">I lent money</option>
-              <option value="borrowed" [selected]="entry.direction === 'borrowed'">I borrowed money</option>
-            </select>
-          </daymark-select>
-          @if (entry.repayments.length) { <input type="hidden" name="direction" [value]="entry.direction"> }
-        </label>
         <label class="workflow-field">Currency
           <daymark-select>
             <select name="currency" [disabled]="entry.repayments.length > 0">
@@ -176,13 +181,13 @@
         <label class="workflow-field">Loan date
           <input name="openedOn" type="date" required min="1900-01-01" [max]="today" [value]="entry.openedOn">
         </label>
-        <label class="workflow-field">Due date (optional)
+        <label class="workflow-field"><span>Due date <small>· Optional</small></span>
           <input name="dueOn" type="date" min="1900-01-01" max="2200-12-31" [value]="entry.dueOn ?? ''">
         </label>
         <label class="workflow-field">Annual interest (%)
           <input name="interest" type="number" inputmode="decimal" min="0" max="1000" step="0.01" [value]="entry.interestBps / 100">
         </label>
-        <label class="workflow-field">Interest-free through (optional)
+        <label class="workflow-field"><span>Interest-free through <small>· Optional</small></span>
           <input name="graceThrough" type="date" min="1900-01-01" max="2200-12-31" [value]="entry.graceThrough ?? ''">
         </label>
       </div>
@@ -195,13 +200,13 @@
           </label>
         }
       }
-      <label class="workflow-field">Note (optional)<textarea name="note" rows="2" maxlength="2000" [value]="entry.note"></textarea></label>
+      <label class="workflow-field"><span>Note <small>· Optional</small></span><textarea name="note" rows="2" maxlength="2000" [value]="entry.note"></textarea></label>
       <section class="debt-document-editor" aria-label="Debt documents">
         <header class="panel-heading debt-list-heading">
           <div><h3>Documents</h3><p class="secondary">Optional · PDF, JPEG, or PNG up to 5 MB each</p></div>
           <input #editDocuments type="file" hidden multiple accept=".pdf,.jpg,.jpeg,.png" (change)="chooseDocuments(entry, editDocuments)">
           <button class="button" type="button" [disabled]="busy()" (click)="editDocuments.click()">
-            <svg lucideIcon="plus"></svg>Attach documents
+            <svg lucideIcon="paperclip"></svg>Attach documents
           </button>
         </header>
         @if (entry.documents.length) {
@@ -218,29 +223,38 @@
         @if (documentError()) { <p class="form-error" role="alert">{{ documentError() }}</p> }
       </section>
       @if (error() || resource.error()) { <p class="form-error" role="alert">{{ error() || resource.error() }}</p> }
-      @if (confirmRemove()) { <p class="secondary">Remove this debt, its documents, and its repayment history?</p> }
-      <div class="modal-actions">
-        @if (debt()) {
-          @if (confirmRemove()) {
-            <button class="button danger" type="button" [disabled]="busy()" (click)="removeDebt(entry)">Confirm removal</button>
-          } @else { <button class="text-action" type="button" [disabled]="busy()" (click)="confirmRemove.set(true)">Remove debt</button> }
-        }
-        <button class="button" type="button" (click)="cancelEditor()" [disabled]="busy()">Cancel</button>
-        <button class="button primary" type="submit" [disabled]="busy()">
-          {{ documentsSaving() ? 'Uploading documents…' : resource.saving() ? 'Saving debt…' : 'Save debt' }}
-        </button>
-      </div>
+      @if (confirmRemove()) {
+        <div class="modal-actions remove-confirm" role="alert">
+          <strong>Remove this debt, its documents, and its repayment history?</strong>
+          <span class="inline-actions">
+            <button class="button" type="button" [disabled]="busy()" (click)="confirmRemove.set(false)">Keep debt</button>
+            <button class="button danger" type="button" [disabled]="busy()" (click)="removeDebt(entry)">Remove debt</button>
+          </span>
+        </div>
+      } @else {
+        <div class="modal-actions">
+          @if (debt()) {
+            <button class="text-action danger-action modal-secondary" type="button" [disabled]="busy()" (click)="confirmRemove.set(true)">Remove debt</button>
+          }
+          <button class="button" type="button" (click)="cancelEditor()" [disabled]="busy()">Cancel</button>
+          <button class="button primary" type="submit" [disabled]="busy()">
+            {{ documentsSaving() ? 'Uploading documents…' : resource.saving() ? 'Saving debt…' : 'Save debt' }}
+          </button>
+        </div>
+      }
     </form>
   </daymark-modal>
 }
 
 @if (dialog() === 'detail' && debt(); as entry) {
-  <daymark-modal [title]="entry.counterparty" (dismissed)="!busy() && close()">
+  <daymark-modal [title]="entry.counterparty" [context]="detailContext(entry)" (dismissed)="!busy() && close()">
     <div class="debt-detail">
       <div class="debt-detail-title">
-        <div class="metric"><span>{{ entry.direction === 'lent' ? 'Owed to you' : 'You owe' }} · {{ entry.currency }}</span>
+        <div class="debt-outstanding"><span>{{ entry.direction === 'lent' ? 'Owed to you' : 'You owe' }} · {{ entry.currency }}</span>
           <strong>{{ readout.label(entry.outstanding, entry.currency, entry.asOf) }}</strong>
-          <small>Outstanding as of {{ displayDate(entry.asOf) }}</small>
+          <small>Outstanding as of {{ displayDate(entry.asOf) }}
+            @if (overdue(entry)) { <span class="pill notice">Overdue</span> }
+            @else if (!entry.outstanding) { <span class="pill done">Paid in full</span> }</small>
         </div>
         @if (!entry.ownerProfileId) {
           <button class="button" type="button" [disabled]="busy()" (click)="openEditor(entry)">
@@ -260,10 +274,7 @@
         <div><dt>Loan date</dt><dd>{{ displayDate(entry.openedOn) }}</dd></div>
         <div><dt>Due date</dt><dd>{{ entry.dueOn ? displayDate(entry.dueOn) : '—' }}</dd></div>
       </dl>
-      @if (entry.ownerProfileId) { <p class="secondary">Shared by {{ entry.counterparty }}</p> }
-      @else if (entry.shared) { <p class="secondary">Shared with {{ entry.counterparty }}</p> }
       @if (entry.note) { <p class="debt-note secondary">{{ entry.note }}</p> }
-      @if (!entry.outstanding) { <p class="debt-settled">Paid in full</p> }
       <header class="panel-heading debt-list-heading">
         <h3>Repayments</h3>
         @if (!entry.ownerProfileId && entry.outstanding && !repaymentEdit()) {
@@ -280,27 +291,35 @@
               <input #date type="date" required [min]="entry.openedOn" [max]="today" [value]="draft.paidOn">
             </label>
           </div>
-          <label class="workflow-field">Repayment note (optional)<textarea #note maxlength="1000" rows="2" [value]="draft.note ?? ''"></textarea></label>
+          <label class="workflow-field"><span>Repayment note <small>· Optional</small></span><textarea #note maxlength="1000" rows="2" [value]="draft.note ?? ''"></textarea></label>
           @if (error() || resource.error()) { <p class="form-error" role="alert">{{ error() || resource.error() }}</p> }
-          <div class="inline-actions">
-            <button class="button primary" type="submit" [disabled]="resource.saving()">Save repayment</button>
-            <button class="button" type="button" [disabled]="resource.saving()" (click)="repaymentEdit.set(null)">Cancel</button>
-            @if (draft.amount) {
-              @if (confirmRemove()) {
-                <button class="button danger" type="button" [disabled]="resource.saving()" (click)="removeRepayment(entry, draft)">Confirm removal</button>
-              } @else { <button class="text-action" type="button" (click)="confirmRemove.set(true)">Remove repayment</button> }
-            }
-          </div>
+          @if (confirmRemove()) {
+            <div class="repayment-actions repayment-remove" role="alert">
+              <strong>Remove this {{ readout.label(draft.amount, entry.currency, draft.paidOn) }} repayment?</strong>
+              <span class="inline-actions">
+                <button class="button" type="button" [disabled]="resource.saving()" (click)="confirmRemove.set(false)">Keep it</button>
+                <button class="button danger" type="button" [disabled]="resource.saving()" (click)="removeRepayment(entry, draft)">Remove</button>
+              </span>
+            </div>
+          } @else {
+            <div class="repayment-actions">
+              @if (draft.amount) { <button class="text-action danger-action" type="button" (click)="confirmRemove.set(true)">Remove repayment</button> }
+              <span class="inline-actions">
+                <button class="button" type="button" [disabled]="resource.saving()" (click)="repaymentEdit.set(null)">Cancel</button>
+                <button class="button primary" type="submit" [disabled]="resource.saving()">Save repayment</button>
+              </span>
+            </div>
+          }
         </form>
       }
       <ul class="workflow-list debt-activity">
         @for (row of entry.repayments; track row.id) {
           <li>
-            <div><strong>{{ readout.label(row.amount, entry.currency, row.paidOn) }}</strong><small>{{ displayDate(row.paidOn) }}</small>
+            <div class="account-name"><strong>{{ readout.label(row.amount, entry.currency, row.paidOn) }} <span class="secondary">· {{ displayDate(row.paidOn) }}</span></strong>
               <small>{{ readout.label(row.principalPaid, entry.currency, row.paidOn) }} principal · {{ readout.label(row.interestPaid, entry.currency, row.paidOn) }} interest</small>
-              <small>{{ readout.label(row.balanceAfter, entry.currency, row.paidOn) }} balance after payment</small>
-              @if (row.note) { <p class="debt-note secondary">{{ row.note }}</p> }
+              @if (row.note) { <small class="debt-note">{{ row.note }}</small> }
             </div>
+            <div class="debt-row-value"><strong>{{ readout.label(row.balanceAfter, entry.currency, row.paidOn) }}</strong><small>balance after</small></div>
             @if (!entry.ownerProfileId) {
               <button class="icon-button" type="button" [disabled]="busy()"
                 [attr.aria-label]="'Edit repayment on ' + displayDate(row.paidOn)" (click)="openRepayment(row)"><svg lucideIcon="edit"></svg></button>
@@ -313,13 +332,13 @@
           <h3>Documents</h3>
           <input #documentFile type="file" hidden multiple accept=".pdf,.jpg,.jpeg,.png" (change)="chooseDocuments(entry, documentFile, true)">
           <button class="button" type="button" [disabled]="busy()" (click)="documentFile.click()">
-            <svg lucideIcon="plus"></svg>Attach documents
+            <svg lucideIcon="paperclip"></svg>Attach documents
           </button>
         </header>
         <ul class="workflow-list debt-activity">
           @for (document of entry.documents; track document.id) {
             <li>
-              <a class="document-name" [href]="documentLink(entry, document)" download>{{ document.name }}</a>
+              <a class="document-name" [href]="documentLink(entry, document)" download><svg lucideIcon="file-text"></svg>{{ document.name }}</a>
               @if (documentToRemove() === document.id) {
                 <div class="inline-actions">
                   <button class="button danger" type="button" [disabled]="busy()" (click)="removeDocument(entry, document)">Remove</button>
