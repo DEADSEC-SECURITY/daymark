@@ -21,14 +21,26 @@ interface ReimbursementDetail extends Reimbursement {
   templateUrl: './reimbursement-dialog.html',
   styles: `
     .reimbursement-list { display: grid; margin: 0; padding: 0; list-style: none; }
-    .reimbursement-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px;
-      min-block-size: 52px; padding-block: 8px; border-block-end: 1px solid var(--line); }
-    .reimbursement-row > span { min-width: 0; overflow-wrap: anywhere; }
+    .reimbursement-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px;
+      min-block-size: 60px; padding-block: 8px; border-block-start: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    .reimbursement-list .empty { padding: 14px 0 4px; border-block-start: 1px solid var(--line); }
+    .reimbursement-row > span { display: grid; gap: 1px; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+    .reimbursement-row strong { font-weight: 620; }
     .reimbursement-row small { display: block; color: var(--muted); }
-    .reimbursement-amounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
-      font-variant-numeric: tabular-nums; margin: 0; }
-    .reimbursement-amounts dt { color: var(--muted); font-size: .85rem; }
-    .reimbursement-amounts dd { margin: 2px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+    .reimbursement-row .text-action { justify-self: start; color: var(--ink); font-weight: 620; text-align: start; }
+    .reimbursement-row .button { flex: none; min-block-size: 44px; padding-inline: 12px; font-size: .88rem; }
+    .reimbursement-row .icon-button { flex: none; min-inline-size: 44px; min-block-size: 44px; color: var(--muted); }
+    .reimbursement-row .icon-button svg { width: 17px; height: 17px; }
+    .reimbursement-amounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0;
+      border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-variant-numeric: tabular-nums; }
+    .reimbursement-amounts div { display: grid; gap: 1px; padding: 10px 14px; }
+    .reimbursement-amounts div + div { border-inline-start: 1px solid var(--line); }
+    .reimbursement-amounts div:last-child { background: #f3f8f4; }
+    .reimbursement-amounts dt { color: var(--muted); font-size: .83rem; }
+    .reimbursement-amounts dd { margin: 0; font-size: 1.07rem; font-weight: 650; overflow-wrap: anywhere; }
+    .reimbursement-back { gap: 2px; justify-self: start; min-block-size: 32px; font-size: .86rem; }
+    .reimbursement-back svg { width: 16px; height: 16px; }
+    h3 { font-size: 1rem; letter-spacing: -.01em; margin-block-start: 6px; }
   `,
 })
 export class ReimbursementDialog {

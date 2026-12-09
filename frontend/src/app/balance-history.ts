@@ -12,16 +12,16 @@ interface History { rows: Balance[]; nextBefore: string | null }
       <h3>Balance history</h3>
       @if (result(); as page) {
         @if (page.rows.length) {
-          <ul class="rule-list">
+          <ul class="history-rows">
             @for (row of page.rows; track row.date) {
-              <li class="panel-heading">
-                <span>{{ dateLabel(row.date, true) }} <small class="secondary">{{ row.source === 'monarch' ? '· Monarch import' : '' }}</small></span>
+              <li>
+                <span>{{ dateLabel(row.date, true) }} @if (row.source === 'monarch') { <span class="pill">Monarch import</span> }</span>
                 <strong class="amount">{{ money(row.balance, false, row.currency) }}</strong>
               </li>
             }
           </ul>
         } @else { <p class="secondary">No balance history for this account.</p> }
-        <div class="panel-heading">
+        <div class="inline-actions">
           @if (page.nextBefore) {
             <button type="button" class="button" [disabled]="busy()" (click)="load(page.nextBefore)">Load older balances</button>
           }

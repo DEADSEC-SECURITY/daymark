@@ -20,12 +20,15 @@ interface FinnhubCheck {
   imports: [PageTitle],
   templateUrl: './admin-settings.html',
   styles: `
-    .admin-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px; align-items: start; }
-    .admin-settings > section { padding: 22px; }
-    .admin-settings h2 { margin-block: 0 8px; }
-    .admin-settings p { margin-block: 0 12px; }
-    .admin-settings .form-stack { margin-block: 14px; }
-    .admin-results { display: grid; gap: 8px; padding-inline-start: 20px; margin-block-end: 0; }
+    .admin-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--panel-gap); align-items: start; }
+    .admin-settings > section { display: grid; gap: 12px; justify-items: start; padding-bottom: clamp(16px, 1.8vw, 24px); }
+    .admin-settings > section > :is(form, ul) { justify-self: stretch; }
+    .admin-settings h2 + p { margin-top: -8px; font-size: .87rem; }
+    .admin-settings .form-stack { margin-block: 0; }
+    .admin-settings .status-note { margin: 0; }
+    .admin-settings .button { min-height: 44px; }
+    .admin-results { display: grid; gap: 0; }
+    .admin-results li { min-height: 44px; padding-block: 10px; border-top: 1px solid var(--line); }
     .admin-actions { display: flex; flex-wrap: wrap; gap: 10px; }
   `,
 })

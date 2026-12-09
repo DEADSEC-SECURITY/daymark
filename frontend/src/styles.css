@@ -396,10 +396,17 @@ daymark-transaction-notes { display: block; }
 .checkbox-row small { display: block; padding-top: 3px; }
 .form-stack { display: grid; gap: 13px; margin-top: 13px; }
 .form-stack label { display: grid; gap: 5px; }
+.form-stack label:not([class]) { gap: 6px; min-width: 0; font-size: .85rem; font-weight: 580; --field-font-size: .93rem; }
+.form-stack label:not([class]) > small { font-weight: 400; }
+.history-rows li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.history-rows li:first-child { border-top: 0; }
 .form-stack label[hidden] { display: none; }
+.form-stack label.check-line { display: flex; }
 .modal .preview-note { margin-top: 14px; }
 .import-section { margin-top: 22px; }
 .import-section h3 { margin-bottom: 8px; }
+:is(.import-section, .manual-activity) h3 { font-size: clamp(1rem, 1.2vw, 1.1rem); }
+.manual-activity .button { min-height: 44px; }
 .import-section.form-stack { grid-template-columns: minmax(0, 1fr); }
 .import-choice { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .import-choice input { width: 18px; height: 18px; accent-color: var(--teal); }

@@ -34,7 +34,7 @@ const accountSections = [
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
         <div class="account-actions">
-          <button class="button" type="button" (click)="shell.openConnection()"><svg lucideIcon="plus"></svg>Add account</button>
+          <button class="button primary" type="button" (click)="shell.openConnection()"><svg lucideIcon="plus"></svg>Add account</button>
         </div>
       }
     </daymark-page-title>

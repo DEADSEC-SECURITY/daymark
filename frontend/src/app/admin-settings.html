@@ -2,7 +2,7 @@
 @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
 @if (settings(); as current) {
   <div class="admin-settings">
-    <section class="panel" aria-labelledby="market-data-title">
+    <section class="panel settings-card" aria-labelledby="market-data-title">
       <h2 id="market-data-title">Finnhub</h2>
       <p class="secondary">{{ current.finnhubSource ? 'Market data is configured.' : 'Add a key to enable live quotes and company profiles.' }}</p>
       <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); save(key)">
@@ -19,7 +19,7 @@
           }
         </div>
       </form>
-      @if (notice()) { <p role="status">{{ notice() }}</p> }
+      @if (notice()) { <p class="status-note" role="status">{{ notice() }}</p> }
       @if (result(); as test) {
         <ul class="admin-results" role="status" aria-label="Finnhub test results">
           <li>Live quote · {{ test.quote ? test.symbol + ' ' + price(test.quote.price, 'USD') + ' · ' + dateLabel(test.quote.date, true) : 'Unavailable' }}</li>
@@ -27,7 +27,7 @@
         </ul>
       }
     </section>
-    <section class="panel" aria-labelledby="identity-settings-title">
+    <section class="panel settings-card" aria-labelledby="identity-settings-title">
       <h2 id="identity-settings-title">Users and single sign-on</h2>
       <p class="secondary">Manage Daymark users, admin access, and sign-in settings in Authentik.</p>
       <a class="button" [href]="current.authentikAdminUrl" target="_blank" rel="noopener noreferrer">Open Authentik</a>
