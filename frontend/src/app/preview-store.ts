@@ -1,8 +1,8 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import type { CardRewards, RewardsTerms } from './card-rewards';
-import { LiveApi, type BankStatus, type ProfileEntry, type Person, type Snapshot } from './live-api';
+import { LiveApi, type BankStatus, type CurrencyDisplay, type ProfileEntry, type Person, type Snapshot } from './live-api';
 import { directory, importableAccounts, profiles } from './fixtures';
-import { applyRules, normalizeMatch, rememberMerchant, type Account, type Category, type CategoryKind, type Profile, type Rule } from './finance';
+import { applyRules, money, normalizeMatch, rememberMerchant, type Account, type DisplayValue, type Category, type CategoryKind, type Profile, type Rule } from './finance';
 
 @Injectable({ providedIn: 'root' })
 export class PreviewStore {
@@ -19,6 +19,13 @@ export class PreviewStore {
   });
   readonly profileEntries = computed<ProfileEntry[]>(() => this.live ? this.api.session()?.profiles ?? [] :
     this.data().map(({ id, name }) => ({ id, name, owner: id === 'tony' })));
+  readonly currencyDisplay = computed(() => this.api.session()?.currencyDisplay ?? null);
+  readonly primaryCurrency = computed(() => {
+    const display = this.currencyDisplay();
+    return display?.enabled ? display.currency : null;
+  });
+  readonly changingCurrency = signal(false);
+  readonly currencyError = signal('');
   readonly person = computed(() => this.api.session()?.user ?? {id: 'tony', name: 'Tony'});
 
   private readonly selected = signal(this.live ? '' : 'tony');
@@ -84,6 +91,26 @@ export class PreviewStore {
         this.liveError.set(this.errorText(error));
       }
     }
+  }
+
+  async setCurrencyDisplay(currency: string, enabled: boolean): Promise<void> {
+    if (this.changingCurrency()) return;
+    this.changingCurrency.set(true);
+    this.currencyError.set('');
+    try {
+      const currencyDisplay = await this.api.request<CurrencyDisplay>('PUT', '/api/preferences/currency', {currency, enabled});
+      this.api.session.update(session => session ? {...session, currencyDisplay} : null);
+      await this.refresh();
+    } catch (error) {
+      this.currencyError.set(this.errorText(error));
+    } finally {
+      this.changingCurrency.set(false);
+    }
+  }
+
+  displayMoney(amount: number, currency: string | undefined, value: DisplayValue | null | undefined, signed = false): string {
+    if (value && value.currency === this.primaryCurrency()) return money(value.amount, signed, value.currency);
+    return money(amount, signed, currency);
   }
 
   async grantEmail(email: string): Promise<Person> {

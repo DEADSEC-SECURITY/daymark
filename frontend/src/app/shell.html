@@ -25,6 +25,14 @@
     </nav>
     <footer class="sidebar-foot">
       @if (store.live) {
+        @if (store.currencyDisplay(); as display) {
+          <button class="text-action sidebar-currency" type="button" role="switch"
+            [attr.aria-checked]="display.enabled" [attr.aria-label]="'Convert amounts to ' + display.currency"
+            [attr.title]="collapsed() ? 'Convert amounts to ' + display.currency : null" [disabled]="store.changingCurrency()"
+            (click)="store.setCurrencyDisplay(display.currency, !display.enabled)">
+            <svg lucideIcon="wallet" aria-hidden="true"></svg><span>{{ display.enabled ? 'Showing in ' + display.currency : 'Show in ' + display.currency }}</span>
+          </button>
+        }
         <button class="text-action" type="button" aria-label="Sign out" (click)="signOut()"><svg lucideIcon="lock-keyhole"></svg><span>Sign out</span></button>
         @if (store.api.session()?.plaidEnvironment === 'sandbox') { <span class="preview-label">Plaid Sandbox</span> }
       } @else {
@@ -38,6 +46,7 @@
   }
   <main class="workspace" id="main-content" [inert]="drawerOpen()">
     @if (store.live && !store.api.online()) { <p class="status-note" role="status">You’re offline. Connect to refresh your financial data.</p> }
+    @if (store.currencyError()) { <p class="form-error" role="alert">{{ store.currencyError() }}</p> }
     @if (message()) { <p class="status-note" role="status">{{ message() }}</p> }
     @if (store.liveError()) { <p class="form-error" role="alert">{{ store.liveError() }}</p> }
     <router-outlet />

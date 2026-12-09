@@ -4,6 +4,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { DebtPayoff } from './debt-payoff';
 import { money } from './finance';
 import { Icon } from './icon';
+import { CurrencyReadout } from './currency-readout';
 import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
 import { dateKey, dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
@@ -67,6 +68,7 @@ function matchScore(name: string, query: string): number {
 })
 export default class Debts {
   readonly store = inject(PreviewStore);
+  readonly readout = inject(CurrencyReadout);
   readonly resource = new WorkflowResource<Debt[]>(this.store, () => '/debts');
   readonly people = new WorkflowResource<Person[]>(this.store, () => '/people');
   readonly shared = new WorkflowResource<Debt[]>(this.store, () => '/debts/shared');
@@ -117,14 +119,23 @@ export default class Debts {
   readonly balances = computed(() => {
     const totals = new Map<string, {currency: string; lent: number; borrowed: number}>();
     for (const debt of this.opened()) {
-      const row = totals.get(debt.currency) ?? {currency: debt.currency, lent: 0, borrowed: 0};
-      row[debt.direction] += debt.outstanding;
-      totals.set(debt.currency, row);
+      const converted = this.readout.amount(debt.outstanding, debt.currency, debt.asOf);
+      const currency = converted === null ? debt.currency : this.store.primaryCurrency()!;
+      const row = totals.get(currency) ?? {currency, lent: 0, borrowed: 0};
+      row[debt.direction] += converted ?? debt.outstanding;
+      totals.set(currency, row);
     }
     return Array.from(totals.values()).sort((a, b) => a.currency.localeCompare(b.currency));
   });
 
   constructor() {
+    effect(() => {
+      const rows = [...(this.resource.data() ?? []), ...(this.shared.data() ?? [])];
+      if (!this.store.primaryCurrency()) return;
+      const days = rows.flatMap(debt => [debt.asOf, debt.openedOn, ...debt.repayments.map(payment => payment.paidOn)]
+        .map(date => ({date, currency: debt.currency})));
+      untracked(() => void this.readout.load(days));
+    });
     effect(() => {
       this.store.activeId();
       const owner = this.store.isOwner();

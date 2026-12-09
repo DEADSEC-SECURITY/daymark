@@ -54,6 +54,7 @@ export default class Reports {
   });
   readonly report = computed(() => this.active()?.value ?? null);
   readonly applied = computed(() => this.active()?.filters ?? null);
+  readonly reportCurrency = computed(() => this.report()?.displayCurrency ?? this.applied()?.currency ?? this.filters().currency);
   readonly categoryGrouping = computed(() => {
     const group = this.applied()?.group;
     return group === 'category' || group === 'category_group';
@@ -63,7 +64,8 @@ export default class Reports {
   readonly error = signal('');
   private revision = 0;
   readonly currencies = computed(() => [...new Set([this.filters().currency, ...(this.report()?.currencies ?? []),
-    ...this.store.profile().accounts.map(account => account.currency ?? 'USD')])].sort());
+    ...this.store.profile().accounts.map(account => account.currency ?? 'USD'),
+    ...(this.store.primaryCurrency() ? [this.store.primaryCurrency()!] : [])])].sort());
   readonly visibleTotal = computed(() => this.report()?.current[this.selectedFlow() ?? 'net'] ?? 0);
   readonly previousTotal = computed(() => this.report()?.previous[this.selectedFlow() ?? 'net'] ?? 0);
   readonly savingsRate = computed(() => {
@@ -91,6 +93,7 @@ export default class Reports {
   constructor() {
     effect(() => {
       this.store.activeId();
+      this.store.primaryCurrency();
       untracked(() => {
         this.answer.set(null);
         this.editor.set(null);
@@ -154,7 +157,7 @@ export default class Reports {
       this.applied()?.group ?? 'category'];
   }
 
-  figure(value: number, signed = false): string { return money(value, signed, this.applied()?.currency); }
+  figure(value: number, signed = false): string { return money(value, signed, this.reportCurrency()); }
 
   async run(event?: Event): Promise<void> {
     event?.preventDefault();
@@ -169,7 +172,9 @@ export default class Reports {
       if (!(days >= 0 && days <= 730) || filters.start < '1900-01-01' || filters.end > '2200-12-31') {
         throw new Error('Choose a date range of up to two years.');
       }
-      const value = this.store.live ? await this.store.api.profile<Report>(profile, 'POST', '/reports/query', filters)
+      const primary = this.store.primaryCurrency();
+      const body = primary ? {...filters, currency: primary, convert_currency: true} : filters;
+      const value = this.store.live ? await this.store.api.profile<Report>(profile, 'POST', '/reports/query', body)
         : sampleReport(this.store.profile(), filters);
       if (request === this.revision && profile === this.store.activeId()) {
         this.answer.set({profile, filters, value});
@@ -185,7 +190,9 @@ export default class Reports {
   drill(key?: string | null, flow?: Flow): DrillLink {
     const filters = this.applied() ?? this.filters();
     const groupedCategory = filters.group === 'category' || (filters.group === 'category_group' && !filters.category_id);
-    return {start: filters.start, end: filters.end, currency: filters.currency, merchant: filters.merchant || null,
+    const converted = this.report()?.displayCurrency;
+    return {start: filters.start, end: filters.end, currency: converted ? null : filters.currency,
+      posted_only: converted ? 'true' : null, merchant: filters.merchant || null,
       category: key !== undefined && groupedCategory ? (key ?? 'uncategorized') : filters.category_id,
       account: key && filters.group === 'account' ? key : filters.account_id,
       exact_merchant: key && filters.group === 'merchant' ? key : null, flow: flow ?? null};

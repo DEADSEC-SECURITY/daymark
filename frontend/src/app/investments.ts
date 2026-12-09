@@ -9,10 +9,15 @@ import { WorkflowResource } from './workflow-tools';
 
 const allocationColors = ['#17604b', '#53ac9a', '#0c7970', '#9fd0c4', '#7a8f84', '#c8ddd2', '#cad3cb'];
 
+type HoldingAmount = 'marketValue' | 'quote' | 'costBasis' | 'unrealizedPnl';
+type PrimaryGains = Record<string, string> | null;
+
 interface Holding {
   id: string; account: string; accountName: string; symbol: string; description: string; currency: string;
   quantity: string; quote: string | null; marketValue: string; costBasis: string | null;
   unrealizedPnl: string | null; asOf: string; marketUnit?: string; fxRateDate?: string;
+  display?: Record<HoldingAmount, string | null> & {currency: string};
+  originalValue?: {amount: string; currency: string; recordedAt: string; rateDate: string | null};
   pricing?: 'manual' | 'market'; assetType?: 'equity' | 'commodity' | 'custom';
 }
 interface Point { date: string; balance: number; }
@@ -23,6 +28,7 @@ interface Portfolio {
   holdings: Holding[];
   realized: Record<string, string>;
   unrealized: Record<string, string>;
+  display?: {currency: string; history: Point[]; unrealized: PrimaryGains; realized: PrimaryGains};
   tradeCount: number;
   earliestTrade: string | null;
   coverage: {account: string; name: string; manual: boolean; holdingsDate: string | null; tradesThrough: string | null; issue: string | null}[];
@@ -49,10 +55,18 @@ export default class Investments {
   readonly detail = new WorkflowResource<Portfolio>(this.store, () => this.path());
   readonly accounts = computed(() => this.store.profile().accounts.filter(account => account.hasInvestmentFeed));
   readonly data = this.detail.data;
-  readonly currencies = computed(() => Object.keys(this.data()?.history ?? {}).sort());
+  readonly primary = computed(() => {
+    const display = this.data()?.display;
+    return display?.currency === this.store.primaryCurrency() ? display : null;
+  });
+  readonly series = computed(() => {
+    const display = this.primary();
+    return display?.history.length ? {[display.currency]: display.history} : this.data()?.history ?? {};
+  });
+  readonly currencies = computed(() => Object.keys(this.series()).sort());
   readonly currency = computed(() => this.currencies().includes(this.chartCurrency()) ? this.chartCurrency() : this.currencies()[0] ?? 'USD');
   readonly history = computed(() => {
-    const points = this.data()?.history[this.currency()] ?? [];
+    const points = this.series()[this.currency()] ?? [];
     if (!points.length) return [];
     const cutoff = new Date(points[points.length - 1].date);
     cutoff.setUTCDate(cutoff.getUTCDate() - this.range());
@@ -66,11 +80,12 @@ export default class Investments {
   readonly allocation = computed(() => {
     const groups = new Map<string, Map<string, number>>();
     for (const holding of this.data()?.holdings ?? []) {
-      const value = Number(holding.marketValue);
+      const display = this.displayHolding(holding);
+      const value = Number(display.marketValue);
       if (!(value > 0)) continue;
-      const symbols = groups.get(holding.currency) ?? new Map<string, number>();
+      const symbols = groups.get(display.currency) ?? new Map<string, number>();
       symbols.set(holding.symbol, (symbols.get(holding.symbol) ?? 0) + value);
-      groups.set(holding.currency, symbols);
+      groups.set(display.currency, symbols);
     }
     return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([currency, symbols]) => {
       const ranked = [...symbols].sort((a, b) => b[1] - a[1]);
@@ -90,6 +105,7 @@ export default class Investments {
   constructor() {
     effect(() => {
       const profile = this.store.activeId();
+      this.store.primaryCurrency();
       const owner = this.store.isOwner();
       this.store.bankStatus().find(item => item.environment === 'ibkr')?.lastImportAt;
       untracked(() => {
@@ -139,9 +155,20 @@ export default class Investments {
 
   /** A holding's share of the positive holdings in its own currency, as a percentage. */
   shareOf(holding: Holding): number | null {
-    const total = this.allocation().find(group => group.currency === holding.currency)?.total ?? 0;
-    const value = Number(holding.marketValue);
+    const display = this.displayHolding(holding);
+    const total = this.allocation().find(group => group.currency === display.currency)?.total ?? 0;
+    const value = Number(display.marketValue);
     return value > 0 && total > 0 ? value / total * 100 : null;
+  }
+
+  displayHolding(holding: Holding): Holding | NonNullable<Holding['display']> {
+    const display = holding.display;
+    return display && display.currency === this.store.primaryCurrency() ? display : holding;
+  }
+
+  holdingPrice(holding: Holding, field: HoldingAmount, signed = false): string {
+    const display = this.displayHolding(holding);
+    return this.price(display[field], display.currency, signed);
   }
 
   /** Unrealized gain as a signed percentage of cost basis, or blank when the basis is unknown. */

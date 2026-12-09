@@ -2280,3 +2280,66 @@ async def test_eur_manual_investment_converts_usd_quotes_and_keeps_values_withou
         saved = (await client.get(path)).json()
         assert saved["cashBalance"] == 50000
         assert saved["holdings"][0]["marketValue"] == "352.00"
+
+
+@pytest.mark.asyncio
+async def test_primary_currency_uses_native_records_and_dated_rates(runtime, monkeypatch):
+    from decimal import Decimal
+    from daymark import fx
+
+    settings, factory = runtime
+    owner = login(runtime, "currency-owner")
+    bank, account = refund_fixture(factory, owner)
+    today = now().date()
+    previous = today - timedelta(days=4)
+    table = fx.ReferenceRates({
+        previous: {"EUR": Decimal(1), "USD": Decimal("1.25"), "CAD": Decimal("1.50")},
+        today: {"EUR": Decimal(1), "USD": Decimal("2"), "CAD": Decimal("3")},
+    })
+    monkeypatch.setattr(fx, "reference_rates", lambda day: table)
+    with factory.begin() as db:
+        transaction_id = refund_row(db, owner, bank, account, "Dated purchase", -12500, previous)
+    profile = "/api/profiles/" + owner[2]
+    endpoint = profile + "/transactions/" + transaction_id
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        initial = (await client.get(endpoint)).json()
+        assert initial["amount"] == -12500 and initial["currency"] == "USD" and "displayValue" not in initial
+        assert (await client.put("/api/preferences/currency", json={"currency": "EUR", "enabled": True})).status_code == 403
+        selected = await client.put("/api/preferences/currency", json={"currency": "EUR", "enabled": True}, headers=owner[1])
+        assert selected.json()["currency"] == "EUR"
+        with_conversion = (await client.get(endpoint)).json()
+        assert with_conversion["displayValue"] == {"amount": -10000, "currency": "EUR", "rateDate": previous.isoformat()}
+        assert with_conversion["amount"] == initial["amount"] and with_conversion["date"] == previous.isoformat()
+
+        report = await client.post(profile + "/reports/query", json={
+            "start": previous.isoformat(), "end": today.isoformat(), "currency": "EUR", "convert_currency": True,
+        })
+        assert report.json()["current"]["spending"] == 10000
+        assert report.json()["missingRateDays"] == 0
+
+        investment = (await client.post(profile + "/accounts/manual", json={
+            "request_id": str(uuid4()), "name": "EUR investments", "kind": "investment", "currency": "EUR",
+            "opening_date": previous.isoformat(), "opening_balance": 0,
+        }, headers=owner[1])).json()
+        holding_id = str(uuid4())
+        path = profile + f"/accounts/{investment['id']}/manual-holdings/{holding_id}"
+        body = {"name": "Test asset", "quantity": "1", "unit_price": "160", "unit_currency": "USD"}
+        recorded = (await client.put(path, json=body, headers=owner[1])).json()
+        assert recorded["quote"] == "80" and recorded["currency"] == "EUR"
+        assert recorded["originalValue"]["amount"] == "160" and recorded["originalValue"]["currency"] == "USD"
+        assert recorded["originalValue"]["recordedAt"][:10] == today.isoformat()
+
+        revised = (await client.put(path, json={**body, "quantity": "2"}, headers=owner[1])).json()
+        assert revised["originalValue"] == recorded["originalValue"]
+        assert revised["marketValue"] == "160.00"
+
+        await client.put("/api/preferences/currency", json={"currency": "CAD", "enabled": True}, headers=owner[1])
+        rerendered = (await client.get(endpoint)).json()
+        assert rerendered["displayValue"] == {"amount": -15000, "currency": "CAD", "rateDate": previous.isoformat()}
+        assert rerendered["amount"] == -12500 and rerendered["currency"] == "USD"
+        portfolio = (await client.get(profile + "/investments")).json()
+        assert portfolio["holdings"][0]["display"]["marketValue"] == "480.000000"
+
+        await client.put("/api/preferences/currency", json={"currency": "CAD", "enabled": False}, headers=owner[1])
+        assert (await client.get(endpoint)).json() == initial

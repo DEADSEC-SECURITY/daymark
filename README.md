@@ -192,6 +192,14 @@ Use your browser’s **Install** or **Add to Home Screen** option. While Daymark
 
 For agent access, see [Hermes setup](backend/README.md#hermes) and the [MCP contract](backend/API.md#mcp).
 
+## Primary currency display
+
+Choose a primary currency in **Settings**. The **Show in** switch at the bottom of the sidebar toggles the converted view. Transactions keep the original amount and show a separate conversion. Account and portfolio summaries and reports use the selected currency when rates are available. Budget limits, goals, and debt terms are still entered and edited in their original currency.
+
+Daymark uses the ECB reference rate on or before the date of a transaction, balance snapshot, or valuation. Current balances and future estimates use the latest available rate. Missing rates leave original amounts visible or an unavailable conversion in the ledger. Reports identify dates excluded because a rate could not be found.
+
+When adding a holding with a manual value, choose the currency you are entering. Daymark preserves the entered unit price and the UTC time of entry, and records its value in the account currency. Changing the primary display currency recalculates converted values from the saved source. An edit to quantity or cost basis keeps the original valuation timestamp.
+
 ## Site administration
 
 Your identity provider can grant Daymark site administration by including the boolean claim `daymark_admin: true` in Daymark's verified OIDC ID token. Map that claim to a dedicated administrator group. Other users, existing sessions, API keys, and MCP tokens cannot use the admin API. Administrator access lasts one hour after SSO sign-in. Sign in again after changing group membership.

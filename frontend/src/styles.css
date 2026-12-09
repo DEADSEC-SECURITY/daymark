@@ -632,3 +632,22 @@ a.overview-clear:hover { border-color: var(--strong-line); background: var(--sid
   .overview-controls .segments button { flex: 1 1 0; }
   .workflow-notice .workflow-list > li { flex-wrap: wrap; }
 }
+
+
+.sidebar-currency { display: flex; min-block-size: 38px; color: var(--ink); }
+.sidebar-currency[aria-checked="true"] { color: var(--teal-dark); }
+.sidebar-currency[aria-checked="true"] svg { color: inherit; }
+.primary-currency-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 18px;
+  padding: 14px 16px;
+  margin-block-end: 16px;
+}
+.primary-currency-settings p { margin: 0 0 8px; font-size: .85rem; }
+.transaction-conversion-mobile { display: none; }
+@media (max-width: 760px) {
+  .transaction-table .transaction-conversion { display: none; }
+  .transaction-conversion-mobile { display: block; font-weight: 450; margin-block-start: 3px; }
+}

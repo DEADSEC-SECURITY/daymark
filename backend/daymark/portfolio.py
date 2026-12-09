@@ -1,12 +1,13 @@
 from collections import defaultdict
-from datetime import timedelta
-from decimal import Decimal
+from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 import re
 
 from fastapi import HTTPException, Query
 from sqlalchemy import and_, func, or_, select
 
 from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, InvestmentSnapshot, InvestmentTrade, now
+from .fx import primary_conversion
 from .manual_holdings import is_manual_investment
 from .market_credentials import finnhub_key
 from .market_prices import SYMBOL, company_profile
@@ -68,7 +69,59 @@ def gains(rows, field):
     return {currency: format(amount, "f") for currency, amount in sorted(amounts.items())}
 
 
-def portfolio(db, profile_id, accounts, manual_ids):
+def primary_history(series, conversion):
+    daily = defaultdict(dict)
+    for currency, points in series.items():
+        for point in points:
+            daily[point["date"]][currency] = point["balance"]
+    balances, history = {}, []
+    for day, updates in sorted(daily.items()):
+        balances.update(updates)
+        if not series.keys() <= balances.keys():
+            continue
+        amounts = [conversion.value(value, source, day) for source, value in balances.items()]
+        if all(amount is not None for amount in amounts):
+            total = sum((amount[0] for amount in amounts), Decimal(0))
+            history.append({"date": day, "balance": int(total.quantize(1, rounding=ROUND_HALF_UP))})
+    return history
+
+
+def primary_gains(rows, conversion):
+    amounts = []
+    for currency, value, day in rows:
+        if value is not None:
+            amounts.append(conversion.value(value, currency, day))
+    if any(amount is None for amount in amounts):
+        return None
+    total = sum((amount[0] for amount in amounts), Decimal(0))
+    return {conversion.currency: format(total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), "f")} if amounts else {}
+
+
+def primary_holdings(rows, conversion):
+    for row in rows:
+        source = row["currency"]
+        recorded = row.get("valuationDate") or row["asOf"]
+        day = date.fromisoformat(recorded) if isinstance(recorded, str) else recorded or conversion.today
+        original = row.get("originalValue")
+        display = {}
+        for field in ("marketValue", "quote", "costBasis", "unrealizedPnl"):
+            if row.get(field) is None:
+                display[field] = None
+                continue
+            if original and field in ("quote", "marketValue"):
+                value = Decimal(original["amount"])
+                if field == "marketValue":
+                    value *= Decimal(row["quantity"])
+                amount = conversion.value(value, original["currency"], date.fromisoformat(original["recordedAt"][:10]))
+            else:
+                amount = conversion.value(row[field], source, day)
+            display[field] = format(amount[0].quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP), "f") if amount else None
+        if display["marketValue"] is not None:
+            row["display"] = {"currency": conversion.currency, **display}
+        yield source, row.get("unrealizedPnl"), day
+
+
+def portfolio(db, profile_id, accounts, manual_ids, conversion=None):
     if not accounts:
         return {"balances": [], "history": {}, "holdings": [], "coverage": [],
                 "realized": {}, "unrealized": {}, "tradeCount": 0, "earliestTrade": None}
@@ -81,7 +134,7 @@ def portfolio(db, profile_id, accounts, manual_ids):
     trades = list(db.scalars(select(InvestmentTrade).where(
         InvestmentTrade.profile_id == profile_id, InvestmentTrade.account_id.in_(ids))))
     series = value_history(db, profile_id, accounts, manual_ids)
-    return {
+    result = {
         "balances": [{"currency": currency, **points[-1]} for currency, points in sorted(series.items()) if points],
         "history": series, "holdings": sorted(holdings, key=lambda h: (h["symbol"], h["accountName"], h["id"])),
         "coverage": [{"account": account.id, "name": names[account.id], "manual": account.id in manual_ids,
@@ -92,6 +145,17 @@ def portfolio(db, profile_id, accounts, manual_ids):
         "realized": gains((trade.details for trade in trades), "realizedPnl"),
         "tradeCount": len(trades), "earliestTrade": min((trade.date for trade in trades), default=None),
     }
+    if conversion:
+        unrealized = primary_gains(primary_holdings(holdings, conversion), conversion)
+        realized = primary_gains(((trade.details["currency"], trade.details.get("realizedPnl"), trade.date)
+                                  for trade in trades), conversion)
+        result["display"] = {
+            "currency": conversion.currency,
+            "history": primary_history(series, conversion),
+            "unrealized": unrealized,
+            "realized": realized,
+        }
+    return result
 
 
 def mount_portfolio(app, Database, ReadUser, settings):
@@ -103,7 +167,8 @@ def mount_portfolio(app, Database, ReadUser, settings):
         if account is not None and not selected:
             raise HTTPException(404, "Investment account not found")
         return {"accounts": [{"id": row.id, "name": row.nickname or row.name, "manual": manual} for row, manual in accounts],
-                **portfolio(db, profile_id, selected, {row.id for row, manual in accounts if manual})}
+                **portfolio(db, profile_id, selected, {row.id for row, manual in accounts if manual},
+                            primary_conversion(user, now().date()))}
 
     @app.get("/api/profiles/{profile_id}/investments/company")
     def company(profile_id: str, db: Database, user: ReadUser,

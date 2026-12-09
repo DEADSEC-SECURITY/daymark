@@ -1,4 +1,5 @@
 import { FormSelect } from './form-select';
+import { CurrencyReadout } from './currency-readout';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -113,7 +114,15 @@ export default class Planning {
     return [...choices, ...archived];
   }
 
+  readonly readout = inject(CurrencyReadout);
+  readonly rateDate = computed(() => this.month() + '-01');
+
   constructor() {
+    effect(() => {
+      const currency = this.currency();
+      const date = this.rateDate();
+      if (this.store.primaryCurrency()) untracked(() => void this.readout.load([{currency, date}]));
+    });
     effect(() => {
       this.key();
       this.editor.set(null);
@@ -125,8 +134,9 @@ export default class Planning {
     });
   }
 
-  money(amount: number): string { return money(amount, false, this.currency()); }
+  money(amount: number): string { return this.readout.label(amount, this.currency(), this.rateDate()); }
   tableMoney(amount: number): string {
+    if (this.store.primaryCurrency()) return this.money(amount);
     const formatter = this.tableCurrency();
     return formatter ? (amount < 0 ? '−' : '') + formatter.format(Math.abs(amount) / 100) : this.money(amount);
   }

@@ -28,6 +28,8 @@ class User(Base):
     subject: Mapped[str] = mapped_column(String(255))
     email: Mapped[str | None] = mapped_column(String(320), index=True)
     name: Mapped[str] = mapped_column(String(160))
+    primary_currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")
+    show_primary_currency: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     __table_args__ = (UniqueConstraint("issuer", "subject"),)
 
 

@@ -26,6 +26,12 @@ export interface Rule {
   fromCorrection: boolean;
 }
 
+export interface DisplayValue {
+  amount: number;
+  currency: string;
+  rateDate: string | null;
+}
+
 export interface Account {
   id: string;
   institution: string;
@@ -38,6 +44,8 @@ export interface Account {
   hasInvestmentFeed?: boolean;
   balance: number | null;
   currency?: string;
+  displayValue?: DisplayValue | null;
+  displayStatement?: DisplayValue | null;
   statement?: number;
   due?: string;
 }
@@ -70,6 +78,7 @@ export interface Transaction {
   splits?: {categoryId: string; amount: number}[];
   monarchDetails?: { category: string; notes: string; tags: string };
   refund?: RefundBadge | null;
+  displayValue?: DisplayValue | null;
 }
 
 export interface Profile {

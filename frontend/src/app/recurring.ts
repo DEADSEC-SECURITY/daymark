@@ -1,6 +1,6 @@
 import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { money } from './finance';
+import { CurrencyReadout } from './currency-readout';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
@@ -38,7 +38,7 @@ interface ScheduleResponse { series: Schedule[]; events: RecurringEvent[]; sugge
             <ul class="workflow-list">
               @for (row of data.suggestions; track row.detection_key) {
                 <li><div><strong>{{ row.name }}</strong><p class="secondary">{{ label(row.anchor) }} estimated · {{ row.cadence }}</p></div>
-                  <span class="amount">{{ money(row.amount, true, row.currency) }}</span>
+                  <span class="amount">{{ readout.label(row.amount, row.currency, row.anchor, true) }}</span>
                   <div class="inline-actions">
                     <button class="button" type="button" [disabled]="resource.saving()" (click)="decide(row, true)">Confirm</button>
                     <button class="text-action" type="button" [disabled]="resource.saving()" (click)="decide(row, false)">Dismiss</button>
@@ -66,8 +66,8 @@ interface ScheduleResponse { series: Schedule[]; events: RecurringEvent[]; sugge
               <div class="calendar-cell" [class.calendar-today]="cell.date === today">
                 <span>{{ cell.number }}</span>
                 @for (event of cell.events; track event.id) {
-                  <span class="calendar-event" [title]="event.name + ' · ' + money(event.amount, true, event.currency)">
-                    <b>{{ event.name }}</b> <small>{{ money(event.amount, true, event.currency) }}</small>
+                  <span class="calendar-event" [title]="event.name + ' · ' + readout.label(event.amount, event.currency, event.date, true)">
+                    <b>{{ event.name }}</b> <small>{{ readout.label(event.amount, event.currency, event.date, true) }}</small>
                   </span>
                 }
               </div>
@@ -79,7 +79,7 @@ interface ScheduleResponse { series: Schedule[]; events: RecurringEvent[]; sugge
               <li class="schedule-row">
                 <span class="schedule-date">{{ label(event.date) }}</span>
                 <div><strong>{{ event.name }}</strong><p class="secondary">{{ event.cadence }} · {{ event.detected ? 'Estimated' : 'Scheduled' }}</p></div>
-                <span class="amount" [class.inflow]="event.amount > 0">{{ money(event.amount, true, event.currency) }}</span>
+                <span class="amount" [class.inflow]="event.amount > 0">{{ readout.label(event.amount, event.currency, event.date, true) }}</span>
               </li>
             } @empty { <li class="empty">No recurring activity scheduled this month.</li> }
           </ul>
@@ -90,7 +90,7 @@ interface ScheduleResponse { series: Schedule[]; events: RecurringEvent[]; sugge
         <ul class="workflow-list">
           @for (row of data.series; track row.id) {
             <li><div><strong>{{ row.name }}</strong><p class="secondary">{{ row.cadence }} · {{ row.status === 'paused' ? 'Paused' : 'Active' }}</p></div>
-              <span class="amount">{{ money(row.amount, true, row.currency) }}</span>
+              <span class="amount">{{ readout.label(row.amount, row.currency, row.anchor, true) }}</span>
               @if (store.isOwner()) {
                 <button class="icon-button" type="button" [attr.aria-label]="'Edit ' + row.name" (click)="open(row)"><svg lucideIcon="edit"></svg></button>
               }
@@ -141,7 +141,7 @@ export default class Recurring {
   readonly editorError = signal('');
   readonly confirmRemove = signal(false);
   readonly absolute = Math.abs;
-  readonly money = money;
+  readonly readout = inject(CurrencyReadout);
   readonly week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   readonly cadences: Cadence[] = ['weekly', 'biweekly', 'monthly', 'quarterly', 'annual'];
   private readonly period = computed(() => {
@@ -161,6 +161,13 @@ export default class Recurring {
   });
 
   constructor() {
+    effect(() => {
+      const data = this.resource.data();
+      if (!this.store.primaryCurrency() || !data) return;
+      const days = [...data.series, ...data.suggestions].map(row => ({currency: row.currency, date: row.anchor}));
+      days.push(...data.events.map(row => ({currency: row.currency, date: row.date})));
+      untracked(() => void this.readout.load(days));
+    });
     effect(() => {
       this.store.activeId();
       this.month();

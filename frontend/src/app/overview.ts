@@ -11,7 +11,7 @@ import type { RecurringEvent } from './recurring';
 import { Shell } from './shell';
 import { TransactionTable } from './transaction-table';
 import { PageTitle } from './ui';
-import { categoryLabel, dateLabel, money, totals, type Account, type Transaction } from './finance';
+import { categoryLabel, dateLabel, money, totals, type Account, type DisplayValue, type Transaction } from './finance';
 import { dateKey, dayLabel, WorkflowResource } from './workflow-tools';
 
 const kindLabels = {checking: 'Checking', savings: 'Savings', investment: 'Investments', other: 'Other',
@@ -22,7 +22,7 @@ const liabilityColors = ['#a2632d', '#d6a273', '#e6c9ae'];
 interface Point { date: string; balance: number }
 interface CombinedNetWorth { currency: string; cash: number; cards: number; netWorth: number;
   rateDate: string; history: Point[] }
-interface OverviewData { history: Record<string, Point[]>; combined: CombinedNetWorth | null; events: RecurringEvent[];
+interface OverviewData { history: Record<string, Point[]>; combined: CombinedNetWorth | null; events: (RecurringEvent & {displayValue?: DisplayValue | null})[];
   review: { count: number; rows: Omit<Transaction, 'icon'>[] } | null }
 
 @Component({
@@ -72,7 +72,7 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
             @if (combinedActive() && combined(); as estimate) {
               <p class="secondary overview-fx">Estimated using <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"
                 target="_blank" rel="noopener noreferrer">ECB exchange rates</a> for {{ date(estimate.rateDate) }}.</p>
-            } @else if (store.live && balances().length > 1 && !combined()) {
+            } @else if (store.primaryCurrency() && row.currency !== store.primaryCurrency() && !combined()) {
               <p class="secondary overview-fx">Combined net worth is unavailable. Showing {{ row.currency }} accounts.</p>
             }
             @if (!store.live || points().length > 1) {
@@ -121,7 +121,7 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
                   <span>{{ day(item.date, {month: 'short'}) }}</span><strong>{{ day(item.date, {day: 'numeric'}) }}</strong>
                 </time>
                 <span><strong>{{ item.name }}</strong><small>{{ item.note }}</small></span>
-                <span class="amount" [class.inflow]="item.amount > 0">{{ money(item.amount, true, item.currency) }}</span>
+                <span class="amount" [class.inflow]="item.amount > 0">{{ store.displayMoney(item.amount, item.currency, item.displayValue, true) }}</span>
               </li>
             } @empty {
               <li class="empty">Card statements, confirmed bills and subscriptions appear here.</li>
@@ -139,7 +139,7 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
                 <ul class="workflow-list compact-ledger">
                   @for (row of review.rows; track row.id) {
                     <li><div><strong>{{ row.merchant }}</strong><small>{{ date(row.date) }} · {{ row.categoryId ? categoryName(row.categoryId) : 'Uncategorized' }}</small></div>
-                      <span class="amount">{{ money(row.amount, true, row.currency) }}</span></li>
+                      <span class="amount">{{ store.displayMoney(row.amount, row.currency, row.displayValue, true) }}</span></li>
                   }
                 </ul>
                 <a class="text-action" routerLink="/review">Open review inbox <svg lucideIcon="arrow-right"></svg></a>
@@ -162,7 +162,7 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
               <li><a routerLink="/accounts" [queryParams]="{selected: account.id}">
                 <span><strong>{{ account.name }}</strong>
                   <small>{{ account.institution }} ··{{ account.mask }}@if (owed(account)) { · owed }</small></span>
-                <span class="amount">{{ account.balance === null ? '—' : money(account.balance, false, account.currency) }}</span>
+                <span class="amount">{{ account.balance === null ? '—' : store.displayMoney(account.balance, account.currency, account.displayValue) }}</span>
               </a></li>
             } @empty {
               <li class="empty">Connected accounts appear here.</li>
@@ -201,9 +201,12 @@ export default class Overview {
     const currencies = [...new Set(accounts.map(account => account.currency ?? 'USD'))];
     return currencies.map(currency => ({currency, ...totals(accounts.filter(account => (account.currency ?? 'USD') === currency))}));
   });
-  readonly combined = computed(() => this.insights.data()?.combined ?? null);
-  readonly combinedActive = computed(() => this.balances().length > 1 && !this.currency() && !!this.combined());
-  readonly waitingForRates = computed(() => this.store.live && this.balances().length > 1 && !this.currency() &&
+  readonly combined = computed(() => {
+    const combined = this.insights.data()?.combined;
+    return combined?.currency === this.store.primaryCurrency() ? combined : null;
+  });
+  readonly combinedActive = computed(() => !this.currency() && !!this.combined());
+  readonly waitingForRates = computed(() => this.store.primaryCurrency() && !this.currency() &&
     !this.insights.data() && !this.insights.error());
   readonly balance = computed(() => this.combinedActive() ? this.combined() :
     this.balances().find(row => row.currency === this.currency()) ?? this.balances()[0]);
@@ -232,10 +235,11 @@ export default class Overview {
         const days = Math.round((Date.parse(account.due + 'T12:00:00') - Date.parse(this.today + 'T12:00:00')) / 86400000);
         return {key: 'statement/' + account.id, date: account.due!, name: account.name, statement: true,
           note: 'Statement due ' + (days ? days === 1 ? 'tomorrow' : 'in ' + days + ' days' : 'today'),
-          amount: -account.statement!, currency: account.currency};
+          amount: -account.statement!, currency: account.currency, displayValue: account.displayStatement
+            ? {...account.displayStatement, amount: -account.displayStatement.amount} : null};
       });
     const events = (this.insights.data()?.events ?? []).map(event => ({key: event.id + event.date, date: event.date,
-      name: event.name, statement: false, note: event.detected ? 'Estimated' : 'Scheduled', amount: event.amount, currency: event.currency}));
+      name: event.name, statement: false, note: event.detected ? 'Estimated' : 'Scheduled', amount: event.amount, currency: event.currency, displayValue: event.displayValue}));
     return [...statements, ...events].sort((a, b) => a.date.localeCompare(b.date));
   });
   readonly accounts = computed(() => [...this.store.profile().accounts]
@@ -258,6 +262,7 @@ export default class Overview {
   constructor() {
     effect(() => {
       this.store.activeId();
+      this.store.primaryCurrency();
       this.currency.set('');
       untracked(() => void this.insights.load());
     });

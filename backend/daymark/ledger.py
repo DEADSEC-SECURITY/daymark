@@ -379,7 +379,7 @@ def account_json(account, item):
             ) else {})}
 
 
-def transaction_json(row, *, include_import_details=False):
+def transaction_json(row, *, include_import_details=False, conversion=None):
     data = {"id": row.id, "accountId": row.account_id, "merchant": row.merchant_override or row.merchant, "description": row.description,
             "amount": row.amount, "currency": row.currency, "date": row.date.isoformat(),
             "categoryId": row.category_id, "categorySource": row.category_source, "categoryReason": row.category_reason,
@@ -391,4 +391,6 @@ def transaction_json(row, *, include_import_details=False):
                      "tags": row.tags or []})
         if row.monarch_details is not None:
             data["monarchDetails"] = row.monarch_details
+    if conversion is not None:
+        data["displayValue"] = conversion.minor(row.amount, row.currency, row.date)
     return data

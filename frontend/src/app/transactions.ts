@@ -126,6 +126,12 @@ function validMonth(value: string): boolean {
           </div>
           <p class="detail-amount">
             <span class="transaction-amount amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</span>
+            @if (row.displayValue; as converted) {
+              @if (converted.currency === store.primaryCurrency() && converted.currency !== row.currency) {
+                <span class="secondary">{{ money(converted.amount, true, converted.currency) }}
+                  @if (converted.rateDate) { · ECB rate {{ dateLabel(converted.rateDate) }} }</span>
+              }
+            }
             <span class="pill">{{ row.pending ? 'Pending' : 'Posted' }}</span>
           </p>
           @if (store.live && store.isOwner() && !row.pending && !row.transfer && row.amount) {
@@ -230,11 +236,11 @@ export default class Transactions {
   private requestCount = 0;
   private readonly historyFilter = computed(() => new URLSearchParams(Object.entries({
     account: this.account(), category: this.category(), query: this.query().trim(), month: this.period(),
-    currency: this.reportCurrency(), posted_only: this.reportCurrency() ? 'true' : 'false',
+    currency: this.reportCurrency(), posted_only: this.reportCurrency() || this.routeParams().get('posted_only') === 'true' ? 'true' : 'false',
     start: this.reportStart(), end: this.reportEnd(), merchant: this.reportMerchant(), exact_merchant: this.reportExactMerchant(),
     flow: this.reportFlow(),
   }).filter(([, value]) => value)).toString());
-  private readonly historyKey = computed(() => this.store.activeId() + '?' + this.historyFilter());
+  private readonly historyKey = computed(() => [this.store.activeId(), this.store.primaryCurrency(), this.historyFilter()].join('?'));
   readonly loaded = computed(() => {
     const page = this.history();
     return page?.key === this.historyKey() ? page : null;

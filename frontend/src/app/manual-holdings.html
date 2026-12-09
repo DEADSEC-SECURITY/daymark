@@ -19,8 +19,8 @@
   @if (resource.status()) { <p class="secondary" role="status">{{ resource.status() }}</p> }
   @if (resource.data(); as result) {
     <div class="account-facts">
-      <div class="metric"><span>Cash</span><strong>{{ money(result.cashBalance, false, account().currency) }}</strong></div>
-      <div class="metric"><span>Holdings value</span><strong>{{ money(result.holdingsValue, false, account().currency) }}</strong></div>
+      <div class="metric"><span>Cash</span><strong>{{ readout.label(result.cashBalance, result.currency) }}</strong></div>
+      <div class="metric"><span>Holdings value</span><strong>{{ readout.label(result.holdingsValue, result.currency) }}</strong></div>
     </div>
     @if (!result.holdings.length) {
       <p class="secondary">Add a stock, commodity, or an asset with a value you set.</p>
@@ -31,9 +31,12 @@
           <strong>{{ position.description }}</strong>
           <small>{{ position.pricing === 'market' ? position.symbol + ' · ' : '' }}{{ position.quantity }} units
             · {{ position.fxRateDate ? 'USD quote converted to EUR' : position.pricing === 'market' ? 'Market quote' : 'Manual value' }}
-            · {{ date(position.valuationDate, true) }}</small>
+            · {{ date(position.valuationDate, true) }}
+            @if (position.originalValue; as original) {
+              @if (original.currency !== position.currency) { · Entered in {{ original.currency }} }
+            }</small>
         </span>
-        <strong>{{ money(+position.marketValue * 100, false, position.currency) }}</strong>
+        <strong>{{ holdingValue(position) }}</strong>
         <button type="button" class="icon-button" (click)="open(position)" [attr.aria-label]="'Edit ' + position.description">
           <svg lucideIcon="edit"></svg>
         </button>
@@ -121,14 +124,20 @@
             [value]="entry.position?.quantity ?? '1'" required>
         </label>
         @if (pricing() === 'manual') {
-          <label class="workflow-field">
-            <span>Value per unit <span class="sr-only">({{ account().currency }})</span></span>
-            <span class="currency-input">
+          <div class="manual-unit">
+            <label class="workflow-field">Value per unit
               <input name="price" type="number" min="0" max="1000000000" step="any" inputmode="decimal"
-                [value]="entry.position?.quote ?? ''" required>
-              <span aria-hidden="true">{{ account().currency }}</span>
-            </span>
-          </label>
+                [value]="entry.position?.originalValue?.amount ?? entry.position?.quote ?? ''" required>
+            </label>
+            <label class="workflow-field">
+              <span class="sr-only">Value currency</span>
+              <daymark-select>
+                <select name="unit_currency" [value]="entry.position?.originalValue?.currency ?? account().currency">
+                  @for (code of sourceCurrencies(); track code) { <option [value]="code">{{ code }}</option> }
+                </select>
+              </daymark-select>
+            </label>
+          </div>
         }
         <label class="workflow-field holding-basis">
           <span>Total cost basis <small>(optional)</small></span>

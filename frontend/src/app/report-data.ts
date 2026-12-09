@@ -22,6 +22,8 @@ export interface Report {
   rows: ReportRow[];
   trend: (Totals & {month: string; groups: ReportRow[]})[];
   currencies: string[];
+  displayCurrency?: string;
+  missingRateDays?: number;
 }
 
 export interface ReportPresentation { mode: ReportMode; chart: ChartType; bars: BarLayout }

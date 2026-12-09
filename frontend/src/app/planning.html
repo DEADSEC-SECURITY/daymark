@@ -136,6 +136,9 @@
       }
     </section>
   </div>
+  @if (store.primaryCurrency() && store.primaryCurrency() !== currency()) {
+    <p class="planning-caption secondary">Budget limits are set in {{ currency() }}. Display estimates use the ECB rate at the start of the selected month.</p>
+  }
   <p class="planning-caption secondary">{{ currency() }} income and spending reflect posted transactions and exclude transfers and credit card payments.</p>
 }
 

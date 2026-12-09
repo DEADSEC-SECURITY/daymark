@@ -124,3 +124,14 @@
   .holding-details.manual-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .manual-details .holding-basis { grid-column: 1 / -1; }
 }
+
+.manual-unit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  align-items: end;
+}
+.manual-unit select { padding-inline-start: 7px; font-size: .82rem; }
+@media (max-width: 500px) {
+  .holding-details.manual-details { grid-template-columns: minmax(72px, .65fr) minmax(0, 1fr); }
+}

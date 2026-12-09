@@ -1,5 +1,6 @@
-import { Component, input, output } from '@angular/core';
+import { Component, inject, input, output } from '@angular/core';
 import { CategorySymbol } from './category-symbol';
+import { PreviewStore } from './preview-store';
 import { dateLabel, money, monthName, type Profile, type Transaction } from './finance';
 
 @Component({
@@ -10,11 +11,13 @@ import { dateLabel, money, monthName, type Profile, type Transaction } from './f
       <div class="table-frame">
         <table class="data-table transaction-table" [class.detail-open]="!!selected()" [attr.aria-label]="label()">
           <thead><tr><th scope="col">Merchant</th><th scope="col" class="account-col">Account</th>
-            <th scope="col" class="date-col">Date</th><th scope="col" class="table-number">Amount</th></tr></thead>
+            <th scope="col" class="date-col">Date</th><th scope="col" class="table-number">Amount</th>
+            @if (target()) { <th scope="col" class="table-number transaction-conversion">In {{ target() }}</th> }
+          </tr></thead>
           <tbody>
             @for (row of rows(); track row.id; let index = $index) {
               @if (grouped() && (!index || rows()[index - 1].date.slice(0, 7) !== row.date.slice(0, 7))) {
-                <tr class="month-row"><th colspan="4" scope="colgroup">{{ monthName(row.date) }}</th></tr>
+                <tr class="month-row"><th [attr.colspan]="target() ? 5 : 4" scope="colgroup">{{ monthName(row.date) }}</th></tr>
               }
               <tr [class.selected-row]="selected() === row.id" (click)="picked.emit(row.id)">
                 <td>
@@ -37,7 +40,11 @@ import { dateLabel, money, monthName, type Profile, type Transaction } from './f
                 </td>
                 <td class="account-col">{{ accountName(row) }}</td>
                 <td class="date-col">{{ dateLabel(row.date) }}</td>
-                <td class="amount table-number" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</td>
+                <td class="amount table-number" [class.inflow]="row.amount > 0">
+                  {{ money(row.amount, true, row.currency) }}
+                  @if (target()) { <small class="transaction-conversion-mobile">{{ converted(row) }}</small> }
+                </td>
+                @if (target()) { <td class="table-number transaction-conversion">{{ converted(row) }}</td> }
               </tr>
             }
           </tbody>
@@ -49,6 +56,7 @@ import { dateLabel, money, monthName, type Profile, type Transaction } from './f
   `,
 })
 export class TransactionTable {
+  readonly target = inject(PreviewStore).primaryCurrency;
   readonly profile = input.required<Profile>();
   readonly rows = input.required<Transaction[]>();
   readonly selected = input<string | null>(null);
@@ -59,6 +67,11 @@ export class TransactionTable {
   readonly dateLabel = dateLabel;
   readonly money = money;
   readonly monthName = monthName;
+
+  converted(row: Transaction): string {
+    const value = row.displayValue;
+    return value && value.currency === this.target() ? money(value.amount, true, value.currency) : '—';
+  }
 
   refundLabel(row: Transaction): string {
     const refund = row.refund;

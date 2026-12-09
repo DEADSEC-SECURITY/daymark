@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import and_, func, or_, select
 
 from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Transaction, now
-from .fx import reference_rates
+from .fx import primary_conversion, reference_rates
 from .ledger import transaction_json
 from .recurring import list_series, upcoming
 from .review import needs_review_condition
@@ -54,7 +54,7 @@ def converted_total(values, rates, base):
     return int(amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def combined_net_worth(db, profile_id, today, native_history):
+def combined_net_worth(db, profile_id, today, native_history, base=None):
     assets, liabilities = defaultdict(int), defaultdict(int)
     currencies = set()
     for currency, kind, balance in db.execute(select(Account.currency, Account.kind, Account.balance).where(
@@ -63,12 +63,13 @@ def combined_net_worth(db, profile_id, today, native_history):
         currencies.add(currency)
         group = liabilities if kind in {"credit", "loan"} else assets
         group[currency] += balance
-    if len(currencies) < 2:
+    if not currencies or (len(currencies) < 2 and (base is None or base in currencies)):
         return None
 
-    base = next((currency for currency in ("USD", "EUR") if currency in currencies), min(currencies))
+    base = base or next((currency for currency in ("USD", "EUR") if currency in currencies), min(currencies))
+    rate_currencies = currencies | {base}
     table = reference_rates(today)
-    current = table.reference(today, currencies)
+    current = table.reference(today, rate_currencies)
     if current is None:
         return None
     rate_date, rates = current
@@ -83,7 +84,7 @@ def combined_net_worth(db, profile_id, today, native_history):
     for day, daily in sorted(changes.items()):
         balances.update(daily)
         if currencies <= balances.keys():
-            reference = table.reference(day, currencies)
+            reference = table.reference(day, rate_currencies)
             if reference:
                 points.append({"date": day, "balance": converted_total(balances, reference[1], base)})
     return {"currency": base, "cash": cash, "cards": cards, "netWorth": cash - cards,
@@ -96,13 +97,19 @@ def mount_overview_routes(app, Database, ReadUser):
         profile = require_profile(db, user, profile_id)
         today = now().date()
         native_history = history(db, profile_id, today)
-        result = {"history": native_history, "combined": combined_net_worth(db, profile_id, today, native_history),
-                  "events": upcoming(list_series(db, profile_id), today, today + timedelta(days=30))[:5],
-                  "review": None}
+        conversion = primary_conversion(user, today)
+        events = upcoming(list_series(db, profile_id), today, today + timedelta(days=30))[:5]
+        if conversion:
+            events = [{**event, "displayValue": conversion.minor(event["amount"], event["currency"], event["date"])}
+                      for event in events]
+        result = {"history": native_history,
+                  "combined": combined_net_worth(db, profile_id, today, native_history,
+                                                 conversion.currency if conversion else None),
+                  "events": events, "review": None}
         if profile.owner_id == user.id:
             conditions = (Transaction.profile_id == profile_id, needs_review_condition())
             count = db.scalar(select(func.count()).select_from(Transaction).where(*conditions))
             rows = db.scalars(select(Transaction).where(*conditions)
                               .order_by(Transaction.date.desc(), Transaction.id).limit(4))
-            result["review"] = {"count": count, "rows": [transaction_json(row, include_import_details=True) for row in rows]}
+            result["review"] = {"count": count, "rows": [transaction_json(row, include_import_details=True, conversion=conversion) for row in rows]}
         return result

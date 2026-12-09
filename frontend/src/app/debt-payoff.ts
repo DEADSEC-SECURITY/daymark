@@ -1,11 +1,11 @@
 import { FormSelect } from './form-select';
+import { CurrencyReadout } from './currency-readout';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { money } from './finance';
 import { Icon } from './icon';
 import { ManualAccount } from './manual-account';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
-import { dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
+import { dateKey, dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
 
 interface Liability {
   id: string; key: string; source: 'account' | 'personal'; name: string; subtitle: string;
@@ -75,6 +75,10 @@ export class DebtPayoff {
 
   constructor() {
     effect(() => {
+      const currency = this.currency();
+      if (this.store.primaryCurrency()) untracked(() => void this.readout.load([{currency, date: dateKey()}]));
+    });
+    effect(() => {
       this.store.activeId();
       untracked(() => {
         this.comparison.set(null);
@@ -86,8 +90,10 @@ export class DebtPayoff {
     });
   }
 
+  private readonly readout = inject(CurrencyReadout);
+
   figure(amount: number): string {
-    return money(amount, false, this.currency());
+    return this.readout.label(amount, this.currency());
   }
 
   value(amount: number | null): string {
