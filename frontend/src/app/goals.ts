@@ -3,9 +3,10 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { type Account, money } from './finance';
 import { Icon } from './icon';
+import { CurrencyReadout } from './currency-readout';
 import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
-import { dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
+import { dateKey, dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
 
 type FundingMode = 'none' | 'balance' | 'allocation';
 interface Funding { id: string; name: string; institution: string | null; mode: Exclude<FundingMode, 'none'>;
@@ -65,20 +66,41 @@ export default class Goals {
     ...this.accountChoices().map(row => row.account.id), ...this.unavailable().map(row => row.id),
   ].filter(id => this.draft()[id]?.mode && this.draft()[id].mode !== 'none').length);
   readonly chart = computed(() => {
-    const rows = this.details.data()?.history ?? [];
+    const detail = this.details.data();
+    if (!detail) return null;
+    const target = this.store.primaryCurrency();
+    const converted = target ? detail.history.map(row => ({
+      ...row, amount: row.amount === null ? null : this.readout.amount(row.amount, detail.currency, this.historyRateDay(row, detail.asOf)),
+    })) : null;
+    const usingPrimary = converted?.every((row, index) => row.amount !== null || detail.history[index].amount === null);
+    const rows = usingPrimary ? converted! : detail.history;
+    const currency = usingPrimary ? target! : detail.currency;
     const values = rows.map(row => row.amount).filter((amount): amount is number => amount !== null);
     if (!values.length) return null;
     const top = Math.max(...values, 0);
     const bottom = Math.min(...values, 0);
     const span = Math.max(top - bottom, 1);
     const zero = -100 * bottom / span;
-    return {top, bottom, zero, rows: rows.map(row => ({
+    return {top, bottom, zero, currency, rows: rows.map(row => ({
       ...row, bottom: (Math.min(0, row.amount ?? 0) - bottom) * 100 / span,
       height: Math.abs(row.amount ?? 0) * 100 / span,
     }))};
   });
 
+  readonly readout = inject(CurrencyReadout);
+
   constructor() {
+    effect(() => {
+      const details = this.details.data();
+      const list = this.resource.data() ?? [];
+      if (!this.store.primaryCurrency()) return;
+      const days = list.map(goal => ({currency: goal.currency, date: dateKey()}));
+      if (details) {
+        days.push({currency: details.currency, date: details.asOf});
+        days.push(...details.history.map(row => ({currency: details.currency, date: this.historyRateDay(row, details.asOf)})));
+      }
+      untracked(() => void this.readout.load(days));
+    });
     effect(() => {
       this.store.activeId();
       const id = this.id();
@@ -89,6 +111,12 @@ export default class Goals {
         if (id) void this.details.load();
       });
     });
+  }
+
+  private historyRateDay(row: HistoryMonth, asOf: string): string {
+    if (!row.complete) return asOf;
+    const [year, month] = row.month.split('-').map(Number);
+    return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
   }
 
   percent(goal: Goal): number {

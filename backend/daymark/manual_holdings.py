@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, select
 
 from .db import MANUAL_SOURCE, Account, BankItem, InvestmentSnapshot, Profile, User, now
-from .fx import reference_rates
+from .fx import REFERENCE_CURRENCIES, CurrencyConversion, reference_rates
 from .manual_accounts import apply_balance_change, opening_dates
 from .market_credentials import finnhub_key
 from .market_prices import SYMBOL, MarketUnavailable, current_quotes, market_quote, search_symbols, supports_market_pricing
@@ -25,13 +25,14 @@ class HoldingInput(BaseModel):
     quantity: Decimal = Field(gt=0, le=1_000_000_000, decimal_places=8)
     cost_basis: Decimal | None = Field(default=None, ge=0, le=MAX_VALUE, decimal_places=2)
     unit_price: Decimal | None = Field(default=None, ge=0, le=1_000_000_000, decimal_places=8)
+    unit_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     market_symbol: str | None = Field(default=None, pattern=f"^{SYMBOL}$")
     asset_type: Literal["equity", "commodity", "custom"] = "custom"
 
     @model_validator(mode="after")
     def validate_pricing(self):
         if self.market_symbol:
-            if self.unit_price is not None or self.asset_type == "custom":
+            if self.unit_price is not None or self.unit_currency is not None or self.asset_type == "custom":
                 raise ValueError("Choose a listed security or commodity for market pricing.")
         elif self.unit_price is None or not self.name.strip():
             raise ValueError("Enter an asset name and a value per unit.")
@@ -63,6 +64,29 @@ def value_position(row, unit_price, valuation_date):
     return {**row, "quote": format(unit_price.normalize(), "f"), "marketValue": format(value, ".2f"),
             "unrealizedPnl": format(value - Decimal(row["costBasis"]), ".2f") if row["costBasis"] is not None else None,
             "valuationDate": valuation_date.isoformat()}
+
+
+def manual_value(row, body, existing):
+    source = body.unit_currency or row["currency"]
+    if source != row["currency"] and source not in REFERENCE_CURRENCIES:
+        raise HTTPException(422, "Choose a supported currency for the value per unit.")
+    if existing and existing.get("pricing") == "manual":
+        original = existing.get("originalValue")
+        source_price = Decimal(original["amount"] if original else existing["quote"])
+        source_code = original["currency"] if original else existing["currency"]
+        if (source, body.unit_price) == (source_code, source_price):
+            if original:
+                row["originalValue"] = original
+            return value_position(row, Decimal(existing["quote"]), date.fromisoformat(existing["valuationDate"]))
+
+    recorded = now()
+    result = CurrencyConversion(row["currency"], recorded.date()).value(body.unit_price, source, recorded.date())
+    if result is None:
+        raise HTTPException(502, "An ECB exchange rate is unavailable for this currency.")
+    value, rate_date = result
+    row["originalValue"] = {"amount": format(body.unit_price, "f"), "currency": source,
+                            "recordedAt": recorded.isoformat(), "rateDate": rate_date.isoformat() if rate_date else None}
+    return value_position(row, value, recorded.date())
 
 
 def position_totals(account, holdings):
@@ -219,27 +243,28 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
             if quote is None:
                 raise HTTPException(502, "An ECB exchange rate is unavailable for this market quote.")
             row.update(symbol=match["symbol"], description=match["name"], pricing="market", marketUnit=match["unit"])
-            priced = value_market_quote(row, quote)
         else:
             name = body.name.strip()
             row.update(symbol=name, description=name, pricing="manual")
-            priced = value_position(row, body.unit_price, now().date())
         lock_owned_profile(db, user, profile_id)
         db.refresh(account)
         snapshot, rows = holding_rows(db, account)
         other_rows = [existing for existing in rows if existing["id"] != identity]
         if len(other_rows) >= MAX_HOLDINGS:
             raise HTTPException(409, "This account already has 50 holdings.")
-        if priced["pricing"] == "market" and any(
-            other.get("pricing") == "market" and other["symbol"] == priced["symbol"] for other in other_rows
+        if body.market_symbol and any(
+            other.get("pricing") == "market" and other["symbol"] == row["symbol"] for other in other_rows
         ):
             raise HTTPException(409, "That ticker is already in this account. Edit its existing position.")
         existing = next((previous for previous in rows if previous["id"] == identity), None)
-        if (existing and priced.get("pricing") == existing.get("pricing") == "market"
-                and priced["symbol"] == existing["symbol"] and can_refresh_quote(existing)
-                and not fresh_quote(existing, quote)):
-            priced = value_market_quote(row, (Decimal(existing["quote"]), existing["marketTimestamp"],
-                                             date.fromisoformat(existing["valuationDate"]), existing.get("fxRateDate")))
+        if body.market_symbol:
+            if (existing and row["symbol"] == existing["symbol"] and can_refresh_quote(existing)
+                    and not fresh_quote(existing, quote)):
+                quote = (Decimal(existing["quote"]), existing["marketTimestamp"],
+                         date.fromisoformat(existing["valuationDate"]), existing.get("fxRateDate"))
+            priced = value_market_quote(row, quote)
+        else:
+            priced = manual_value(row, body, existing)
         save_positions(db, account, snapshot, sorted([*other_rows, priced], key=lambda holding: (holding["symbol"], holding["id"])))
         db.commit()
         return priced

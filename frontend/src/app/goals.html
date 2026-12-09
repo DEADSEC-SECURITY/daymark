@@ -11,11 +11,11 @@
     <div class="goal-overview">
       <section class="panel goal-summary" aria-label="Goal progress">
         <div class="goal-progress-label"><span>Saved for this goal</span><span>{{ percent(goal) }}% funded</span></div>
-        <div class="goal-hero-amount">{{ money(goal.saved, false, goal.currency) }}</div>
+        <div class="goal-hero-amount">{{ readout.label(goal.saved, goal.currency, goal.asOf) }}</div>
         <progress class="goal-progress" [value]="percent(goal)" max="100" [attr.aria-label]="goal.name + ' progress'"></progress>
         <dl class="goal-summary-facts">
-          <div><dt>Target</dt><dd>{{ money(goal.target, false, goal.currency) }}</dd></div>
-          <div><dt>Remaining</dt><dd>{{ money(remaining(goal), false, goal.currency) }}</dd></div>
+          <div><dt>Target</dt><dd>{{ readout.label(goal.target, goal.currency) }}</dd></div>
+          <div><dt>Remaining</dt><dd>{{ readout.label(remaining(goal), goal.currency) }}</dd></div>
           @if (goal.deadline) { <div><dt>Target date</dt><dd>{{ date(goal.deadline) }}</dd></div> }
         </dl>
       </section>
@@ -26,11 +26,11 @@
         <strong>{{ forecastLabel(goal.forecast) }}</strong>
         @if (goal.forecast.status === 'estimated') {
           <p class="secondary">About {{ goal.forecast.monthsRemaining }} {{ goal.forecast.monthsRemaining === 1 ? 'month' : 'months' }}
-            at {{ money(goal.forecast.monthlyRate ?? 0, false, goal.currency) }} per month.</p>
+            at {{ readout.label(goal.forecast.monthlyRate ?? 0, goal.currency, goal.asOf) }} per month.</p>
         } @else if (goal.forecast.status === 'insufficient') {
           <p class="secondary">An estimate needs at least two completed months of contribution history.</p>
         } @else if (goal.forecast.status === 'flat') {
-          <p class="secondary">The recent average was {{ money(goal.forecast.monthlyRate ?? 0, false, goal.currency) }} per month.</p>
+          <p class="secondary">The recent average was {{ readout.label(goal.forecast.monthlyRate ?? 0, goal.currency, goal.asOf) }} per month.</p>
         } @else if (goal.forecast.status === 'funding-gap') {
           <p class="secondary">Check account availability and balances before relying on the estimate.</p>
         }
@@ -47,14 +47,14 @@
       @if (chart(); as series) {
         <div class="goal-history" [style.--zero.%]="series.zero">
           <div class="goal-history-axis" aria-hidden="true">
-            @if (series.top > 0) { <span class="top">{{ compactAmount(series.top, goal.currency) }}</span> }
-            <span class="zero">{{ compactAmount(0, goal.currency) }}</span>
-            @if (series.bottom < 0) { <span class="bottom">{{ compactAmount(series.bottom, goal.currency) }}</span> }
+            @if (series.top > 0) { <span class="top">{{ compactAmount(series.top, series.currency) }}</span> }
+            <span class="zero">{{ compactAmount(0, series.currency) }}</span>
+            @if (series.bottom < 0) { <span class="bottom">{{ compactAmount(series.bottom, series.currency) }}</span> }
           </div>
           <ul class="goal-months" aria-label="Monthly net contributions">
             @for (row of series.rows; track row.month) {
               <li [class.partial]="!row.complete"
-                [attr.aria-label]="month(row.month) + ', ' + (row.amount === null ? 'no history' : money(row.amount, false, goal.currency)) + (row.complete ? '' : ' so far')">
+                [attr.aria-label]="month(row.month) + ', ' + (row.amount === null ? 'no history' : money(row.amount, false, series.currency)) + (row.complete ? '' : ' so far')">
                 <div class="goal-month-track" aria-hidden="true">
                   @if (row.amount) {
                     <span class="goal-month-bar" [class.withdrawal]="row.amount < 0"
@@ -62,8 +62,8 @@
                   }
                 </div>
                 <span class="goal-month-name">{{ shortMonth(row.month) }}</span>
-                <span class="goal-month-amount" [title]="row.amount === null ? '' : money(row.amount, false, goal.currency)">
-                  {{ row.amount === null ? '–' : compactAmount(row.amount, goal.currency) }}
+                <span class="goal-month-amount" [title]="row.amount === null ? '' : money(row.amount, false, series.currency)">
+                  {{ row.amount === null ? '–' : compactAmount(row.amount, series.currency) }}
                 </span>
               </li>
             }
@@ -93,7 +93,7 @@
               <strong>{{ account.name }}</strong><small>{{ account.institution ?? 'Account unavailable' }}</small>
             </span>
             <small>{{ account.mode === 'balance' ? 'Full balance' : 'Fixed amount' }}</small>
-            <strong class="funding-amount">{{ account.mode === 'balance' && account.balance === null ? 'Unavailable' : money(account.amount, false, goal.currency) }}</strong>
+            <strong class="funding-amount">{{ account.mode === 'balance' && account.balance === null ? 'Unavailable' : readout.label(account.amount, goal.currency, goal.asOf) }}</strong>
           </li>
         } @empty { <li class="empty">Link an account to include its balance in this goal.</li> }
       </ul>
@@ -125,12 +125,12 @@
               <h2>{{ goal.name }}</h2><svg class="goal-card-arrow" lucideIcon="arrow-right" aria-hidden="true"></svg>
             </div>
             <div class="goal-card-balance">
-              <strong>{{ money(goal.saved, false, goal.currency) }}</strong>
-              <span>of {{ money(goal.target, false, goal.currency) }}</span>
+              <strong>{{ readout.label(goal.saved, goal.currency) }}</strong>
+              <span>of {{ readout.label(goal.target, goal.currency) }}</span>
             </div>
             <progress class="goal-progress" [value]="percent(goal)" max="100" [attr.aria-label]="goal.name + ' progress'"></progress>
             <div class="goal-card-progress">
-              <span>{{ goal.fundingGap ? 'Check funding' : remaining(goal) ? money(remaining(goal), false, goal.currency) + ' left' : 'Goal reached' }}</span>
+              <span>{{ goal.fundingGap ? 'Check funding' : remaining(goal) ? readout.label(remaining(goal), goal.currency) + ' left' : 'Goal reached' }}</span>
               <span>{{ percent(goal) }}%</span>
             </div>
             <div class="goal-card-foot">

@@ -59,7 +59,7 @@ const accountSections = [
                     <span class="account-name"><strong>{{ account.name }}</strong>
                       <small>{{ account.institution }}@if (account.mask) { · ••{{ account.mask }} }@if (owed(account)) { · owed }</small>
                     </span>
-                    <strong class="amount">{{ account.balance === null ? '—' : money(account.balance, false, account.currency) }}</strong>
+                    <strong class="amount">{{ account.balance === null ? '—' : store.displayMoney(account.balance, account.currency, account.displayValue) }}</strong>
                   </button></li>
                 }
               </ul>
@@ -145,12 +145,12 @@ const accountSections = [
         }
         <dl class="account-facts">
           <div class="account-fact"><dt>Current balance</dt>
-            <dd>{{ account.balance === null ? 'Sync pending' : money(account.balance, false, account.currency) }}</dd>
+            <dd>{{ account.balance === null ? 'Sync pending' : store.displayMoney(account.balance, account.currency, account.displayValue) }}</dd>
             @if (owed(account) && account.balance !== null) { <dd class="fact-note">Owed on this account</dd> }
           </div>
           @if (account.kind === 'credit' && !store.live) {
             @let due = dueNote(account);
-            <div class="account-fact"><dt>Statement balance</dt><dd>{{ account.statement === undefined ? '—' : money(account.statement) }}</dd></div>
+            <div class="account-fact"><dt>Statement balance</dt><dd>{{ account.statement === undefined ? '—' : store.displayMoney(account.statement, account.currency, account.displayStatement) }}</dd></div>
             <div class="account-fact" [class.notice]="!!due"><dt>Payment due</dt><dd>{{ account.due ? dateLabel(account.due) : '—' }}</dd>
               @if (due) { <dd class="fact-note">{{ due }}</dd> }
             </div>
@@ -179,7 +179,7 @@ const accountSections = [
                   @for (row of activity(); track row.id) {
                     <li><span class="account-symbol"><svg [lucideIcon]="row.icon"></svg></span>
                       <span class="account-name"><strong>{{ row.merchant }}</strong><small>{{ dateLabel(row.date) }}</small></span>
-                      <span class="amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</span>
+                      <span class="amount" [class.inflow]="row.amount > 0">{{ store.displayMoney(row.amount, row.currency, row.displayValue, true) }}</span>
                     </li>
                   }
                 </ul>
@@ -228,6 +228,10 @@ export default class Accounts {
   /** Assets and amounts owed across accounts with a balance, one row per currency. */
   readonly summary = computed(() => {
     const accounts = this.store.profile().accounts.filter(account => account.balance !== null);
+    const target = this.store.primaryCurrency();
+    if (target && accounts.length && accounts.every(account => account.displayValue?.currency === target)) {
+      return [{currency: target, ...totals(accounts.map(account => ({...account, balance: account.displayValue!.amount})))}];
+    }
     return [...new Set(accounts.map(account => account.currency ?? 'USD'))]
       .map(currency => ({currency, ...totals(accounts.filter(account => (account.currency ?? 'USD') === currency))}));
   });

@@ -115,12 +115,12 @@
                       </td>
                       <td role="cell" class="table-number">
                         <span class="table-mobile-label" aria-hidden="true">Market value</span>
-                        <strong>{{ price(holding.marketValue, holding.currency) }}</strong>
+                        <strong>{{ holdingPrice(holding, 'marketValue') }}</strong>
                       </td>
                       <td role="cell" class="table-number">
                         <span class="table-mobile-label" aria-hidden="true">Unrealized gain or loss</span>
                         <strong [class.gain-positive]="+(holding.unrealizedPnl ?? 0) > 0"
-                          [class.gain-negative]="+(holding.unrealizedPnl ?? 0) < 0">{{ price(holding.unrealizedPnl, holding.currency, true) }}</strong>
+                          [class.gain-negative]="+(holding.unrealizedPnl ?? 0) < 0">{{ holdingPrice(holding, 'unrealizedPnl', true) }}</strong>
                         @if (returnOf(holding); as rate) { <small>{{ rate }}</small> }
                       </td>
                     </tr>
@@ -137,10 +137,13 @@
       <div class="investment-side">
         <section class="panel side-panel gains-panel" aria-labelledby="gains-title">
           <h2 id="gains-title">Gains and losses</h2>
+          @if (primary()?.unrealized === null || primary()?.realized === null) {
+            <p class="secondary">Some dated rates are unavailable. Affected totals show original currencies.</p>
+          }
           <div class="gain-tile">
             <span>Unrealized</span>
             <div class="gain-values">
-              @for (entry of entries(portfolio.unrealized); track entry[0]) {
+              @for (entry of entries(primary()?.unrealized ?? portfolio.unrealized); track entry[0]) {
                 <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ gainAmount(entry[1], entry[0]) }} <small>{{ entry[0] }}</small></strong>
               } @empty { <strong>—</strong> }
             </div>
@@ -149,7 +152,7 @@
           <div class="gain-tile">
             <span>Realized</span>
             <div class="gain-values">
-              @for (entry of entries(portfolio.realized); track entry[0]) {
+              @for (entry of entries(primary()?.realized ?? portfolio.realized); track entry[0]) {
                 <strong [class.gain-positive]="+entry[1] > 0" [class.gain-negative]="+entry[1] < 0">{{ gainAmount(entry[1], entry[0]) }} <small>{{ entry[0] }}</small></strong>
               } @empty { <strong>—</strong> }
             </div>
@@ -221,6 +224,14 @@
         <div><dt>Cost basis</dt><dd>{{ price(asset.costBasis, asset.currency) }}</dd></div>
         <div><dt>Unrealized gain or loss</dt><dd>{{ price(asset.unrealizedPnl, asset.currency, true) }}</dd></div>
       </dl>
+      @if (asset.originalValue; as original) {
+        @if (original.currency !== asset.currency) {
+          <p class="secondary">Entered at {{ price(original.amount, original.currency) }} per unit on {{ date(original.recordedAt.slice(0, 10), true) }}.</p>
+        }
+      }
+      @if (asset.display?.currency === store.primaryCurrency() && asset.display?.currency !== asset.currency) {
+        <p class="secondary">Market value in {{ store.primaryCurrency() }} · {{ holdingPrice(asset, 'marketValue') }}</p>
+      }
       @if (!asset.pricing || (asset.pricing === 'market' && asset.assetType === 'equity')) {
       <section aria-labelledby="company-title" class="company-section">
         <h3 id="company-title">Company profile</h3>

@@ -1,9 +1,11 @@
 import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { dateLabel, money, type Account } from './finance';
 import { Icon } from './icon';
+import { FormSelect } from './form-select';
+import { CurrencyReadout } from './currency-readout';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
-import { errorText, WorkflowResource } from './workflow-tools';
+import { dateKey, errorText, WorkflowResource } from './workflow-tools';
 
 type AssetType = 'equity' | 'commodity' | 'custom';
 type Pricing = 'market' | 'manual';
@@ -11,21 +13,23 @@ type Pricing = 'market' | 'manual';
 interface Position {
   id: string; symbol: string; description: string; currency: string; quantity: string;
   quote: string; costBasis: string | null; marketValue: string; unrealizedPnl: string | null;
+  originalValue?: {amount: string; currency: string; recordedAt: string; rateDate: string | null};
   pricing: Pricing; assetType: AssetType; valuationDate: string; marketUnit?: string; fxRateDate?: string;
 }
 
 interface Match { symbol: string; name: string; currency: string; kind: 'equity'; exchange: string }
-interface Holdings { marketConfigured: boolean; cashBalance: number; holdingsValue: number; holdings: Position[] }
+interface Holdings { currency: string; marketConfigured: boolean; cashBalance: number; holdingsValue: number; holdings: Position[] }
 interface Draft { id: string; position?: Position }
 
 @Component({
   selector: 'daymark-manual-holdings',
-  imports: [Icon, Modal],
+  imports: [Icon, Modal, FormSelect],
   templateUrl: './manual-holdings.html',
   styleUrl: './manual-holdings.css',
 })
 export class ManualHoldings {
   private readonly store = inject(PreviewStore);
+  readonly readout = inject(CurrencyReadout);
   private readonly injector = inject(Injector);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('query');
   readonly account = input.required<Account>();
@@ -44,6 +48,9 @@ export class ManualHoldings {
   readonly hasMarketHoldings = computed(() => this.supportsMarketCurrency()
     && (this.resource.data()?.holdings.some(row => row.pricing === 'market' && row.assetType === 'equity'
       && (row.currency === 'USD' || row.marketUnit === 'USD')) ?? false));
+  readonly sourceCurrencies = computed(() => [...new Set([
+    this.account().currency ?? 'USD', ...(this.store.currencyDisplay()?.supported ?? ['EUR', 'USD']),
+  ])].sort());
   readonly canPriceDraft = computed(() => this.supportsMarketCurrency()
     && this.draft()?.position?.assetType !== 'commodity' && this.resource.data()?.marketConfigured === true);
   readonly date = dateLabel;
@@ -51,6 +58,15 @@ export class ManualHoldings {
   private request = 0;
 
   constructor() {
+    effect(() => {
+      const holdings = this.resource.data();
+      if (!this.store.primaryCurrency() || !holdings) return;
+      const days = [{currency: holdings.currency, date: dateKey()}];
+      days.push(...holdings.holdings.map(position => position.originalValue
+        ? {currency: position.originalValue.currency, date: position.originalValue.recordedAt.slice(0, 10)}
+        : {currency: position.currency, date: position.valuationDate}));
+      untracked(() => void this.readout.load(days));
+    });
     effect(() => {
       this.account().id;
       this.store.activeId();
@@ -60,6 +76,16 @@ export class ManualHoldings {
         void this.resource.load();
       });
     });
+  }
+
+  holdingValue(position: Position): string {
+    const original = position.originalValue;
+    const value = original
+      ? this.readout.amount(Number(original.amount) * Number(position.quantity) * 100,
+                            original.currency, original.recordedAt.slice(0, 10))
+      : this.readout.amount(Number(position.marketValue) * 100, position.currency, position.valuationDate);
+    return value === null ? money(Number(position.marketValue) * 100, false, position.currency)
+      : money(value, false, this.store.primaryCurrency()!);
   }
 
   open(position?: Position): void {
@@ -129,6 +155,7 @@ export class ManualHoldings {
       quantity: fields.get('quantity'),
       cost_basis: fields.get('basis') || null,
       unit_price: market ? null : fields.get('price'),
+      unit_currency: market ? null : fields.get('unit_currency'),
       market_symbol: market ? match?.symbol : null,
       asset_type: market ? match?.kind : 'custom',
     }, draft.position ? 'Holding updated.' : 'Holding added.');

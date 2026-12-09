@@ -87,8 +87,8 @@
                 </small>
               </span>
               <span class="debt-row-value">
-                <strong>{{ figure(entry.outstanding, entry.currency) }}</strong>
-                <small>of {{ figure(entry.principal, entry.currency) }} {{ entry.currency }}</small>
+                <strong>{{ readout.label(entry.outstanding, entry.currency, entry.asOf) }}</strong>
+                <small>of {{ readout.label(entry.principal, entry.currency, entry.openedOn) }}</small>
               </span>
               <svg lucideIcon="arrow-right"></svg>
             </button>
@@ -239,7 +239,7 @@
     <div class="debt-detail">
       <div class="debt-detail-title">
         <div class="metric"><span>{{ entry.direction === 'lent' ? 'Owed to you' : 'You owe' }} · {{ entry.currency }}</span>
-          <strong>{{ figure(entry.outstanding, entry.currency) }}</strong>
+          <strong>{{ readout.label(entry.outstanding, entry.currency, entry.asOf) }}</strong>
           <small>Outstanding as of {{ displayDate(entry.asOf) }}</small>
         </div>
         @if (!entry.ownerProfileId) {
@@ -249,12 +249,12 @@
         }
       </div>
       <dl class="debt-facts">
-        <div><dt>Original amount</dt><dd>{{ figure(entry.principal, entry.currency) }}</dd></div>
-        <div><dt>Total repaid</dt><dd>{{ figure(entry.amountRepaid, entry.currency) }}</dd></div>
-        <div><dt>Remaining principal</dt><dd>{{ figure(entry.principalOutstanding, entry.currency) }}</dd></div>
-        <div><dt>Unpaid interest</dt><dd>{{ figure(entry.interestOutstanding, entry.currency) }}</dd></div>
-        <div><dt>Interest accrued</dt><dd>{{ figure(entry.interestAccrued, entry.currency) }}</dd></div>
-        <div><dt>{{ entry.direction === 'lent' ? 'Interest received' : 'Interest paid' }}</dt><dd>{{ figure(entry.interestPaid, entry.currency) }}</dd></div>
+        <div><dt>Original amount</dt><dd>{{ readout.label(entry.principal, entry.currency, entry.openedOn) }}</dd></div>
+        <div><dt>Total repaid</dt><dd>{{ readout.label(entry.amountRepaid, entry.currency, entry.asOf) }}</dd></div>
+        <div><dt>Remaining principal</dt><dd>{{ readout.label(entry.principalOutstanding, entry.currency, entry.asOf) }}</dd></div>
+        <div><dt>Unpaid interest</dt><dd>{{ readout.label(entry.interestOutstanding, entry.currency, entry.asOf) }}</dd></div>
+        <div><dt>Interest accrued</dt><dd>{{ readout.label(entry.interestAccrued, entry.currency, entry.asOf) }}</dd></div>
+        <div><dt>{{ entry.direction === 'lent' ? 'Interest received' : 'Interest paid' }}</dt><dd>{{ readout.label(entry.interestPaid, entry.currency, entry.asOf) }}</dd></div>
         <div><dt>Annual interest</dt><dd>{{ entry.interestBps / 100 }}%</dd></div>
         <div><dt>Interest-free through</dt><dd>{{ entry.graceThrough ? displayDate(entry.graceThrough) : '—' }}</dd></div>
         <div><dt>Loan date</dt><dd>{{ displayDate(entry.openedOn) }}</dd></div>
@@ -296,9 +296,9 @@
       <ul class="workflow-list debt-activity">
         @for (row of entry.repayments; track row.id) {
           <li>
-            <div><strong>{{ figure(row.amount, entry.currency) }}</strong><small>{{ displayDate(row.paidOn) }}</small>
-              <small>{{ figure(row.principalPaid, entry.currency) }} principal · {{ figure(row.interestPaid, entry.currency) }} interest</small>
-              <small>{{ figure(row.balanceAfter, entry.currency) }} balance after payment</small>
+            <div><strong>{{ readout.label(row.amount, entry.currency, row.paidOn) }}</strong><small>{{ displayDate(row.paidOn) }}</small>
+              <small>{{ readout.label(row.principalPaid, entry.currency, row.paidOn) }} principal · {{ readout.label(row.interestPaid, entry.currency, row.paidOn) }} interest</small>
+              <small>{{ readout.label(row.balanceAfter, entry.currency, row.paidOn) }} balance after payment</small>
               @if (row.note) { <p class="debt-note secondary">{{ row.note }}</p> }
             </div>
             @if (!entry.ownerProfileId) {

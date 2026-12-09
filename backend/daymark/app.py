@@ -18,6 +18,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .admin import mount_admin
 from .config import Settings, get_settings
 from .credentials import MCP_PREFIX, mcp_credential, mount_credential_routes
+from .fx import REFERENCE_CURRENCIES, CurrencyConversion, currency_preferences, primary_conversion
 from .integration_api import mount_integration_api
 from .integration_reads import item_json
 from .receipt_storage import ReceiptStorage, ReceiptStorageError, logger as receipt_logger
@@ -42,6 +43,20 @@ class CategoryAssignment(BaseModel):
 
 class AccountNickname(BaseModel):
     nickname: str | None = Field(max_length=120)
+
+
+class CurrencyPreferences(BaseModel):
+    currency: str
+    enabled: bool
+
+
+class RateDay(BaseModel):
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    date: date
+
+
+class DisplayRatesInput(BaseModel):
+    days: list[RateDay] = Field(max_length=500)
 
 
 class LinkRequest(BaseModel):
@@ -163,11 +178,29 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             (Profile.owner_id == user.id) | Profile.id.in_(select(Viewer.profile_id).where(Viewer.user_id == user.id))
         ).order_by((Profile.owner_id != user.id), Profile.name, Profile.id))
         return {"user": {"id": user.id, "name": user.name}, "admin": is_admin_session(request, db, user),
+                "currencyDisplay": currency_preferences(user),
                 "profiles": [{"id": profile.id, "name": profile.name, "owner": profile.owner_id == user.id}
                              for profile in profiles],
                 "csrfToken": csrf_token(settings, request.cookies[COOKIE_NAME]),
                 "plaidEnvironment": settings.plaid_environment,
                 "plaidConfigured": bool(settings.plaid_client_id and settings.plaid_secret)}
+
+    @app.put("/api/preferences/currency")
+    def set_currency_preferences(body: CurrencyPreferences, db: Database, user: WriteUser):
+        if body.currency not in REFERENCE_CURRENCIES:
+            raise HTTPException(422, "Choose a supported display currency.")
+        user.primary_currency, user.show_primary_currency = body.currency, body.enabled
+        db.commit()
+        return currency_preferences(user)
+
+    @app.post("/api/preferences/currency/rates")
+    def currency_rates(body: DisplayRatesInput, user: ReadUser):
+        conversion = CurrencyConversion(user.primary_currency, now().date())
+        values = {}
+        for source, day in {(item.currency, item.date) for item in body.days}:
+            result = conversion.value(1, source, day)
+            values[source + "/" + day.isoformat()] = str(result[0]) if result else None
+        return {"currency": conversion.currency, "values": values}
 
     @app.post("/api/logout", status_code=204)
     def logout(request: Request, db: Database, _: WriteUser):
@@ -189,6 +222,14 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         accounts = [account_json(account, item) for account, item in db.execute(
             select(Account, BankItem).join(BankItem, Account.item_id == BankItem.id)
             .where(Account.profile_id == profile_id).order_by(Account.name, Account.id))]
+        today = now().date()
+        conversion = primary_conversion(user, today)
+        if conversion:
+            for account in accounts:
+                if account["balance"] is not None:
+                    account["displayValue"] = conversion.minor(account["balance"], account["currency"], today)
+                if account.get("statement") is not None:
+                    account["displayStatement"] = conversion.minor(account["statement"], account["currency"], today)
         rows = db.scalars(select(Transaction).where(Transaction.profile_id == profile_id)
                           .order_by(Transaction.date.desc(), Transaction.id).limit(limit))
         categories = db.scalars(select(Category).where(Category.profile_id == profile_id,
@@ -196,7 +237,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         rules = list(db.scalars(select(Rule).where(Rule.profile_id == profile_id).order_by(Rule.phrase))) if owner else []
         viewers = list(db.scalars(select(User).join(Viewer).where(Viewer.profile_id == profile_id).order_by(User.name))) if owner else []
         return {"id": profile.id, "name": profile.name, "owner": owner, "accounts": accounts,
-                "transactions": [transaction_json(row, include_import_details=owner) for row in rows],
+                "transactions": [transaction_json(row, include_import_details=owner, conversion=conversion) for row in rows],
                 "categories": [category_json(row) for row in categories], "rules": [rule_json(row) for row in rules],
                 "connections": [{"id": item.id, **item_json(item)} for item in items],
                 "viewers": [{"id": person.id, "name": person.name} for person in viewers]}
@@ -279,7 +320,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 raise HTTPException(422, "Invalid transaction page") from None
             conditions.append(or_(Transaction.date < day, (Transaction.date == day) & (Transaction.id > row_id)))
         rows = list(db.scalars(select(Transaction).where(*conditions).order_by(Transaction.date.desc(), Transaction.id).limit(limit + 1)))
-        page = [transaction_json(row, include_import_details=include_private) for row in rows[:limit]]
+        conversion = primary_conversion(user, now().date())
+        page = [transaction_json(row, include_import_details=include_private, conversion=conversion) for row in rows[:limit]]
         if include_private:
             from .refunds import ledger_refunds
             badges = ledger_refunds(db, profile_id, rows[:limit])
@@ -295,7 +337,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         if row is None:
             raise HTTPException(404, "Transaction not found")
         access = request.scope.get(TOOL_SCOPE_KEY)
-        return transaction_json(row, include_import_details=profile.owner_id == user.id and (
+        return transaction_json(row, conversion=primary_conversion(user, now().date()),
+                                include_import_details=profile.owner_id == user.id and (
             access is None or access.access.can_write
         ))
 

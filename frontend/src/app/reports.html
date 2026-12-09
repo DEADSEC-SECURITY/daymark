@@ -72,7 +72,7 @@
         <div class="report-filters">
           <label class="workflow-field">From <input #from type="date" required [value]="filters().start" (change)="update({start: from.value})"></label>
           <label class="workflow-field">Through <input #through type="date" required [value]="filters().end" (change)="update({end: through.value})"></label>
-          <label class="workflow-field">Currency <daymark-select><select #currency [value]="filters().currency" (change)="update({currency: currency.value})">
+          <label class="workflow-field">Currency <daymark-select><select #currency [value]="store.primaryCurrency() ?? filters().currency" [disabled]="!!store.primaryCurrency()" (change)="update({currency: currency.value})">
             @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
           </select></daymark-select></label>
           <label class="workflow-field">Account <daymark-select><select #account [value]="filters().account_id ?? ''" (change)="update({account_id: account.value || null})">
@@ -109,7 +109,10 @@
           <div class="metric"><span>Change</span><strong>{{ figure(visibleTotal() - previousTotal(), true) }}</strong></div>
         }
       </div>
-      <daymark-report-chart [mode]="mode()" [chart]="chart()" [bars]="bars()" [currency]="applied()?.currency ?? filters().currency"
+      @if (report()?.missingRateDays; as unavailable) {
+        <p class="secondary">Amounts on {{ unavailable }} {{ unavailable === 1 ? 'date' : 'dates' }} with missing exchange rates are excluded.</p>
+      }
+      <daymark-report-chart [mode]="mode()" [chart]="chart()" [bars]="bars()" [currency]="reportCurrency()"
         [income]="income()" [spending]="spending()" [months]="months()" [total]="visibleTotal()" />
       @if (positiveChartHasAdjustments()) {
         <p class="secondary chart-note">Negative amounts appear in the breakdown and are included in the total.</p>

@@ -126,6 +126,12 @@ function validMonth(value: string): boolean {
           </div>
           <p class="detail-amount">
             <span class="transaction-amount amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</span>
+            @if (row.displayValue; as converted) {
+              @if (converted.currency === store.primaryCurrency() && converted.currency !== row.currency) {
+                <span class="secondary">{{ money(converted.amount, true, converted.currency) }}
+                  @if (converted.rateDate) { · ECB rate {{ dateLabel(converted.rateDate) }} }</span>
+              }
+            }
             <span class="pill">{{ row.pending ? 'Pending' : 'Posted' }}</span>
           </p>
           @if (store.live && store.isOwner() && !row.pending && !row.transfer && row.amount) {
@@ -230,11 +236,11 @@ export default class Transactions {
   private requestCount = 0;
   private readonly historyFilter = computed(() => new URLSearchParams(Object.entries({
     account: this.account(), category: this.category(), query: this.query().trim(), month: this.period(),
-    currency: this.reportCurrency(), posted_only: this.reportCurrency() ? 'true' : 'false',
+    currency: this.reportCurrency(), posted_only: this.reportCurrency() || this.routeParams().get('posted_only') === 'true' ? 'true' : 'false',
     start: this.reportStart(), end: this.reportEnd(), merchant: this.reportMerchant(), exact_merchant: this.reportExactMerchant(),
     flow: this.reportFlow(),
   }).filter(([, value]) => value)).toString());
-  private readonly historyKey = computed(() => this.store.activeId() + '?' + this.historyFilter());
+  private readonly historyKey = computed(() => [this.store.activeId(), this.store.primaryCurrency(), this.historyFilter()].join('?'));
   readonly loaded = computed(() => {
     const page = this.history();
     return page?.key === this.historyKey() ? page : null;
@@ -263,16 +269,20 @@ export default class Transactions {
     const query = this.query().trim();
     const label = (partial ? 'Latest ' : '') + (rows.length === 1 ? '1 transaction' : rows.length + ' transactions') +
       (query ? ' for “' + query + '”' : '');
-    const currencies = new Set(rows.map(row => row.currency ?? 'USD'));
-    if (partial || currencies.size !== 1) return {label, flows: null};
+    if (partial) return {label, flows: null};
+    const included = rows.filter(row => !row.transfer);
+    const target = this.store.primaryCurrency();
+    const currencies = new Set((included.length ? included : rows).map(row => row.currency ?? 'USD'));
+    const converted = target && included.every(row => row.currency === target || row.displayValue?.currency === target);
+    if (!converted && currencies.size !== 1) return {label, flows: null};
     let spent = 0;
     let received = 0;
-    for (const row of rows) {
-      if (row.transfer) continue;
-      if (row.amount < 0) spent -= row.amount;
-      else received += row.amount;
+    for (const row of included) {
+      const amount = converted && row.currency !== target ? row.displayValue!.amount : row.amount;
+      if (amount < 0) spent -= amount;
+      else received += amount;
     }
-    return {label, flows: {spent, received, net: received - spent, currency: [...currencies][0]}};
+    return {label, flows: {spent, received, net: received - spent, currency: converted ? target : [...currencies][0]}};
   });
   readonly detail = computed(() => {
     const id = this.selection();
