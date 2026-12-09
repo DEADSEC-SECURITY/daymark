@@ -38,20 +38,26 @@
       @if (detail.data(); as entry) {
         @if (entry.remaining && entry.purchases.length) {
           <h3>{{ query() ? 'Find a payment' : 'Possible payments' }}</h3>
-          <label>Search incoming payments <input #searchField type="search" placeholder="Amount, merchant, or account" maxlength="120"
+          <label>Search incoming payments <input #searchField type="search" placeholder="Amount, sender, or institution" maxlength="120"
             [value]="query()" (input)="query.set(searchField.value)"></label>
           <ul class="reimbursement-list">
             @for (row of candidates(); track row.id) {
               <li class="reimbursement-row">
                 <span><strong>{{ row.merchant }}</strong>
-                  <small>{{ money(row.amount, true, row.currency) }} · {{ date(row.date, true) }} · {{ row.accountName }}</small>
+                  <small>{{ money(row.amount, true, row.currency) }} · {{ date(row.date, true) }} · {{ row.accountName }}
+                    @if (row.institution !== row.accountName) { · {{ row.institution }} }</small>
                   @if (row.description !== row.merchant) { <small>{{ row.description }}</small> }
                   @if (!query()) { <small>{{ row.amount === entry.remaining ? 'Expected amount matches' : 'Similar amount' }}</small> }
+                  @if (row.pending) { <small>Available to link after it posts.</small> }
                 </span>
-                <button type="button" class="button" [disabled]="busy()" (click)="payment(row.id, 'PUT')">Link payment</button>
+                @if (row.pending) {
+                  <span class="pill notice">Pending</span>
+                } @else {
+                  <button type="button" class="button" [disabled]="busy()" (click)="payment(row.id, 'PUT')">Link payment</button>
+                }
               </li>
             } @empty {
-              <li class="empty">{{ query() ? (search.data() ? 'No posted payments match this search.' : 'Searching payments…') : 'Waiting for a posted payment near the amount still owed.' }}</li>
+              <li class="empty">{{ query() ? (search.data() ? 'No incoming payments match this search.' : 'Searching payments…') : 'No nearby payments match the amount still owed. Search to find older payments.' }}</li>
             }
           </ul>
         }

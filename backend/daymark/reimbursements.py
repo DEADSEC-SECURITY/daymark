@@ -1,4 +1,5 @@
 from collections import defaultdict
+from datetime import date, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException, Query
@@ -6,11 +7,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import raiseload
 
-from .db import Account, DebtPerson, Reimbursement, ReimbursementTransaction, RefundExpectation, RefundMatch, Transaction
+from .db import Account, BankItem, DebtPerson, Reimbursement, ReimbursementTransaction, RefundExpectation, RefundMatch, Transaction
 from .debt_people import name_match, person_name
 from .ledger import normalize
 from .refunds import purchase_eligible, summary
 from .security import lock_owned_profile, require_profile
+
+
+EARLY_PAYMENT_WINDOW = timedelta(days=7)
 
 
 class ReimbursementInput(BaseModel):
@@ -86,32 +90,39 @@ def candidate_credits(db, group, data, query):
     source = Transaction
     blocked = select(ReimbursementTransaction.transaction_id).where(ReimbursementTransaction.profile_id == group.profile_id)
     refunded = select(RefundMatch.credit_id).where(RefundMatch.profile_id == group.profile_id, RefundMatch.state != "dismissed")
-    credits = select(source, Account).join(Account, and_(source.profile_id == Account.profile_id, source.account_id == Account.id))
+    credits = (select(source, Account, BankItem.institution)
+               .join(Account, and_(source.profile_id == Account.profile_id, source.account_id == Account.id))
+               .join(BankItem, and_(source.profile_id == BankItem.profile_id, source.item_id == BankItem.id)))
     credits = credits.options(raiseload(source.splits)).where(
         source.profile_id == group.profile_id, source.currency == group.currency, source.amount > 0,
-        source.pending.is_(False), source.id.not_in(blocked), source.id.not_in(refunded),
-        source.date >= min(row["date"] for row in data["purchases"]),
+        source.id.not_in(blocked), source.id.not_in(refunded),
     )
     target = data["remaining"]
     if query:
-        filters = [field.icontains(query, autoescape=True) for field in
-                   (source.merchant, source.merchant_override, source.description, Account.name, Account.nickname)]
         number = query.lstrip("+$").replace(",", "")
         whole, dot, fraction = number.partition(".")
         if whole.isascii() and whole.isdigit() and len(whole) <= 10 and (
                 not dot or (fraction.isascii() and fraction.isdigit() and len(fraction) <= 2)):
-            filters.append(source.amount == int(whole) * 100 + int(fraction.ljust(2, "0")))
-        credits = credits.where(or_(*filters)).order_by(source.date.desc(), source.id)
+            credits = credits.where(source.amount == int(whole) * 100 + int(fraction.ljust(2, "0")))
+        else:
+            fields = (source.merchant, source.merchant_override, source.description,
+                      Account.name, Account.nickname, BankItem.institution)
+            credits = credits.where(or_(*(field.icontains(query, autoescape=True) for field in fields)))
+        credits = credits.order_by(source.date.desc(), source.pending, source.id)
     else:
+        first_purchase = min(row["date"] for row in data["purchases"])
+        earliest = max(first_purchase, date.min + EARLY_PAYMENT_WINDOW) - EARLY_PAYMENT_WINDOW
         tolerance = min(1000, max(25, target // 20))
-        credits = credits.where(source.amount.between(target - tolerance, target + tolerance)).order_by(
-            func.abs(source.amount - target), source.date.desc(), source.id)
+        credits = credits.where(
+            source.date >= earliest, source.amount.between(target - tolerance, target + tolerance),
+        ).order_by(source.pending, func.abs(source.amount - target), source.date.desc(), source.id)
     rows = db.execute(credits.limit(30)).all()
     if not query:
         name = normalize(data["person"])
         rows.sort(key=lambda pair: not (name and name in normalize(pair[0].merchant + " " + pair[0].description)))
-    return [{**summary(row), "accountName": account.nickname or account.name, "description": row.description[:160]}
-            for row, account in rows[:30 if query else 8]]
+    return [{**summary(row), "accountName": account.nickname or account.name, "institution": institution,
+             "description": row.description[:160], "pending": row.pending}
+            for row, account, institution in rows[:30 if query else 8]]
 
 
 def mount_reimbursements(app, Database, ReadUser, WriteUser):
@@ -191,8 +202,7 @@ def mount_reimbursements(app, Database, ReadUser, WriteUser):
             Transaction.profile_id == profile_id, Transaction.id == key, Transaction.amount > 0,
             Transaction.currency == group.currency, Transaction.pending.is_(False),
         ))
-        if credit is None or not data["remaining"] or not data["purchases"] or credit.date < min(
-                purchase["date"] for purchase in data["purchases"]):
+        if credit is None or not data["remaining"] or not data["purchases"]:
             raise HTTPException(422, "Choose a posted incoming payment in the reimbursement currency.")
         if db.scalar(select(RefundMatch.credit_id).where(RefundMatch.profile_id == profile_id,
                                                         RefundMatch.credit_id == key, RefundMatch.state != "dismissed")):
