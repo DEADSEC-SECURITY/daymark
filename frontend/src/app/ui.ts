@@ -40,9 +40,12 @@ export class PageTitle {
           } @else {
             <h2>{{ title() }}</h2>
           }
-          <button type="button" class="icon-button modal-close" aria-label="Close dialog" (click)="dismissed.emit()">
-            <svg lucideIcon="x"></svg>
-          </button>
+          <div class="modal-heading-actions">
+            <ng-content select="[modal-header-action]" />
+            <button type="button" class="icon-button modal-close" aria-label="Close dialog" (click)="dismissed.emit()">
+              <svg lucideIcon="x"></svg>
+            </button>
+          </div>
         </header>
         <div class="modal-content"><ng-content /></div>
       </div>

@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CategorySymbol } from './category-symbol';
 import { Icon } from './icon';
 import { categoryLabel, categoryMatches, dateLabel, money, monthName, type Profile, type RefundBadge, type Transaction } from './finance';
+import { ManualAmountEditor } from './manual-account';
 import { PreviewStore } from './preview-store';
 import { TransactionNotes } from './transaction-notes';
 import { TransactionEditor } from './transaction-editor';
@@ -22,7 +23,7 @@ function validMonth(value: string): boolean {
 
 @Component({
   selector: 'daymark-transactions',
-  imports: [FormSelect, CategorySymbol, Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, TransactionEditor, TransactionRefund, RouterLink, Icon],
+  imports: [FormSelect, CategorySymbol, ManualAmountEditor, Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, TransactionEditor, TransactionRefund, RouterLink, Icon],
   template: `
     <daymark-page-title title="Transactions" [context]="context()">
       @if (store.live && store.isOwner()) { <a class="button" routerLink="/review"><svg lucideIcon="review"></svg>Review inbox</a> }
@@ -105,15 +106,29 @@ function validMonth(value: string): boolean {
       @if (row && !sheetLayout()) {
         <section class="panel transaction-detail" aria-label="Transaction details" aria-live="polite">
           <header class="panel-heading"><h2>Transaction details</h2>
-            <button class="icon-button" type="button" aria-label="Close transaction details" (click)="pick(null)"><svg lucideIcon="x"></svg></button></header>
+            <div class="transaction-detail-actions">
+              @if (canEditAmount(row)) {
+                <button class="icon-button" type="button" aria-label="Edit transaction amount" title="Edit amount"
+                  (click)="amountEdit.set(row)"><svg lucideIcon="pencil"></svg></button>
+              }
+              <button class="icon-button" type="button" aria-label="Close transaction details" (click)="pick(null)"><svg lucideIcon="x"></svg></button>
+            </div>
+          </header>
           <ng-container [ngTemplateOutlet]="detailContent" />
         </section>
       }
     </div>
     @if (row && sheetLayout()) {
       <daymark-modal title="Transaction details" [sheet]="true" (dismissed)="pick(null)">
+        @if (canEditAmount(row)) {
+          <button modal-header-action class="icon-button" type="button" aria-label="Edit transaction amount" title="Edit amount"
+            (click)="amountEdit.set(row)"><svg lucideIcon="pencil"></svg></button>
+        }
         <ng-container [ngTemplateOutlet]="detailContent" />
       </daymark-modal>
+    }
+    @if (amountEdit(); as entry) {
+      <daymark-manual-amount-editor [row]="entry" (closed)="amountEdit.set(null)" (saved)="amountSaved($event)" />
     }
     @if (!row && status()) { <p class="change-status" role="status">{{ status() }}</p> }
     <ng-template #detailContent>
@@ -204,6 +219,7 @@ function validMonth(value: string): boolean {
   `,
 })
 export default class Transactions {
+  readonly amountEdit = signal<Transaction | null>(null);
   readonly store = inject(PreviewStore);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -385,6 +401,7 @@ export default class Transactions {
   }
 
   pick(id: string | null): void {
+    this.amountEdit.set(null);
     this.selection.set(id);
     this.editing.set(false);
     this.status.set('');
@@ -425,6 +442,16 @@ export default class Transactions {
     this.history.update(page => page && ({ ...page, rows: page.rows.map(row => row.id === updated.id ? { ...row, ...updated } : row) }));
     this.linkedRow.update(entry => entry?.row.id === updated.id ? {...entry, row: {...entry.row, ...updated}} : entry);
     void this.store.refresh();
+  }
+
+  canEditAmount(row: Transaction): boolean {
+    return this.store.isOwner() && !!row.canEditAmount &&
+      this.store.profile().accounts.some(account => account.id === row.accountId && account.isManual);
+  }
+
+  amountSaved(row: Omit<Transaction, 'icon'>): void {
+    this.amountEdit.set(null);
+    this.updateRow(row);
   }
 
   updateRefunds(badges: Record<string, RefundBadge | null>): void {

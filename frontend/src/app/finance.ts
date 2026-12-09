@@ -70,6 +70,7 @@ export interface Transaction {
   categoryReason?: string;
   icon: IconName;
   pending?: boolean;
+  canEditAmount?: boolean;
   transfer?: boolean;
   originalMerchant?: string;
   merchantOverride?: string | null;

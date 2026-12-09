@@ -6,7 +6,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 
-from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Transaction, now
+from .db import MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Transaction, now
+from .fx import primary_conversion
 from .ledger import account_json, classify, find_category, profile_rules, transaction_json
 from .security import lock_owned_profile
 
@@ -32,6 +33,10 @@ class ManualEntryInput(BaseModel):
     description: str = Field(min_length=1, max_length=120)
     category_id: str | None = Field(default=None, max_length=36)
     note: str = Field(default="", max_length=2000)
+
+
+class ManualAmountInput(BaseModel):
+    amount: int = Field(strict=True, gt=0, le=MAX_ENTRY_AMOUNT)
 
 
 def manual_history(profile_id, account_id):
@@ -99,6 +104,15 @@ def assign_category(db, entry, body):
         classify(entry, [rule for rule in profile_rules(db, entry.profile_id) if rule.category_id in matching])
 
 
+def get_manual_account(db, profile_id, account_id):
+    account = db.scalar(select(Account).join(BankItem, Account.item_id == BankItem.id).where(
+        Account.profile_id == profile_id, Account.id == account_id, BankItem.environment == MANUAL_SOURCE,
+    ))
+    if not account:
+        raise HTTPException(404, "Manual account not found.")
+    return account
+
+
 def mount_manual_accounts(app, Database, WriteUser):
     prefix = "/api/profiles/{profile_id}/accounts"
 
@@ -135,12 +149,8 @@ def mount_manual_accounts(app, Database, WriteUser):
     @app.post(prefix + "/{account_id}/manual-entries", status_code=201)
     def create_manual_entry(profile_id: str, account_id: str, body: ManualEntryInput, db: Database, user: WriteUser):
         lock_owned_profile(db, user, profile_id)
-        account = db.scalar(select(Account).join(BankItem, Account.item_id == BankItem.id).where(
-            Account.profile_id == profile_id, Account.id == account_id, BankItem.environment == MANUAL_SOURCE,
-        ))
-        if not account:
-            raise HTTPException(404, "Manual account not found.")
-        provider_id = "manual:" + str(body.request_id)
+        account = get_manual_account(db, profile_id, account_id)
+        provider_id = MANUAL_ENTRY_PREFIX + str(body.request_id)
         entry = db.scalar(select(Transaction).where(Transaction.item_id == account.item_id,
                                                     Transaction.provider_id == provider_id))
         if entry:
@@ -165,3 +175,34 @@ def mount_manual_accounts(app, Database, WriteUser):
             reconcile_refunds(db, profile_id, {account.id})
         db.commit()
         return {"transaction": transaction_json(entry, include_import_details=True)}
+
+    @app.patch(prefix + "/{account_id}/manual-entries/{transaction_id}")
+    def edit_manual_amount(profile_id: str, account_id: str, transaction_id: str,
+                           body: ManualAmountInput, db: Database, user: WriteUser):
+        from .refunds import ledger_refunds, reconcile_refunds, validate_amount_change
+
+        lock_owned_profile(db, user, profile_id)
+        account = get_manual_account(db, profile_id, account_id)
+        entry = db.scalar(select(Transaction).where(
+            Transaction.profile_id == profile_id, Transaction.account_id == account.id,
+            Transaction.item_id == account.item_id, Transaction.id == transaction_id,
+            Transaction.provider_id.startswith(MANUAL_ENTRY_PREFIX, autoescape=True),
+        ))
+        if entry is None:
+            raise HTTPException(404, "Manually recorded transaction not found.")
+
+        amount = -body.amount if entry.amount < 0 else body.amount
+        delta = amount - entry.amount
+        if delta:
+            accounts = validate_amount_change(db, entry, amount)
+            apply_balance_change(db, account, entry.date, -delta if account.kind in {"credit", "loan"} else delta)
+            entry.amount = amount
+            if entry.splits and sum(part.amount for part in entry.splits) != amount:
+                entry.review_status = "needs_review"
+            if not entry.transfer:
+                reconcile_refunds(db, profile_id, accounts)
+            db.commit()
+
+        result = transaction_json(entry, include_import_details=True, conversion=primary_conversion(user, now().date()))
+        result["refund"] = ledger_refunds(db, profile_id, [entry]).get(entry.id)
+        return {"transaction": result}

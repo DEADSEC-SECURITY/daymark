@@ -1,6 +1,6 @@
 import { FormSelect } from './form-select';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
-import type { Account, CategoryKind } from './finance';
+import { dateLabel, type Account, type CategoryKind, type Transaction } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
@@ -183,6 +183,56 @@ export class ManualEntry {
       this.open.set(false);
       this.status.set('Transaction recorded.');
       this.saved.emit();
+    } catch (error) {
+      this.error.set(errorText(error));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+}
+
+@Component({
+  selector: 'daymark-manual-amount-editor',
+  imports: [Modal],
+  template: `
+    <daymark-modal title="Edit transaction amount" [context]="row().merchant + ' · ' + date(row().date, true)"
+      (dismissed)="!saving() && closed.emit()">
+      <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); save(amount.value)">
+        <label>Amount ({{ row().currency }})
+          <input #amount type="text" inputmode="decimal" maxlength="11" [value]="initialAmount()" required autofocus>
+        </label>
+        <p class="secondary">This updates the account balance from the transaction date onward.</p>
+        @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
+        <div class="modal-actions">
+          <button type="button" class="button" [disabled]="saving()" (click)="closed.emit()">Cancel</button>
+          <button type="submit" class="button primary" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save amount' }}</button>
+        </div>
+      </form>
+    </daymark-modal>
+  `,
+})
+export class ManualAmountEditor {
+  private readonly store = inject(PreviewStore);
+  readonly row = input.required<Transaction>();
+  readonly date = dateLabel;
+  readonly initialAmount = computed(() => (Math.abs(this.row().amount) / 100).toFixed(2));
+  readonly saving = signal(false);
+  readonly error = signal('');
+  readonly closed = output<void>();
+  readonly saved = output<Omit<Transaction, 'icon'>>();
+
+  async save(value: string): Promise<void> {
+    const profile = this.store.activeId();
+    const row = this.row();
+    if (this.saving() || !profile || !this.store.isOwner() || !row.canEditAmount) return;
+    this.error.set('');
+    this.saving.set(true);
+    try {
+      const amount = minor(value);
+      if (amount <= 0) throw new Error('Enter an amount greater than zero.');
+      const path = '/accounts/' + encodeURIComponent(row.accountId) + '/manual-entries/' + encodeURIComponent(row.id);
+      const response = await this.store.api.profile<{transaction: Omit<Transaction, 'icon'>}>(profile, 'PATCH', path, {amount});
+      if (profile === this.store.activeId()) this.saved.emit(response.transaction);
     } catch (error) {
       this.error.set(errorText(error));
     } finally {

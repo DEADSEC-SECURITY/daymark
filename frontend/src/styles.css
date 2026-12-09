@@ -175,6 +175,8 @@ small { font-size: .85em; color: var(--muted); }
 .account-columns .reward-summary dd { font-weight: 620; }
 .account-activity { margin-top: 8px; }
 .account-activity li { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px; min-height: 58px; border-top: 1px solid var(--line); }
+.account-activity-actions, .transaction-detail-actions { display: flex; align-items: center; gap: 4px; }
+.account-activity-actions .icon-button, [modal-header-action] { min-inline-size: 44px; min-block-size: 44px; }
 .account-column > .text-action { width: 100%; min-height: 44px; border-top: 1px solid var(--line); }
 .account-connections { padding: clamp(14px, 1.6vw, 20px); }
 .connection-list { margin-top: 10px; }
