@@ -2425,7 +2425,7 @@ async def test_reimbursement_groups_purchases_and_suggests_incoming_credits(runt
         unrelated = refund_row(db, owner, bank, card, "Unrelated purchase", -12000, previous)
         exact = refund_row(db, owner, bank, checking.id, "Payment from Alex", 10000, today, transfer=True)
         near = refund_row(db, owner, bank, checking.id, "Another deposit", 9800, today)
-        refund_row(db, owner, bank, checking.id, "Pending transfer", 10000, today, pending=True)
+        pending = refund_row(db, owner, bank, checking.id, "Pending transfer", 10000, today, pending=True)
         refund_row(db, viewer, foreign_bank, foreign_account, "Foreign credit", 10000, today)
 
     base = f"/api/profiles/{owner[2]}"
@@ -2444,7 +2444,9 @@ async def test_reimbursement_groups_purchases_and_suggests_incoming_credits(runt
         assert (await client.put(groups + "/" + str(uuid4()), headers=headers, json=body)).status_code == 409
         data = (await client.get(group)).json()
         assert data["received"] == 0 and {row["id"] for row in data["purchases"]} == {lunch, tickets}
-        assert [candidate["id"] for candidate in data["candidates"]] == [exact, near]
+        assert [(candidate["id"], candidate["pending"]) for candidate in data["candidates"]] == [
+            (exact, False), (near, False), (pending, True),
+        ]
         assert (await client.put(base + f"/transactions/{lunch}/refund", headers=headers, json={"expected": 1000})).status_code == 409
         for _ in range(2):
             assert (await client.put(group + f"/payments/{exact}", headers=headers)).status_code == 204
@@ -2466,6 +2468,75 @@ async def test_reimbursement_groups_purchases_and_suggests_incoming_credits(runt
         assert (await client.get(group)).json()["remaining"] == 10000
         assert (await client.delete(group, headers=headers)).status_code == 204
         assert "reimbursement" not in (await client.get(base + f"/transactions/{lunch}")).json()
+
+
+@pytest.mark.asyncio
+async def test_reimbursement_finds_an_early_peer_payment_when_it_posts(runtime):
+    from daymark.ledger import persist_transactions
+
+    settings, factory = runtime
+    owner = login(runtime, "early-reimbursement-owner")
+    bank_id, card_id = refund_fixture(factory, owner)
+    purchase_day = now().date() - timedelta(days=2)
+    early_day = purchase_day - timedelta(days=1)
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="sample-payments",
+                        token_ciphertext="fixture", institution="Example Pay")
+        db.add(item)
+        db.flush()
+        wallet = Account(profile_id=owner[2], item_id=item.id, provider_id="wallet", name="Personal wallet",
+                         kind="depository", currency="USD", balance=0)
+        db.add(wallet)
+        db.flush()
+        wallet_id, wallet_item = wallet.id, item.id
+        expense = refund_row(db, owner, bank_id, card_id, "Sample bookseller", -4700, purchase_day)
+        old = refund_row(db, owner, item.id, wallet.id, "Earlier credit", 2345, purchase_day - timedelta(days=45))
+        refund_row(db, owner, item.id, wallet.id, "Reference 23.45", 100, purchase_day)
+        other = refund_row(db, owner, item.id, wallet.id, "Other currency", 2345, purchase_day)
+        db.get(Transaction, other).currency = "CAD"
+
+    group = f"/api/profiles/{owner[2]}/reimbursements/{uuid4()}"
+    headers = owner[1]
+    pending = {"account_id": "wallet", "transaction_id": "wallet-pending", "date": early_day.isoformat(),
+               "name": "Payment from Casey Lane", "amount": -23.45, "iso_currency_code": "USD", "pending": True,
+               "personal_finance_category": {"primary": "TRANSFER_IN", "detailed": "TRANSFER_IN_ACCOUNT_TRANSFER"}}
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        created = await client.put(group, headers=headers, json={
+            "purchases": [expense], "person_name": "Casey Lane", "expected": 2345,
+        })
+        assert created.status_code == 201
+        assert (await client.get(group)).json()["candidates"] == []
+
+        with factory.begin() as db:
+            persist_transactions(db, db.get(BankItem, wallet_item), {"wallet": db.get(Account, wallet_id)},
+                                 [{"added": [pending]}])
+            pending_id = db.scalar(select(Transaction.id).where(Transaction.provider_id == "wallet-pending"))
+
+        async def candidates(term=""):
+            response = await client.get(group, params={"query": term})
+            assert response.status_code == 200
+            assert response.json()["received"] == 0
+            return response.json()["candidates"]
+
+        matching = await candidates()
+        assert [(row["id"], row["pending"], row["institution"]) for row in matching] == [(pending_id, True, "Example Pay")]
+        assert [row["id"] for row in await candidates("Casey Lane")] == [pending_id]
+        assert {row["id"] for row in await candidates("23.45")} == {pending_id, old}
+        assert (await client.put(group + f"/payments/{pending_id}", headers=headers)).status_code == 422
+
+        posted = {**pending, "transaction_id": "wallet-posted", "pending_transaction_id": "wallet-pending", "pending": False}
+        with factory.begin() as db:
+            persist_transactions(db, db.get(BankItem, wallet_item), {"wallet": db.get(Account, wallet_id)},
+                                 [{"added": [posted], "removed": [{"transaction_id": "wallet-pending"}]}])
+            posted_id = db.scalar(select(Transaction.id).where(Transaction.provider_id == "wallet-posted"))
+        assert [(row["id"], row["pending"]) for row in await candidates()] == [(posted_id, False)]
+        assert {row["id"] for row in await candidates("Example Pay")} >= {posted_id, old}
+        assert [row["id"] for row in await candidates("Casey")] == [posted_id]
+        assert (await client.put(group + f"/payments/{posted_id}", headers=headers)).status_code == 204
+        settled = (await client.get(group)).json()
+        assert settled["received"] == 2345 and settled["remaining"] == 0
+        assert [row["id"] for row in settled["payments"]] == [posted_id]
 
 
 @pytest.mark.asyncio

@@ -12,7 +12,7 @@ interface Reimbursement {
   purchases: ReimbursementRow[]; payments: ReimbursementRow[];
 }
 interface ReimbursementDetail extends Reimbursement {
-  candidates: (ReimbursementRow & {accountName: string; description: string})[];
+  candidates: (ReimbursementRow & {accountName: string; institution: string; description: string; pending: boolean})[];
 }
 
 @Component({
