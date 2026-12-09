@@ -30,7 +30,13 @@ import { dateKey, errorText, minor } from './workflow-tools';
             </daymark-select>
           </label>
           <label>Currency
-            <input #currency value="USD" type="text" minlength="3" maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" autocapitalize="characters" required>
+            <daymark-select>
+              <select #currency required>
+                @for (option of currencies; track option.code) {
+                  <option [value]="option.code" [selected]="option.code === 'USD'">{{ option.label }}</option>
+                }
+              </select>
+            </daymark-select>
           </label>
           <label>{{ liabilityOnly() || liability() ? 'Balance owed' : accountKind() === 'investment' ? 'Opening cash balance' : 'Opening balance' }} <input #balance value="0.00" type="text" inputmode="decimal" required></label>
           <label>Opening date <input #date type="date" [value]="today" min="1900-01-01" [max]="today" required></label>
@@ -50,6 +56,7 @@ import { dateKey, errorText, minor } from './workflow-tools';
 export class ManualAccount {
   private readonly store = inject(PreviewStore);
   private readonly requestId = crypto.randomUUID();
+  readonly currencies = manualCurrencies;
   readonly today = dateKey();
   readonly liabilityOnly = input(false);
   readonly accountKind = signal('other');
@@ -80,6 +87,11 @@ export class ManualAccount {
     }
   }
 }
+
+const currencyNames = new Intl.DisplayNames('en', {type: 'currency'});
+const manualCurrencies = Intl.supportedValuesOf('currency').map(code => ({
+  code, label: `${code} · ${currencyNames.of(code)}`,
+}));
 
 type EntryKind = 'expense' | 'deposit' | 'withdrawal' | 'income';
 
