@@ -32,7 +32,14 @@ export class PageTitle {
       (click)="dismissBackdrop($event)">
       <div class="modal-frame">
         <header class="modal-heading">
-          <h2>{{ title() }}</h2>
+          @if (context()) {
+            <div class="modal-heading-copy">
+              <h2>{{ title() }}</h2>
+              <p class="secondary">{{ context() }}</p>
+            </div>
+          } @else {
+            <h2>{{ title() }}</h2>
+          }
           <button type="button" class="icon-button modal-close" aria-label="Close dialog" (click)="dismissed.emit()">
             <svg lucideIcon="x"></svg>
           </button>
@@ -44,6 +51,7 @@ export class PageTitle {
 })
 export class Modal implements AfterViewInit, OnDestroy {
   readonly title = input.required<string>();
+  readonly context = input('');
   readonly sheet = input(false);
   readonly wide = input(false);
   readonly dismissed = output<void>();

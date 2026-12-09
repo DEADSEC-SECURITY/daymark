@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { dateLabel, money, type Account } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
@@ -11,7 +11,7 @@ type Pricing = 'market' | 'manual';
 interface Position {
   id: string; symbol: string; description: string; currency: string; quantity: string;
   quote: string; costBasis: string | null; marketValue: string; unrealizedPnl: string | null;
-  pricing: Pricing; assetType: AssetType; valuationDate: string;
+  pricing: Pricing; assetType: AssetType; valuationDate: string; marketUnit?: string; fxRateDate?: string;
 }
 
 interface Match { symbol: string; name: string; currency: string; kind: 'equity'; exchange: string }
@@ -22,23 +22,12 @@ interface Draft { id: string; position?: Position }
   selector: 'daymark-manual-holdings',
   imports: [Icon, Modal],
   templateUrl: './manual-holdings.html',
-  styles: `
-    .manual-holdings { display: grid; gap: 12px; margin-block: 22px; }
-    .holdings-head, .position-actions, .asset-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .holdings-head { justify-content: space-between; }
-    .holdings-head h3 { margin: 0; }
-    .position-actions { justify-content: flex-end; }
-    .holding-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-    .holding-row > span { display: grid; gap: 2px; min-inline-size: 0; overflow-wrap: anywhere; }
-    .asset-search input { flex: 1 1 160px; }
-    .asset-match { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: start; white-space: normal; }
-    .asset-match small { display: block; }
-    .asset-results { display: grid; gap: 6px; max-block-size: 220px; overflow: auto; }
-    .holding-row .icon-button { min-inline-size: 44px; min-block-size: 44px; }
-  `,
+  styleUrl: './manual-holdings.css',
 })
 export class ManualHoldings {
   private readonly store = inject(PreviewStore);
+  private readonly injector = inject(Injector);
+  private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('query');
   readonly account = input.required<Account>();
   readonly changed = output<void>();
   readonly resource = new WorkflowResource<Holdings>(this.store, () => this.path());
@@ -51,9 +40,11 @@ export class ManualHoldings {
   readonly searching = signal(false);
   readonly searched = signal(false);
   readonly refreshing = signal(false);
-  readonly hasMarketHoldings = computed(() => this.account().currency === 'USD'
-    && (this.resource.data()?.holdings.some(row => row.pricing === 'market' && row.assetType === 'equity') ?? false));
-  readonly canPriceDraft = computed(() => this.account().currency === 'USD'
+  readonly supportsMarketCurrency = computed(() => ['USD', 'EUR'].includes(this.account().currency ?? ''));
+  readonly hasMarketHoldings = computed(() => this.supportsMarketCurrency()
+    && (this.resource.data()?.holdings.some(row => row.pricing === 'market' && row.assetType === 'equity'
+      && (row.currency === 'USD' || row.marketUnit === 'USD')) ?? false));
+  readonly canPriceDraft = computed(() => this.supportsMarketCurrency()
     && this.draft()?.position?.assetType !== 'commodity' && this.resource.data()?.marketConfigured === true);
   readonly date = dateLabel;
   readonly money = money;
@@ -77,7 +68,7 @@ export class ManualHoldings {
     this.draft.set({id: position?.id ?? crypto.randomUUID(), position});
     this.pricing.set(position?.pricing ?? (this.canPriceDraft() ? 'market' : 'manual'));
     this.choice.set(position?.pricing === 'market' && this.canPriceDraft() ? {
-      symbol: position.symbol, name: position.description, currency: position.currency, kind: 'equity', exchange: '',
+      symbol: position.symbol, name: position.description, currency: position.marketUnit ?? position.currency, kind: 'equity', exchange: '',
     } : null);
   }
 
@@ -86,7 +77,18 @@ export class ManualHoldings {
     this.clearSearch();
   }
 
-  clearSearch(): void {
+  selectAsset(match: Match, quantity: HTMLInputElement): void {
+    this.choice.set(match);
+    quantity.focus();
+  }
+
+  changeAsset(): void {
+    this.choice.set(null);
+    this.clearSearch();
+    afterNextRender(() => this.searchInput()?.nativeElement.focus(), {injector: this.injector});
+  }
+
+  private clearSearch(): void {
     this.request++;
     this.results.set([]);
     this.searched.set(false);

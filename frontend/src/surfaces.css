@@ -39,6 +39,8 @@
 }
 
 .modal-close { flex: none; min-inline-size: 40px; min-block-size: 40px; }
+.modal-heading-copy { min-inline-size: 0; }
+.modal-heading-copy p { margin: 4px 0 0; overflow-wrap: anywhere; }
 
 .modal-content {
   min-inline-size: 0;
@@ -97,6 +99,29 @@
   .modal-content { padding-block-start: 14px; }
   .modal-actions .button { flex: 1 1 max-content; }
 }
+
+.holding-dialog .modal {
+  --dialog-width: 590px;
+  --dialog-inset: clamp(18px, 4vw, 28px);
+  background: #fbfaf7;
+  border-color: #e5dfd6;
+  border-radius: 22px;
+}
+
+.holding-dialog .modal-heading {
+  align-items: flex-start;
+  border: 0;
+  padding-block: 22px 6px;
+}
+
+.holding-dialog .modal-heading h2 {
+  font: 600 clamp(1.95rem, 4.2vw, 2.45rem)/1.12 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.025em;
+}
+
+.holding-dialog .modal-heading p { font-size: .9rem; }
+.holding-dialog .modal-close { margin-inline-end: -8px; }
+.holding-dialog .modal-content { padding-block: 12px 18px; }
 
 .table-frame {
   container-type: inline-size;

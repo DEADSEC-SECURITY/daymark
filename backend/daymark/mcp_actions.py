@@ -33,7 +33,7 @@ READ_ROUTES = (
     ("get_portfolio", "GET", "/investments", "Read investment performance across the profile or one brokerage account."),
     ("get_account_investments", "GET", "/accounts/{account_id}/investments", "Read one brokerage account's holdings and trade activity."),
     ("list_manual_holdings", "GET", "/accounts/{account_id}/manual-holdings", "Read holdings, cash, and values for a manual investment account."),
-    ("search_market_assets", "GET", "/accounts/{account_id}/manual-holdings/search", "Look up U.S.-listed stocks and ETFs in a USD manual investment account."),
+    ("search_market_assets", "GET", "/accounts/{account_id}/manual-holdings/search", "Look up U.S.-listed stocks and ETFs in a USD or EUR manual investment account."),
     ("get_company_profile", "GET", "/investments/company", "Fetch company information for a security held or traded by this profile, when a market data provider is configured."),
     ("list_recurring", "GET", "/recurring", "Read recurring transactions, schedules and detections."),
     ("query_report", "POST", "/reports/query", "Generate a cash flow, income or spending report using the same filters as Daymark Reports."),

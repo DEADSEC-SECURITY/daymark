@@ -2217,3 +2217,66 @@ async def test_admin_finnhub_key_is_protected_and_used_by_portfolio(runtime, mon
         assert profile.json()["profile"]["companyName"] == "Example Company"
         login(runtime, "administrator", daymark_admin=False)
         assert (await client.get("/api/admin/settings")).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_eur_manual_investment_converts_usd_quotes_and_keeps_values_without_fx(runtime, monkeypatch):
+    from decimal import Decimal
+    from daymark import manual_holdings, market_prices
+    from daymark.fx import ReferenceRates
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={"finnhub_api_key": settings.plaid_client_id})
+    owner = login(runtime, "eur-manual-owner")
+    base = "/api/profiles/" + owner[2]
+    quote_day = now().date() - timedelta(days=2)
+    rate_day = quote_day - timedelta(days=1)
+    rate = ReferenceRates({rate_day: {"EUR": Decimal(1), "USD": Decimal("1.25")}})
+    price = Decimal("200")
+
+    def quote():
+        stamp = int(datetime.combine(quote_day, time(12), tzinfo=timezone.utc).timestamp())
+        return price, stamp, quote_day
+
+    def finnhub(endpoint, key, **query):
+        assert endpoint == "search" and query["exchange"] == "US"
+        return {"result": [{"symbol": "XYZ", "description": "Example listing", "type": "Common Stock"}]}
+
+    monkeypatch.setattr(market_prices, "finnhub", finnhub)
+    monkeypatch.setattr(manual_holdings, "market_quote", lambda key, symbol: quote())
+    monkeypatch.setattr(manual_holdings, "current_quotes", lambda key, symbols: {symbol: quote() for symbol in symbols})
+    monkeypatch.setattr(manual_holdings, "reference_rates", lambda today: rate)
+
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        response = await client.post(base + "/accounts/manual", json={
+            "request_id": str(uuid4()), "name": "EUR brokerage", "kind": "investment",
+            "currency": "EUR", "opening_date": rate_day.isoformat(), "opening_balance": 50000,
+        }, headers=owner[1])
+        assert response.status_code == 201
+        account = response.json()
+        path = base + f"/accounts/{account['id']}/manual-holdings"
+        search = await client.get(path + "/search", params={"query": "XYZ"})
+        assert search.json()[0]["currency"] == "USD"
+        holding = await client.put(path + "/" + str(uuid4()), json={
+            "market_symbol": "XYZ", "asset_type": "equity", "quantity": "2", "cost_basis": "300",
+        }, headers=owner[1])
+        assert holding.status_code == 200
+        assert holding.json()["currency"] == "EUR"
+        assert holding.json()["marketUnit"] == "USD"
+        assert holding.json()["quote"] == "160"
+        assert holding.json()["marketValue"] == "320.00"
+        assert holding.json()["unrealizedPnl"] == "20.00"
+        assert holding.json()["fxRateDate"] == rate_day.isoformat()
+
+        price = Decimal("220")
+        quote_day += timedelta(days=1)
+        manual_holdings.refresh_scheduled_quotes(factory, "fixture")
+        portfolio = (await client.get(base + "/investments", params={"account": account["id"]})).json()
+        assert portfolio["unrealized"] == {"EUR": "52.00"}
+        rate = ReferenceRates({})
+        response = await client.post(path + "/refresh", headers=owner[1])
+        assert response.status_code == 502
+        saved = (await client.get(path)).json()
+        assert saved["cashBalance"] == 50000
+        assert saved["holdings"][0]["marketValue"] == "352.00"
