@@ -40,8 +40,9 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
           <header class="overview-worth-head">
             <div class="hero-metric metric">
               <h2 id="worth-title">Net worth</h2>
-              @if (!waitingForRates() && worthViews().length === 1) {
-                <ng-container [ngTemplateOutlet]="worthMetric" [ngTemplateOutletContext]="{$implicit: worthViews()[0]}" />
+              @if (headline(); as total) {
+                <ng-container [ngTemplateOutlet]="worthMetric" [ngTemplateOutletContext]="{$implicit: total}" />
+                @if (balances().length > 1) { <span class="secondary">All accounts · {{ total.balance.currency }}</span> }
               }
             </div>
             <div class="overview-controls">
@@ -57,10 +58,10 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
           @if (waitingForRates()) {
             <p class="empty" role="status">Loading combined net worth…</p>
           } @else if (worthViews().length) {
-            @if (combined(); as estimate) {
+            @if (allAccountsTotal(); as estimate) {
               <p class="secondary overview-fx">Estimated using <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"
                 target="_blank" rel="noopener noreferrer">ECB exchange rates</a> for {{ date(estimate.rateDate) }}.</p>
-            } @else if (store.primaryCurrency() && hasUnconvertedBalance()) {
+            } @else if (!insights.loading() && (balances().length > 1 || (store.primaryCurrency() && hasUnconvertedBalance()))) {
               <p class="secondary overview-fx">Combined net worth is unavailable. Showing original currencies.</p>
             }
             @for (view of worthViews(); track view.balance.currency) {
@@ -189,6 +190,7 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
     .overview-fx a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
     .worth-series-native { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
     .worth-series-native h3 { color: var(--muted); font-size: .87rem; }
+    .overview-worth .worth-series-native .hero-metric strong { font-size: clamp(1.25rem, 2vw, 1.75rem); }
   `,
 })
 export default class Overview {
@@ -206,10 +208,12 @@ export default class Overview {
     const currencies = [...new Set(accounts.map(account => account.currency ?? 'USD'))];
     return currencies.map(currency => ({currency, ...totals(accounts.filter(account => (account.currency ?? 'USD') === currency))}));
   });
-  readonly combined = computed(() => {
+  readonly allAccountsTotal = computed(() => {
+    const display = this.store.currencyDisplay();
     const combined = this.insights.data()?.combined;
-    return combined?.currency === this.store.primaryCurrency() ? combined : null;
+    return (display?.enabled || this.balances().length > 1) && combined?.currency === display?.currency ? combined : null;
   });
+  readonly combined = computed(() => this.store.primaryCurrency() ? this.allAccountsTotal() : null);
   readonly waitingForRates = computed(() => this.store.primaryCurrency() && !this.combined() &&
     (!this.insights.data() || this.insights.loading()) && !this.insights.error());
   readonly hasUnconvertedBalance = computed(() => this.balances().some(row => row.currency !== this.store.primaryCurrency()));
@@ -229,6 +233,13 @@ export default class Overview {
       const change = points.length > 1 ? points.at(-1)!.balance - points[0].balance : 0;
       return {balance, points, change, composition: this.composition(balance, !!combined)};
     });
+  });
+  readonly headline = computed(() => {
+    if (this.waitingForRates()) return null;
+    const views = this.worthViews();
+    if (views.length === 1) return views[0];
+    const balance = this.allAccountsTotal();
+    return balance ? {balance, change: 0} : null;
   });
   private readonly today = dateKey();
   /** Card statements due in the next 30 days, merged into the recurring events by date. */
@@ -266,7 +277,7 @@ export default class Overview {
   constructor() {
     effect(() => {
       this.store.activeId();
-      this.store.primaryCurrency();
+      this.store.currencyDisplay();
       untracked(() => void this.insights.load());
     });
   }
