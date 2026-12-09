@@ -39,6 +39,7 @@
 }
 
 .modal-close { flex: none; min-inline-size: 40px; min-block-size: 40px; }
+.modal-heading-actions { display: flex; flex: none; align-items: center; }
 .modal-heading-copy { min-inline-size: 0; }
 .modal-heading-copy p { margin: 4px 0 0; overflow-wrap: anywhere; }
 

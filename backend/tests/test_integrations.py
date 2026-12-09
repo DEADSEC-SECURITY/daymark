@@ -426,6 +426,39 @@ async def test_manual_account_activity_updates_balance_history_and_reports(runti
         report = await post("/reports/query", {"start": opening.isoformat(), "end": today.isoformat(),
                                                "currency": "USD", "account_id": manual["id"]})
         assert report.json()["current"] == {"income": 1200, "spending": 750, "net": 450}
+
+        edit_url = f"{url}{activity}/{purchase['id']}"
+        assert (await client.patch(edit_url, json={"amount": 975})).status_code == 403
+        for _ in range(2):
+            edit = await client.patch(edit_url, headers=owner[1], json={"amount": 975})
+            assert edit.status_code == 200
+            edited = edit.json()["transaction"]
+            assert edited["canEditAmount"] and edited["amount"] == -975
+            assert edited["date"] == purchase["date"] and edited["categoryId"] == purchase["categoryId"]
+        assert (await client.patch(edit_url, headers=owner[1], json={"amount": 0})).status_code == 422
+        with factory.begin() as db:
+            stored = db.get(Transaction, purchase["id"])
+            assert stored.note == "Receipt filed"
+            imported_row = Transaction(profile_id=owner[2], account_id=stored.account_id, item_id=stored.item_id,
+                                       provider_id="monarch:imported", merchant="Old import", description="Old import",
+                                       date=opening - timedelta(days=1), amount=123, currency="USD", pending=False)
+            db.add(imported_row)
+            db.flush()
+            imported_id = imported_row.id
+        assert (await client.patch(f"{url}{activity}/{imported_id}", headers=owner[1], json={"amount": 200})).status_code == 404
+        snapshot = (await client.get(url + "/snapshot")).json()
+        assert snapshot["accounts"] == [{**manual, "balance": 12725}]
+        records = {row["id"]: row for row in snapshot["transactions"]}
+        assert records[purchase["id"]]["canEditAmount"] and records[imported_id]["amount"] == 123
+        assert not records[imported_id].get("canEditAmount")
+        history = (await client.get(f"{url}/accounts/{manual['id']}/balance-history")).json()["rows"]
+        assert [(row["date"], row["balance"]) for row in history] == [
+            (today.isoformat(), 12725), (purchase_day.isoformat(), 10225), (opening.isoformat(), 10000),
+        ]
+        report = await post("/reports/query", {"start": opening.isoformat(), "end": today.isoformat(),
+                                               "currency": "USD", "account_id": manual["id"]})
+        assert report.json()["current"] == {"income": 1200, "spending": 975, "net": 225}
+
         imported = await post("/imports/monarch/preview", {
             "kind": "balances", "accounts": {"": manual["id"]},
             "csv": f"Date,Balance\n{opening - timedelta(days=1)},90\n{opening},105\n",
@@ -441,6 +474,9 @@ async def test_manual_account_activity_updates_balance_history_and_reports(runti
         assert (await client.get(url + "/snapshot")).json()["accounts"] == snapshot["accounts"]
         assert (await client.post(url + "/accounts/manual", headers=viewer[1], json=account_body)).status_code == 403
         assert (await client.post(url + activity, headers=viewer[1], json=deposit)).status_code == 403
+        assert (await client.patch(edit_url, headers=viewer[1], json={"amount": 1125})).status_code == 403
+        viewer_row = (await client.get(f"{url}/transactions/{purchase['id']}")).json()
+        assert viewer_row["amount"] == -975 and not viewer_row.get("canEditAmount")
 
 
 @pytest.mark.asyncio
@@ -457,8 +493,14 @@ async def test_manual_accounts_preserve_existing_net_worth_history(runtime):
         accounts = save_accounts(db, item, [{"account_id": "checking", "name": "Checking", "type": "depository",
                                             "subtype": "checking", "balances": {"current": 500, "iso_currency_code": "USD"}}])
         account_id = accounts["checking"].id
+        synced = Transaction(profile_id=owner[2], account_id=account_id, item_id=item.id, provider_id="provider-record",
+                             date=today, merchant="Synced record", description="Synced record", amount=-100,
+                             currency="USD", pending=False)
+        db.add(synced)
         db.add(BalanceSnapshot(profile_id=owner[2], account_id=account_id, date=yesterday,
                                balance=40000, currency="USD", source="plaid"))
+        db.flush()
+        synced_id = synced.id
     url = f"/api/profiles/{owner[2]}"
     async with api_client(create_app(settings, factory=factory), settings.origin) as client:
         use_identity(client, owner)
@@ -476,6 +518,51 @@ async def test_manual_accounts_preserve_existing_net_worth_history(runtime):
             "request_id": str(uuid4()), "date": today.isoformat(), "kind": "expense", "description": "Sample", "amount": 100,
         })
         assert denied.status_code == 404
+        synced_url = url + f"/accounts/{account_id}/manual-entries/{synced_id}"
+        assert (await client.patch(synced_url, headers=owner[1], json={"amount": 200})).status_code == 404
+        row = (await client.get(url + f"/transactions/{synced_id}")).json()
+        assert row["amount"] == -100 and not row.get("canEditAmount")
+
+
+@pytest.mark.asyncio
+async def test_manual_amount_edit_updates_liabilities_and_preserves_linked_refunds(runtime):
+    settings, factory = runtime
+    owner = login(runtime, "manual-amount-refund")
+    base = f"/api/profiles/{owner[2]}"
+    day = now().date().isoformat()
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+
+        async def post(path, body):
+            response = await client.post(base + path, headers=owner[1], json=body)
+            assert response.status_code == 201
+            return response.json()
+
+        async def create(name, kind, balance):
+            return await post("/accounts/manual", {"request_id": str(uuid4()), "name": name, "kind": kind,
+                                                   "currency": "USD", "opening_balance": balance, "opening_date": day})
+
+        async def entry(account, kind, amount, description):
+            path = f"/accounts/{account['id']}/manual-entries"
+            result = await post(path, {"request_id": str(uuid4()), "kind": kind, "date": day,
+                                       "amount": amount, "description": description})
+            transaction_id = result["transaction"]["id"]
+            return transaction_id, base + path + "/" + transaction_id
+
+        card = await create("Manual card", "credit", 10000)
+        cash = await create("Manual wallet", "other", 0)
+        purchase, purchase_edit = await entry(card, "expense", 5000, "Sample purchase")
+        credit, credit_edit = await entry(cash, "income", 2000, "Sample refund")
+        tracking = base + f"/transactions/{purchase}/refund"
+        assert (await client.put(tracking, headers=owner[1], json={"expected": 2000})).status_code == 200
+        assert (await client.put(tracking + f"/matches/{credit}", headers=owner[1], json={"action": "link"})).status_code == 200
+        assert (await client.patch(purchase_edit, headers=owner[1], json={"amount": 1000})).status_code == 422
+        assert (await client.patch(purchase_edit, headers=owner[1], json={"amount": 6000})).status_code == 200
+        assert (await client.patch(credit_edit, headers=owner[1], json={"amount": 6100})).status_code == 422
+        assert (await client.patch(credit_edit, headers=owner[1], json={"amount": 2200})).status_code == 200
+        snapshot = (await client.get(base + "/snapshot")).json()
+        assert {account["id"]: account["balance"] for account in snapshot["accounts"]} == {card["id"]: 16000, cash["id"]: 2200}
+        assert (await client.get(tracking)).json()["tracking"]["returned"] == 2200
 
 
 @pytest.mark.asyncio

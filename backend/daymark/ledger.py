@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
-from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, now
+from .db import MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, now
 from .plaid import PlaidError
 
 
@@ -389,6 +389,8 @@ def transaction_json(row, *, include_import_details=False, conversion=None):
         data.update({"originalMerchant": row.merchant, "merchantOverride": row.merchant_override,
                      "reviewStatus": "needs_review" if needs_review(row) else row.review_status,
                      "tags": row.tags or []})
+        if row.provider_id.startswith(MANUAL_ENTRY_PREFIX):
+            data["canEditAmount"] = True
         if row.monarch_details is not None:
             data["monarchDetails"] = row.monarch_details
     if conversion is not None:

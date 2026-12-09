@@ -7,6 +7,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship,
 
 
 MANUAL_SOURCE = "manual"
+MANUAL_ENTRY_PREFIX = "manual:"
 
 
 def now():

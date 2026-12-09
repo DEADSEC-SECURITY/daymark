@@ -8,8 +8,8 @@ import { isCreditCard } from './card-rewards';
 import { Icon } from './icon';
 import { InvestmentActivity } from './investment-activity';
 import { accountIcon } from './fixtures';
-import { dateLabel, money, totals, type Account, type AccountSectionKind } from './finance';
-import { ManualEntry } from './manual-account';
+import { dateLabel, money, totals, type Account, type AccountSectionKind, type Transaction } from './finance';
+import { ManualAmountEditor, ManualEntry } from './manual-account';
 import { ManualHoldings } from './manual-holdings';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
@@ -29,7 +29,7 @@ const accountSections = [
 
 @Component({
   selector: 'daymark-accounts',
-  imports: [BalanceHistory, CardRewardEditor, InvestmentActivity, ManualEntry, ManualHoldings, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
+  imports: [BalanceHistory, CardRewardEditor, InvestmentActivity, ManualAmountEditor, ManualEntry, ManualHoldings, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
   template: `
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
@@ -179,7 +179,13 @@ const accountSections = [
                   @for (row of activity(); track row.id) {
                     <li><span class="account-symbol"><svg [lucideIcon]="row.icon"></svg></span>
                       <span class="account-name"><strong>{{ row.merchant }}</strong><small>{{ dateLabel(row.date) }}</small></span>
-                      <span class="amount" [class.inflow]="row.amount > 0">{{ store.displayMoney(row.amount, row.currency, row.displayValue, true) }}</span>
+                      <div class="account-activity-actions">
+                        <span class="amount" [class.inflow]="row.amount > 0">{{ store.displayMoney(row.amount, row.currency, row.displayValue, true) }}</span>
+                        @if (account.isManual && store.isOwner() && row.canEditAmount) {
+                          <button type="button" class="icon-button" [attr.aria-label]="'Edit amount for ' + row.merchant"
+                            title="Edit amount" (click)="amountEdit.set(row)"><svg lucideIcon="edit"></svg></button>
+                        }
+                      </div>
                     </li>
                   }
                 </ul>
@@ -198,6 +204,9 @@ const accountSections = [
         @if (store.live) { <daymark-balance-history [accountId]="account.id" /> }
       }
     </ng-template>
+    @if (amountEdit(); as entry) {
+      <daymark-manual-amount-editor [row]="entry" (closed)="amountEdit.set(null)" (saved)="amountSaved()" />
+    }
   `,
 })
 export default class Accounts {
@@ -241,6 +250,7 @@ export default class Accounts {
     return selected ?? (this.phoneLayout() ? null : this.sections()[0]?.accounts[0] ?? null);
   });
   readonly activity = computed(() => this.store.profile().transactions.filter((row) => row.accountId === this.selected()?.id).slice(0, 3));
+  readonly amountEdit = signal<Transaction | null>(null);
   readonly syncing = signal(false);
   readonly nameEdit = signal<{id: string} | null>(null);
   readonly nameSaving = signal(false);
@@ -283,6 +293,12 @@ export default class Accounts {
   refreshBalanceHistory(): void {
     const history = this.balanceHistory();
     if (history?.result()) void history.load();
+  }
+
+  async amountSaved(): Promise<void> {
+    this.amountEdit.set(null);
+    await this.store.refresh();
+    this.refreshBalanceHistory();
   }
 
   editName(account: Account): void {

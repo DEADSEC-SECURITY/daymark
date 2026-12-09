@@ -99,6 +99,31 @@ def matches(db, expense):
     ).order_by(Transaction.date, Transaction.id)))
 
 
+def validate_amount_change(db, entry, amount):
+    """Keep a manual amount change consistent with existing refund tracking and links."""
+    accounts = {entry.account_id}
+    if amount < 0:
+        tracking = db.get(RefundExpectation, (entry.profile_id, entry.id))
+        if tracking:
+            linked = sum(credit.amount for link, credit in matches(db, entry) if valid_match(db, entry, link, credit))
+            if max(tracking.expected, linked) > -amount:
+                raise HTTPException(422, "Adjust the expected refund or unlink refunds before reducing this purchase.")
+    elif not entry.transfer:
+        expense = db.scalar(select(Transaction).join(RefundMatch, and_(
+            Transaction.profile_id == RefundMatch.profile_id, Transaction.id == RefundMatch.expense_id,
+        )).options(raiseload(Transaction.splits)).where(
+            RefundMatch.profile_id == entry.profile_id, RefundMatch.credit_id == entry.id,
+            RefundMatch.state != "dismissed",
+        ))
+        if expense is not None:
+            linked = sum(credit.amount for link, credit in matches(db, expense)
+                         if credit.id != entry.id and valid_match(db, expense, link, credit))
+            if linked + amount > -expense.amount:
+                raise HTTPException(422, "This amount would make linked refunds exceed the original purchase.")
+            accounts.add(expense.account_id)
+    return accounts
+
+
 def refund_credits(expense):
     return (select(Transaction).options(raiseload(Transaction.splits))
             .outerjoin(Category, and_(Category.profile_id == Transaction.profile_id, Category.id == Transaction.category_id))
