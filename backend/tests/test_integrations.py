@@ -1662,7 +1662,7 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
         db.flush()
         for key, kind, currency, snapshots in (
             ("checking", "checking", "USD", [(first, 30000), (third, 40000)]),
-            ("card", "credit", "USD", [(first, 6000), (latest, 7000)]),
+            ("card", "credit", "USD", [(first, 6000), (latest, -7000)]),
             ("personal", "investment", "EUR", [(second, 12000), (latest, 12100)]),
             ("research", "investment", "EUR", [(second, 8000)]),
         ):
@@ -1677,19 +1677,29 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
     url = f"/api/profiles/{owner[2]}/overview-insights"
     async with api_client(create_app(settings, factory=factory), settings.origin) as client:
         use_identity(client, owner)
+        preferences = await client.put("/api/preferences/currency", headers=owner[1],
+                                       json={"currency": "EUR", "enabled": False})
+        assert preferences.status_code == 200
+        unconverted = (await client.get(url)).json()
+        assert unconverted["combined"]["currency"] == "EUR"
+        assert unconverted["combined"]["netWorth"] == 53671
+        assert unconverted["combined"]["history"][-1]["balance"] == 53671
+        preferences = await client.put("/api/preferences/currency", headers=owner[1],
+                                       json={"currency": "USD", "enabled": False})
+        assert preferences.status_code == 200
         response = await client.get(url)
         assert response.status_code == 200
         data = response.json()
         assert data["combined"] == {
-            "currency": "USD", "cash": 68140, "cards": 7000, "netWorth": 61140, "rateDate": latest.isoformat(),
+            "currency": "USD", "cash": 68140, "cards": -7000, "netWorth": 75140, "rateDate": latest.isoformat(),
             "history": [
                 {"date": second.isoformat(), "balance": 49000},
                 {"date": third.isoformat(), "balance": 59000},
-                {"date": latest.isoformat(), "balance": 61140},
+                {"date": latest.isoformat(), "balance": 75140},
             ],
         }
         assert data["history"]["EUR"][-1]["balance"] == 20100
-        assert data["history"]["USD"][-1]["balance"] == 33000
+        assert data["history"]["USD"][-1]["balance"] == 47000
 
         monkeypatch.setattr(overview, "reference_rates", lambda _: ReferenceRates({
             today - timedelta(days=8): {"EUR": Decimal(1), "USD": Decimal("1.25")},

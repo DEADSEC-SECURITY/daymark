@@ -40,7 +40,7 @@ def history(db, profile_id, today):
         changed = set()
         for row in daily:
             _, kind, _ = accounts[row.account_id]
-            seen[row.currency][row.account_id] = -abs(row.balance) if kind in {"credit", "loan"} else row.balance
+            seen[row.currency][row.account_id] = -row.balance if kind in {"credit", "loan"} else row.balance
             changed.add(row.currency)
         for currency in sorted(changed):
             balances = seen[currency]
@@ -54,7 +54,7 @@ def converted_total(values, rates, base):
     return int(amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def combined_net_worth(db, profile_id, today, native_history, base=None):
+def combined_net_worth(db, profile_id, today, native_history, base, *, convert_single=False):
     assets, liabilities = defaultdict(int), defaultdict(int)
     currencies = set()
     for currency, kind, balance in db.execute(select(Account.currency, Account.kind, Account.balance).where(
@@ -63,10 +63,9 @@ def combined_net_worth(db, profile_id, today, native_history, base=None):
         currencies.add(currency)
         group = liabilities if kind in {"credit", "loan"} else assets
         group[currency] += balance
-    if not currencies or (len(currencies) < 2 and (base is None or base in currencies)):
+    if not currencies or (len(currencies) == 1 and (not convert_single or base in currencies)):
         return None
 
-    base = base or next((currency for currency in ("USD", "EUR") if currency in currencies), min(currencies))
     rate_currencies = currencies | {base}
     table = reference_rates(today)
     current = table.reference(today, rate_currencies)
@@ -104,7 +103,7 @@ def mount_overview_routes(app, Database, ReadUser):
                       for event in events]
         result = {"history": native_history,
                   "combined": combined_net_worth(db, profile_id, today, native_history,
-                                                 conversion.currency if conversion else None),
+                                                 user.primary_currency, convert_single=conversion is not None),
                   "events": events, "review": None}
         if profile.owner_id == user.id:
             conditions = (Transaction.profile_id == profile_id, needs_review_condition())
