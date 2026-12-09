@@ -1,5 +1,5 @@
 import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
-import { dateLabel, money, type Account } from './finance';
+import { dateLabel, formatDecimal, money, type Account } from './finance';
 import { Icon } from './icon';
 import { FormSelect } from './form-select';
 import { CurrencyReadout } from './currency-readout';
@@ -54,6 +54,7 @@ export class ManualHoldings {
   readonly canPriceDraft = computed(() => this.supportsMarketCurrency()
     && this.draft()?.position?.assetType !== 'commodity' && this.resource.data()?.marketConfigured === true);
   readonly date = dateLabel;
+  readonly decimal = formatDecimal;
   readonly money = money;
   private request = 0;
 

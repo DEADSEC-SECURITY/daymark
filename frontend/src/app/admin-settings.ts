@@ -1,5 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
-import { dateLabel } from './finance';
+import { dateLabel, formatPrice } from './finance';
 import { LiveApi } from './live-api';
 import { PageTitle } from './ui';
 import { errorText } from './workflow-tools';
@@ -37,6 +37,7 @@ export default class AdminSettingsPage {
   readonly error = signal('');
   readonly notice = signal('');
   readonly dateLabel = dateLabel;
+  readonly price = formatPrice;
 
   constructor() {
     void this.load();

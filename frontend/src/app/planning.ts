@@ -4,7 +4,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CategorySymbol } from './category-symbol';
-import { categoryLabel, money, type Profile } from './finance';
+import { categoryLabel, currencyDigits, money, type Profile } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
@@ -71,7 +71,7 @@ export default class Planning {
     ...this.store.profile().accounts.flatMap(account => account.currency ?? []),
   ])].sort());
   private readonly tableCurrency = computed(() => /^[A-Z]{3}$/.test(this.currency())
-    ? new Intl.NumberFormat('en-US', {style: 'currency', currency: this.currency(), currencyDisplay: 'narrowSymbol'})
+    ? new Intl.NumberFormat('en-US', {style: 'currency', currency: this.currency(), currencyDisplay: 'narrowSymbol', ...currencyDigits})
     : null);
   private readonly categoryActuals = computed(() => new Map((this.report()?.categories ?? []).map(row => [row.categoryId, row])));
   readonly incomeRows = computed(() => this.rowsFor('income'));

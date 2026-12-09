@@ -22,7 +22,7 @@
       @if (notice()) { <p role="status">{{ notice() }}</p> }
       @if (result(); as test) {
         <ul class="admin-results" role="status" aria-label="Finnhub test results">
-          <li>Live quote · {{ test.quote ? test.symbol + ' $' + test.quote.price + ' · ' + dateLabel(test.quote.date, true) : 'Unavailable' }}</li>
+          <li>Live quote · {{ test.quote ? test.symbol + ' ' + price(test.quote.price, 'USD') + ' · ' + dateLabel(test.quote.date, true) : 'Unavailable' }}</li>
           <li>Company profile · {{ test.companyName || 'Unavailable' }}</li>
         </ul>
       }

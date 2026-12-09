@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { dateLabel } from './finance';
+import { dateLabel, formatDecimal, formatPrice } from './finance';
 import { PreviewStore } from './preview-store';
 import { errorText, WorkflowResource } from './workflow-tools';
 
@@ -42,7 +42,7 @@ interface Activity {
                 <li class="investment-row">
                   <span><strong>{{ holding.symbol }}</strong>@if (holding.description && holding.description !== holding.symbol) {
                     <small>{{ holding.description }}</small>
-                  }<small>{{ holding.quantity }} units@if (holding.quote !== null) { · {{ price(holding.quote, holding.currency) }} each }</small></span>
+                  }<small>{{ decimal(holding.quantity) }} units@if (holding.quote !== null) { · {{ price(holding.quote, holding.currency) }} each }</small></span>
                   <span><small>Market value</small><strong>{{ price(holding.marketValue, holding.currency) }}</strong>
                     @if (holding.costBasis !== null) { <small>Basis {{ price(holding.costBasis, holding.currency) }}</small> }</span>
                   <span><small>Unrealized P&L</small><strong [class.inflow]="positive(holding.unrealizedPnl)">{{ price(holding.unrealizedPnl, holding.currency, true) }}</strong></span>
@@ -60,7 +60,7 @@ interface Activity {
               <li class="investment-row">
                 <span><strong>{{ trade.symbol }}</strong>@if (trade.description && trade.description !== trade.symbol) {
                   <small>{{ trade.description }}</small>
-                }<small>{{ date(trade.date) }} · {{ trade.side === 'BUY' ? 'Buy' : 'Sell' }} · {{ trade.quantity }} units</small></span>
+                }<small>{{ date(trade.date) }} · {{ trade.side === 'BUY' ? 'Buy' : 'Sell' }} · {{ decimal(trade.quantity) }} units</small></span>
                 <span><small>Fill price</small><strong>{{ price(trade.price, trade.currency) }}</strong>
                   @if (trade.netCash !== null) { <small>Net cash {{ price(trade.netCash, trade.currency, true) }}</small> }</span>
                 <span><small>Realized P&L</small><strong [class.inflow]="positive(trade.realizedPnl)">{{ price(trade.realizedPnl, trade.currency, true) }}</strong></span>
@@ -102,6 +102,8 @@ export class InvestmentActivity {
   readonly activity = new WorkflowResource<Activity>(this.store, () => this.path());
   readonly view = signal<'holdings' | 'trades'>('holdings');
   readonly date = dateLabel;
+  readonly decimal = formatDecimal;
+  readonly price = formatPrice;
   readonly extra = signal<{ source: Activity; trades: Trade[]; more: boolean; offset: number } | null>(null);
   readonly trades = computed(() => {
     const data = this.activity.data();
@@ -125,12 +127,6 @@ export class InvestmentActivity {
   }
 
   positive(value: string | null): boolean { return value !== null && Number(value) > 0; }
-
-  price(value: string | null, currency: string, signed = false): string {
-    if (value === null) return '—';
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 6,
-      signDisplay: signed ? 'exceptZero' : 'auto' }).format(Number(value));
-  }
 
   async loadMore(): Promise<void> {
     const source = this.activity.data();

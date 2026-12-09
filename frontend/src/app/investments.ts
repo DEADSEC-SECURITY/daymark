@@ -1,7 +1,7 @@
 import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { dateLabel, money } from './finance';
+import { dateLabel, formatDecimal, formatPrice, money, priceFormatter } from './finance';
 import { NetWorthChart } from './net-worth-chart';
 import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
@@ -98,6 +98,8 @@ export default class Investments {
   });
   readonly charts = [{label: '1M', days: 30}, {label: '3M', days: 90}, {label: '1Y', days: 365}];
   readonly date = dateLabel;
+  readonly decimal = formatDecimal;
+  readonly price = formatPrice;
   readonly money = money;
   readonly entries = Object.entries;
   private profileId = '';
@@ -181,20 +183,10 @@ export default class Investments {
 
   percent(value: number): string { return value.toFixed(1) + '%'; }
 
-  price(value: string | null, currency: string, signed = false): string {
-    return value === null ? '—' : this.priceFormatter(currency, signed).format(Number(value));
-  }
-
   gainAmount(value: string, currency: string): string {
-    return this.priceFormatter(currency, true).formatToParts(Number(value))
+    return priceFormatter(currency, true).formatToParts(Number(value))
       .filter(part => part.type !== 'currency' && part.type !== 'literal')
       .map(part => part.value).join('');
-  }
-
-  private priceFormatter(currency: string, signed: boolean): Intl.NumberFormat {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency', currency, maximumFractionDigits: 6, signDisplay: signed ? 'exceptZero' : 'auto',
-    });
   }
 
   companySummary(profile: Company): string {
