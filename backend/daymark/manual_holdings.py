@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, select
 
 from .db import MANUAL_SOURCE, Account, BankItem, InvestmentSnapshot, Profile, User, now
+from .fx import reference_rates
 from .manual_accounts import apply_balance_change, opening_dates
 from .market_credentials import finnhub_key
 from .market_prices import SYMBOL, MarketUnavailable, current_quotes, market_quote, search_symbols, supports_market_pricing
@@ -90,22 +91,47 @@ def holding_rows(db, account):
     return snapshot, list(snapshot.holdings or []) if snapshot else []
 
 
+def account_quotes(quotes, currency):
+    if currency == "USD":
+        return {symbol: (*quote, None) for symbol, quote in quotes.items()}
+    if currency != "EUR" or not quotes:
+        return {}
+    rates = reference_rates(now().date())
+    result = {}
+    for symbol, (price, timestamp, quote_date) in quotes.items():
+        reference = rates.reference(quote_date, {"USD"})
+        if reference:
+            rate_date, units = reference
+            euros = (price / units["USD"]).quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
+            result[symbol] = (euros, timestamp, quote_date, rate_date.isoformat())
+    return result
+
+
+def value_market_quote(row, quote):
+    price, timestamp, quote_date, rate_date = quote
+    valuation = {**row, "marketTimestamp": timestamp}
+    if rate_date is not None:
+        valuation["fxRateDate"] = rate_date
+    return value_position(valuation, price, quote_date)
+
+
+def fresh_quote(row, quote):
+    return quote[1] >= row["marketTimestamp"] and (quote[3] or "") >= row.get("fxRateDate", "")
+
+
 def update_quotes(db, account, quotes):
     snapshot, holdings = holding_rows(db, account)
     updated = []
     for row in holdings:
         quote = quotes.get(row["symbol"]) if can_refresh_quote(row) else None
-        if quote and quote[1] >= row["marketTimestamp"]:
-            price, stamp, day = quote
-            updated.append(value_position({**row, "marketTimestamp": stamp}, price, day))
-        else:
-            updated.append(row)
+        updated.append(value_market_quote(row, quote) if quote and fresh_quote(row, quote) else row)
     save_positions(db, account, snapshot, updated)
     return updated
 
 
 def can_refresh_quote(row):
-    return row.get("pricing") == "market" and supports_market_pricing(row.get("assetType"), row["currency"])
+    return (row.get("pricing") == "market" and supports_market_pricing(row.get("assetType"), row["currency"])
+            and row.get("marketUnit", row["currency"]) == "USD")
 
 
 def account_market_symbols(holdings):
@@ -114,15 +140,19 @@ def account_market_symbols(holdings):
 
 def refresh_scheduled_quotes(factory, api_key):
     with factory() as db:
-        entries = list(db.execute(select(InvestmentSnapshot, Profile.owner_id)
+        entries = list(db.execute(select(InvestmentSnapshot, Profile.owner_id, Account.currency)
             .join(Account, and_(Account.profile_id == InvestmentSnapshot.profile_id, Account.id == InvestmentSnapshot.account_id))
             .join(BankItem, BankItem.id == Account.item_id).join(Profile, Profile.id == Account.profile_id)
             .where(BankItem.environment == MANUAL_SOURCE, Account.kind == "investment")))
-        accounts = [(row.profile_id, row.account_id, owner, account_market_symbols(row.holdings or [])) for row, owner in entries]
-    symbols = set().union(*(ids for _, _, _, ids in accounts))
+        accounts = [(row.profile_id, row.account_id, owner, currency, account_market_symbols(row.holdings or []))
+                    for row, owner, currency in entries]
+    symbols = set().union(*(ids for _, _, _, _, ids in accounts))
     quotes = current_quotes(api_key, symbols)
-    for profile_id, account_id, owner, symbols in accounts:
-        if not symbols.intersection(quotes):
+    currencies = {currency for _, _, _, currency, ids in accounts if ids}
+    converted = {currency: account_quotes(quotes, currency) for currency in currencies}
+    for profile_id, account_id, owner, currency, symbols in accounts:
+        valuations = converted.get(currency, {})
+        if not symbols.intersection(valuations):
             continue
         try:
             with factory.begin() as db:
@@ -130,7 +160,7 @@ def refresh_scheduled_quotes(factory, api_key):
                 if user is None:
                     continue
                 lock_owned_profile(db, user, profile_id)
-                update_quotes(db, manual_account(db, profile_id, account_id), quotes)
+                update_quotes(db, manual_account(db, profile_id, account_id), valuations)
         except HTTPException:
             # A deleted account or an out-of-range valuation must not stop updates for other accounts.
             continue
@@ -174,25 +204,26 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
             if not api_key:
                 raise HTTPException(503, "Market pricing requires a Finnhub key.")
             if not supports_market_pricing(body.asset_type, account.currency):
-                raise HTTPException(422, "Finnhub market pricing is available for U.S.-listed stocks and ETFs in USD. Enter a manual value for this asset.")
+                raise HTTPException(422, "Use a manual value for assets outside U.S. stock and ETF coverage or USD and EUR accounts.")
             try:
                 match = next((entry for entry in search_symbols(api_key, body.market_symbol, body.asset_type, account.currency)
                               if entry["symbol"] == body.market_symbol), None)
                 if not match:
-                    raise HTTPException(422, f"Choose a listed asset priced in {account.currency}.")
+                    raise HTTPException(422, "Choose a supported U.S.-listed asset.")
                 quote = market_quote(api_key, body.market_symbol)
             except MarketUnavailable:
                 quote = None
             if quote is None:
                 raise HTTPException(502, "No market quote is available for this asset.")
-            price, stamp, day = quote
-            row.update(symbol=match["symbol"], description=match["name"], pricing="market",
-                       marketUnit=match["unit"], marketTimestamp=stamp)
+            quote = account_quotes({body.market_symbol: quote}, account.currency).get(body.market_symbol)
+            if quote is None:
+                raise HTTPException(502, "An ECB exchange rate is unavailable for this market quote.")
+            row.update(symbol=match["symbol"], description=match["name"], pricing="market", marketUnit=match["unit"])
+            priced = value_market_quote(row, quote)
         else:
-            price, day = body.unit_price, now().date()
             name = body.name.strip()
             row.update(symbol=name, description=name, pricing="manual")
-        priced = value_position(row, price, day)
+            priced = value_position(row, body.unit_price, now().date())
         lock_owned_profile(db, user, profile_id)
         db.refresh(account)
         snapshot, rows = holding_rows(db, account)
@@ -204,10 +235,11 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         ):
             raise HTTPException(409, "That ticker is already in this account. Edit its existing position.")
         existing = next((previous for previous in rows if previous["id"] == identity), None)
-        if existing and priced.get("pricing") == existing.get("pricing") == "market" and priced["symbol"] == existing["symbol"]:
-            if priced["marketTimestamp"] < existing["marketTimestamp"]:
-                priced = value_position({**row, "marketTimestamp": existing["marketTimestamp"]}, Decimal(existing["quote"]),
-                                        date.fromisoformat(existing["valuationDate"]))
+        if (existing and priced.get("pricing") == existing.get("pricing") == "market"
+                and priced["symbol"] == existing["symbol"] and can_refresh_quote(existing)
+                and not fresh_quote(existing, quote)):
+            priced = value_market_quote(row, (Decimal(existing["quote"]), existing["marketTimestamp"],
+                                             date.fromisoformat(existing["valuationDate"]), existing.get("fxRateDate")))
         save_positions(db, account, snapshot, sorted([*other_rows, priced], key=lambda holding: (holding["symbol"], holding["id"])))
         db.commit()
         return priced
@@ -229,9 +261,9 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
             raise HTTPException(503, "Market pricing requires a Finnhub key.")
         _, rows = holding_rows(db, account)
         symbols = account_market_symbols(rows)
-        quotes = current_quotes(api_key, symbols)
+        quotes = account_quotes(current_quotes(api_key, symbols), account.currency)
         if symbols and not quotes:
-            raise HTTPException(502, "Market quotes are temporarily unavailable. Previous values were kept.")
+            raise HTTPException(502, "Market quotes or exchange rates are temporarily unavailable. Previous values were kept.")
         lock_owned_profile(db, user, profile_id)
         db.refresh(account)
         db.expire_all()

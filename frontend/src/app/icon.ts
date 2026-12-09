@@ -3,7 +3,7 @@ import {
   LucideBusFront, LucideCalendarDays, LucideCheck, LucideInbox, LucideTarget, LucideChartColumn, LucideChartNoAxesCombined, LucideChevronDown, LucideChevronsLeft, LucideChevronsRight, LucideCoffee,
   LucideCopy, LucideCreditCard, LucideFlag, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMenu, LucideMove, LucidePencil,
   LucidePiggyBank, LucidePlus, LucideSearch, LucideSettings, LucideShoppingCart, LucideSplit, LucideTramFront,
-  LucideTrash2, LucideUsersRound, LucideUtensils, LucideWallet, LucideX, LucideZap,
+  LucideTrash2, LucideTrendingUp, LucideUsersRound, LucideUtensils, LucideWallet, LucideX, LucideZap,
   provideLucideConfig, provideLucideIcons,
 } from '@lucide/angular';
 
@@ -39,6 +39,7 @@ const icons = {
   settings: LucideSettings,
   'shopping-cart': LucideShoppingCart,
   'tram-front': LucideTramFront,
+  'trending-up': LucideTrendingUp,
   sharing: LucideUsersRound,
   utensils: LucideUtensils,
   wallet: LucideWallet,

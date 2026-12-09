@@ -12,7 +12,7 @@ const allocationColors = ['#17604b', '#53ac9a', '#0c7970', '#9fd0c4', '#7a8f84',
 interface Holding {
   id: string; account: string; accountName: string; symbol: string; description: string; currency: string;
   quantity: string; quote: string | null; marketValue: string; costBasis: string | null;
-  unrealizedPnl: string | null; asOf: string;
+  unrealizedPnl: string | null; asOf: string; marketUnit?: string; fxRateDate?: string;
   pricing?: 'manual' | 'market'; assetType?: 'equity' | 'commodity' | 'custom';
 }
 interface Point { date: string; balance: number; }
@@ -126,7 +126,8 @@ export default class Investments {
     if (!holding || this.companyLoading()) return;
     this.companyLoading.set(true);
     try {
-      const params = new URLSearchParams({symbol: holding.symbol, currency: holding.currency});
+      const currency = holding.fxRateDate && holding.marketUnit ? holding.marketUnit : holding.currency;
+      const params = new URLSearchParams({symbol: holding.symbol, currency});
       const result = await this.store.api.profile<CompanyResult>(profile, 'GET', '/investments/company?' + params);
       if (this.activeHolding() === holding) this.company.set(result);
     } catch {

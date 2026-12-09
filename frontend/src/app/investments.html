@@ -211,7 +211,8 @@
   <daymark-modal [title]="asset.symbol" (dismissed)="closeHolding()">
     <div class="company-detail">
       <p class="secondary">{{ asset.description || asset.symbol }} · {{ asset.accountName }} · {{ date(asset.asOf, true) }}
-        @if (asset.pricing) { · {{ asset.pricing === 'manual' ? 'Manual value' : 'Market quote' }} }
+        @if (asset.fxRateDate) { · USD quote converted to EUR using the ECB rate for {{ date(asset.fxRateDate, true) }} }
+        @else if (asset.pricing) { · {{ asset.pricing === 'manual' ? 'Manual value' : 'Market quote' }} }
       </p>
       <dl class="company-facts">
         <div><dt>Quantity</dt><dd>{{ asset.quantity }}</dd></div>

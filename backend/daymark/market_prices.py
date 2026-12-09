@@ -40,7 +40,7 @@ def finnhub(endpoint, api_key, **query):
 
 
 def supports_market_pricing(kind, currency):
-    return kind == "equity" and currency == "USD"
+    return kind == "equity" and currency in ("USD", "EUR")
 
 
 def search_symbols(api_key, query, kind, currency):
@@ -58,8 +58,8 @@ def search_symbols(api_key, query, kind, currency):
                 or not isinstance(name, str) or not name.strip()
                 or str(row.get("type") or "").casefold() not in STOCK_TYPES):
             continue
-        matches.setdefault(symbol, {"symbol": symbol, "name": name[:120], "currency": currency,
-                                    "unit": currency, "kind": kind, "exchange": "US"})
+        matches.setdefault(symbol, {"symbol": symbol, "name": name[:120], "currency": "USD",
+                                    "unit": "USD", "kind": kind, "exchange": "US"})
     return sorted(matches.values(), key=lambda row: row["symbol"] != query.upper())[:20]
 
 
