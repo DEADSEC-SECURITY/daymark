@@ -12,7 +12,8 @@ export class Brand {}
   selector: 'daymark-page-title',
   template: `
     <header class="page-title">
-      <div><h1>{{ title() }}</h1>
+      <div>
+        <div class="page-title-line"><h1>{{ title() }}</h1>@if (badge()) { <span class="pill notice">{{ badge() }}</span> }</div>
         @if (context()) { <p class="secondary">{{ context() }}</p> }
       </div>
       <ng-content />
@@ -22,6 +23,7 @@ export class Brand {}
 export class PageTitle {
   readonly title = input.required<string>();
   readonly context = input('');
+  readonly badge = input('');
 }
 
 @Component({

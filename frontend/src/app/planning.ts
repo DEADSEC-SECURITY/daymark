@@ -1,4 +1,5 @@
 import { FormSelect } from './form-select';
+import { FormSwitch } from './form-switch';
 import { CurrencyReadout } from './currency-readout';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
@@ -39,7 +40,7 @@ function currentMonth(): string {
 
 @Component({
   selector: 'daymark-planning',
-  imports: [FormSelect, CategorySymbol, Icon, Modal, NgTemplateOutlet, PageTitle, RouterLink],
+  imports: [FormSelect, FormSwitch, CategorySymbol, Icon, Modal, NgTemplateOutlet, PageTitle, RouterLink],
   templateUrl: './planning.html',
   styleUrl: './planning.css',
 })
@@ -57,6 +58,11 @@ export default class Planning {
   readonly flexEditor = signal<Flex | null>(null);
   readonly contributionEditor = signal<Contribution | null>(null);
   readonly flexSelection = signal<ReadonlySet<string>>(new Set());
+  readonly flexFilter = signal('');
+  readonly rolloverEnabled = signal(false);
+  readonly contributionRepeats = signal(false);
+  readonly showAllExpenses = signal(false);
+  readonly showAllIncome = signal(false);
   readonly expenseCategories = computed(() => this.store.categoryChoices().filter(entry => entry.kind === 'expense'));
   private readonly currenciesSeen = signal<{profile: string; entries: string[]} | null>(null);
   private readonly sampleBudgets = signal<Record<string, Budget[]>>({});
@@ -90,6 +96,63 @@ export default class Planning {
   readonly carried = computed(() => this.budgetRows().reduce((sum, row) => sum + (row.flexible ? 0 : row.carried), 0));
   readonly spentInBudget = computed(() => (this.report()?.flex?.spent ?? 0) +
     this.budgetRows().reduce((sum, row) => sum + (!row.flexible && (row.target || row.rollover) ? row.actual : 0), 0));
+
+  readonly expenseView = computed(() => this.grouped(this.otherRows(), false, this.showAllExpenses()));
+  readonly flexView = computed(() => this.grouped(this.flexibleRows(), true, true));
+  /** Income rows that have a target or income this month; the rest wait behind a toggle. */
+  readonly incomeView = computed(() => {
+    const editing = this.editor()?.categoryId;
+    const rows = this.incomeRows().map(row => ({...row, label: row.category?.name ?? row.name,
+      percent: row.custom ? this.percent(row.actual, row.target) : 0,
+      detail: row.custom ? this.tableMoney(row.actual) + ' of ' + this.tableMoney(row.target) : this.tableMoney(row.actual) + ' received'}));
+    const shown = rows.filter(row => this.showAllIncome() || row.custom || row.actual || row.id === editing);
+    return {rows: shown, hidden: rows.length - shown.length};
+  });
+  readonly flexChoices = computed(() => {
+    const filter = this.flexFilter().trim().toLowerCase();
+    const groups = new Map<string, {id: string; name: string; item: ReturnType<Planning['expenseCategories']>[number]}[]>();
+    for (const item of this.expenseCategories()) {
+      if (filter && !this.categoryName(item.id).toLowerCase().includes(filter)) continue;
+      const name = this.groupName(item.parentId);
+      groups.set(name, [...(groups.get(name) ?? []), {id: item.id, name: item.name, item}]);
+    }
+    return [...groups].map(([name, items]) => ({name, items: items.map(entry => entry.item)}));
+  });
+
+  percent(amount: number, limit: number): number {
+    return limit > 0 ? Math.min(100, Math.max(0, amount / limit * 100)) : 0;
+  }
+
+  private groupName(parentId: string | null | undefined): string {
+    return this.store.profile().categories.find(category => category.id === parentId)?.name ?? 'Other categories';
+  }
+
+  /**
+   * Groups expense rows under their parent category and prepares each row's progress and wording.
+   * Rows with no budget, rollover or spending are left out unless everything is requested.
+   */
+  private grouped(source: ReturnType<Planning['rowsFor']>, flexible: boolean, everything: boolean) {
+    const editing = this.editor()?.categoryId;
+    const rows = source.map(row => {
+      const limit = row.target + (flexible ? 0 : row.carried);
+      const tracked = !!row.target || (!flexible && !!row.rollover);
+      const left = limit - row.actual;
+      return {...row, label: row.category?.name ?? row.name, limit, tracked,
+        percent: tracked ? this.percent(row.actual, limit) : 0,
+        state: !tracked || limit <= 0 ? '' : row.actual > limit ? 'over' : row.actual >= limit * .75 ? 'warn' : '',
+        headline: tracked ? this.tableMoney(Math.abs(left)) + (left < 0 ? ' over' : ' left') : this.tableMoney(row.actual) + ' spent',
+        detail: tracked ? this.tableMoney(row.actual) + ' of ' + this.tableMoney(limit) +
+          (!flexible && row.rollover && row.carried ? ' · ' + this.tableMoney(row.carried) + ' carried' : '') : 'No ' + (flexible ? 'limit' : 'budget')};
+    });
+    const shown = rows.filter(row => everything || row.tracked || row.actual || row.custom || row.id === editing);
+    const groups = new Map<string, typeof shown>();
+    for (const row of shown) {
+      const name = row.archived ? 'Archived' : this.groupName(row.category?.parentId);
+      groups.set(name, [...(groups.get(name) ?? []), row]);
+    }
+    return {hidden: rows.length - shown.length, groups: [...groups].map(([name, items]) => ({name, rows: items,
+      spent: items.reduce((sum, row) => sum + row.actual, 0), limit: items.reduce((sum, row) => sum + (row.tracked ? row.limit : 0), 0)}))};
+  }
 
   private rowsFor(kind: BudgetKind) {
     const report = this.report();
@@ -129,6 +192,8 @@ export default class Planning {
       this.rolloverEditor.set(null);
       this.flexEditor.set(null);
       this.contributionEditor.set(null);
+      this.showAllExpenses.set(false);
+      this.showAllIncome.set(false);
       this.status.set('');
       untracked(() => void this.load());
     });
@@ -148,6 +213,11 @@ export default class Planning {
   }
 
   changeMonth(value: string): void { if (/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(value)) this.month.set(value); }
+  shiftMonth(step: number): void {
+    const [year, month] = this.month().split('-').map(Number);
+    const next = new Date(Date.UTC(year, month - 1 + step, 1));
+    this.changeMonth(String(next.getUTCFullYear()).padStart(4, '0') + '-' + String(next.getUTCMonth() + 1).padStart(2, '0'));
+  }
 
   async load(): Promise<void> {
     const profileId = this.store.activeId();
@@ -176,6 +246,7 @@ export default class Planning {
 
   openRollover(id: string, current: Rollover | null): void {
     this.status.set('');
+    this.rolloverEnabled.set(current?.enabled ?? false);
     this.rolloverEditor.set({id, config: current ?? {
       start: this.month() + '-01', target: 0, interval: 12, enabled: false, carried: 0, reserve: 0,
     }});
@@ -185,6 +256,7 @@ export default class Planning {
     this.status.set('');
     const flex = this.report()?.flex ?? {amount: 0, categories: [], spent: 0, allocated: 0, unallocated: 0};
     this.flexSelection.set(new Set(flex.categories));
+    this.flexFilter.set('');
     this.flexEditor.set(flex);
   }
 
@@ -217,6 +289,7 @@ export default class Planning {
 
   openContribution(row: Contribution): void {
     this.status.set('');
+    this.contributionRepeats.set(row.repeats);
     this.contributionEditor.set(row);
   }
 
