@@ -42,7 +42,10 @@ import { canTrackReimbursement, dateLabel, money, monthName, type Profile, type 
                           <span class="pill" [class.notice]="refund.status === 'due' || refund.status === 'possible'"
                             [class.done]="refund.status === 'refunded' || refund.status === 'linked'">{{ refundLabel(row) }}</span>
                         }
-                        @if (row.reimbursement) { <span class="pill">{{ row.reimbursement.role === 'purchase' ? 'Reimbursement' : 'Repayment' }}</span> }
+                        @if (row.reimbursement; as link) {
+                          <span class="pill" [class.notice]="link.status === 'due' || link.status === 'possible'"
+                            [class.done]="link.status === 'reimbursed' || link.status === 'linked'">{{ reimbursementLabel(row) }}</span>
+                        }
                       </small>
                       <small class="transaction-compact-date">{{ dateLabel(row.date) }}</small>
                     </span>
@@ -85,6 +88,15 @@ export class TransactionTable {
   converted(row: Transaction): string {
     const value = row.displayValue;
     return value && value.currency === this.target() ? money(value.amount, true, value.currency) : '—';
+  }
+
+  reimbursementLabel(row: Transaction): string {
+    const link = row.reimbursement;
+    if (!link) return '';
+    if (link.role === 'possible') return 'Possible repayment';
+    if (link.role === 'payment') return 'Repayment';
+    if (link.status === 'due') return 'Reimbursement due ' + money(link.remaining ?? 0, false, row.currency);
+    return link.status === 'reimbursed' ? 'Reimbursed' : 'Reimbursement';
   }
 
   refundLabel(row: Transaction): string {

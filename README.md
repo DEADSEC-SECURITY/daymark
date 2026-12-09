@@ -8,6 +8,8 @@ In **Goals**, follow the full balances of one or more accounts, set aside fixed 
 
 Use **Debts** to track personal loans, daily simple interest, and repayments by person. In **Debts → People**, link a contact with the verified email they use to sign in to Daymark. When you share a debt, that person sees a read-only ledger and an unread notice in **Debts → Shared with me**. Notes and attached contracts stay private to the owner.
 
+In **Transactions**, open a purchase someone will pay you back for and choose **Track a reimbursement**. The card works like refund tracking: it shows what is expected, received, and still owed, suggests incoming payments that match, and lets you link or dismiss them. Select several purchases to track them as one reimbursement. **Reimbursements** on the Transactions page lists who still owes you.
+
 Use **Warranties** to record what you bought, how long it is covered, and where the receipt is. Choose a preset length, a custom one, or a lifetime warranty, and Daymark shows the last covered day and flags warranties ending within 90 days. Link the purchase from **Transactions** to fill in the date, store, and price and to show that transaction's receipt photos. You can also add a product photo, a serial number, and PDF or photo documents. Search by product, store, or serial number when you need to make a claim. Warranties stay private to the owner.
 
 In **Debts → Payoff planner**, linked credit and loan accounts appear alongside manual accounts and personal loans you owe. Add APR and statement payment amounts to compare scheduled payments, avalanche, and snowball. Compare extra monthly payments or a one-time extra payment to see projected payoff dates and interest. Simulations do not create payments or update budgets.

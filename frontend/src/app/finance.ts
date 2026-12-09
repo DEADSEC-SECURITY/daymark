@@ -56,6 +56,33 @@ export interface RefundBadge {
   matches?: number;
 }
 
+export interface ReimbursementBadge {
+  id: string;
+  role: 'purchase' | 'payment' | 'possible';
+  status?: 'due' | 'reimbursed' | 'linked' | 'possible';
+  remaining?: number;
+}
+
+export type ReimbursementBadges = Record<string, ReimbursementBadge | null>;
+interface ReimbursementLinks {
+  id: string; remaining: number;
+  purchases: {id: string}[]; payments: {id: string}[]; candidates: {id: string; pending: boolean}[];
+}
+
+/** The ledger labels a reimbursement gives its purchases, linked payments and suggested payments after a change. */
+export function reimbursementBadges(before: ReimbursementLinks | null, after: ReimbursementLinks | null): ReimbursementBadges {
+  const badges: ReimbursementBadges = {};
+  for (const row of before ? [...before.purchases, ...before.payments, ...before.candidates] : []) badges[row.id] = null;
+  if (after) {
+    for (const row of after.candidates) if (!row.pending) badges[row.id] = {id: after.id, role: 'possible', status: 'possible'};
+    for (const row of after.payments) badges[row.id] = {id: after.id, role: 'payment', status: 'linked'};
+    for (const row of after.purchases) {
+      badges[row.id] = {id: after.id, role: 'purchase', status: after.remaining ? 'due' : 'reimbursed', remaining: after.remaining};
+    }
+  }
+  return badges;
+}
+
 export interface Transaction {
   id: string;
   accountId: string;
@@ -79,7 +106,7 @@ export interface Transaction {
   splits?: {categoryId: string; amount: number}[];
   monarchDetails?: { category: string; notes: string; tags: string };
   refund?: RefundBadge | null;
-  reimbursement?: {id: string; role: 'purchase' | 'payment'};
+  reimbursement?: ReimbursementBadge | null;
   displayValue?: DisplayValue | null;
 }
 

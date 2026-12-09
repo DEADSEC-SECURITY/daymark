@@ -451,6 +451,18 @@ class ReimbursementTransaction(Base):
     )
 
 
+class ReimbursementDismissal(Base):
+    """An incoming payment the owner said is not the repayment for this reimbursement."""
+    __tablename__ = "reimbursement_dismissals"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    reimbursement_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    transaction_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "reimbursement_id"], ["reimbursements.profile_id", "reimbursements.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["profile_id", "transaction_id"], ["transactions.profile_id", "transactions.id"], ondelete="CASCADE"),
+    )
+
+
 class PersonalDebt(Base):
     __tablename__ = "personal_debts"
     profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)

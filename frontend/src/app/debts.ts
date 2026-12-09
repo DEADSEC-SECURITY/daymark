@@ -7,7 +7,7 @@ import { Icon } from './icon';
 import { CurrencyReadout } from './currency-readout';
 import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
-import { currencyCodes, dateKey, dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
+import { currencyCodes, dateKey, dayLabel, errorText, initials, minor, WorkflowResource } from './workflow-tools';
 
 type Direction = 'lent' | 'borrowed';
 type DebtTab = 'payoff' | 'open' | 'settled' | 'shared' | 'people';
@@ -164,9 +164,7 @@ export default class Debts {
     return currencyNames.of(currency) ?? currency;
   }
 
-  initials(name: string): string {
-    return name.trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join('');
-  }
+  readonly initials = initials;
 
   repaidShare(debt: Debt): number {
     return debt.principal > 0 ? Math.min(100, Math.max(0, (debt.principal - debt.principalOutstanding) * 100 / debt.principal)) : 0;

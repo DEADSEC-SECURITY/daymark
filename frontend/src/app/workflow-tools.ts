@@ -19,6 +19,10 @@ export function minor(value: string): number {
 export const currencyCodes = Intl.supportedValuesOf('currency').filter(code =>
   new Intl.NumberFormat('en', {style: 'currency', currency: code}).resolvedOptions().maximumFractionDigits === 2);
 
+export function initials(name: string): string {
+  return name.trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join('');
+}
+
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : 'Daymark could not complete the request.';
 }
