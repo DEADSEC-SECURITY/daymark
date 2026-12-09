@@ -428,7 +428,11 @@ export default class Transactions {
   }
 
   updateRefunds(badges: Record<string, RefundBadge | null>): void {
-    const apply = (row: Transaction): Transaction => row.id in badges ? {...row, refund: badges[row.id]} : row;
+    const apply = (row: Transaction): Transaction => {
+      if (!(row.id in badges)) return row;
+      const refund = badges[row.id];
+      return {...row, refund, pending: row.pending && refund?.status !== 'linked'};
+    };
     this.history.update(page => page && ({...page, rows: page.rows.map(apply)}));
     this.linkedRow.update(entry => entry && ({...entry, row: apply(entry.row)}));
   }

@@ -90,7 +90,7 @@
 @if (showPicker()) {
   <daymark-modal title="Link a refund transaction" (dismissed)="!resource.saving() && showPicker.set(false)">
     <div class="form-stack">
-      <label>Search posted credits
+      <label>Search credits
         <input #search type="search" maxlength="120" placeholder="Amount, merchant, or account"
           [value]="creditQuery()" (input)="searchCredits(search.value)" autofocus>
       </label>
@@ -100,6 +100,9 @@
       @if (credits.loading() || !credits.data() && !credits.error()) {
         <p class="secondary" role="status">Loading credits…</p>
       } @else if (credits.data(); as result) {
+        @if (result.similar && result.rows.length) {
+          <p class="secondary" role="status">Showing similar merchant names. Check the amount and account before linking.</p>
+        }
         <div class="credit-list" aria-label="Available refund credits">
           @for (credit of result.rows; track credit.id) {
             <div class="credit-row">
@@ -107,8 +110,13 @@
                 <strong>{{ credit.merchant }}</strong>
                 <small>{{ money(credit.amount, true, credit.currency) }} · {{ date(credit.date, true) }} · {{ credit.accountName }}</small>
                 @if (credit.description !== credit.merchant) { <small class="secondary">{{ credit.description }}</small> }
+                @if (credit.pending) { <small class="secondary">You can link this credit once it posts.</small> }
               </div>
-              <button type="button" class="button" [disabled]="resource.saving()" (click)="selectCredit(credit.id)">Link refund</button>
+              @if (credit.pending) {
+                <span class="pill notice">Pending</span>
+              } @else {
+                <button type="button" class="button" [disabled]="resource.saving()" (click)="selectCredit(credit.id)">Link refund</button>
+              }
             </div>
           } @empty {
             <p class="secondary">No eligible credits match this search.</p>
