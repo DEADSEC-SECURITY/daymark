@@ -7,7 +7,7 @@ import { Icon } from './icon';
 import { CurrencyReadout } from './currency-readout';
 import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
-import { dateKey, dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
+import { currencyCodes, dateKey, dayLabel, errorText, minor, WorkflowResource } from './workflow-tools';
 
 type Direction = 'lent' | 'borrowed';
 type DebtTab = 'payoff' | 'open' | 'settled' | 'shared' | 'people';
@@ -27,8 +27,6 @@ interface Debt {
 }
 
 const currencyNames = new Intl.DisplayNames('en', { type: 'currency' });
-const currencyCodes = Intl.supportedValuesOf('currency').filter(code =>
-  new Intl.NumberFormat('en', {style: 'currency', currency: code}).resolvedOptions().maximumFractionDigits === 2);
 const maxDocuments = 20;
 const maxDocumentSize = 5 * 1024 * 1024;
 

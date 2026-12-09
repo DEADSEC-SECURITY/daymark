@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
-from .db import MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, now
+from .db import MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, Warranty, now
 from .plaid import PlaidError
 
 
@@ -286,6 +286,10 @@ def persist_transactions(db, item, accounts, pages, history=()):
                     TransactionPhoto.profile_id == item.profile_id, TransactionPhoto.transaction_id == pending.id,
                 )):
                     photo.transaction_id = row.id
+                for warranty in db.scalars(select(Warranty).where(
+                    Warranty.profile_id == item.profile_id, Warranty.transaction_id == pending.id,
+                )):
+                    warranty.transaction_id = row.id
             if row.splits and sum(part.amount for part in row.splits) != row.amount:
                 row.review_status = "needs_review"
             classify(row, rules, provider_choices)

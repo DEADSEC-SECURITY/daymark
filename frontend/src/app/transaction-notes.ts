@@ -157,7 +157,7 @@ export class TransactionNotes {
   }
 }
 
-async function preparePhoto(file: File): Promise<Blob> {
+export async function preparePhoto(file: File): Promise<Blob> {
   if (file.size > 25 * 1024 * 1024) throw new Error('Choose an image under 25 MB.');
   const image = await createImageBitmap(file).catch(() => { throw new Error('Choose a JPEG, PNG, or WebP photo.'); });
   const canvas = document.createElement('canvas');

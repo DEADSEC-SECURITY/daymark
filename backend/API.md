@@ -38,6 +38,9 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | PUT /api/profiles/{profile}/budget-settings/flex | Group expense categories under one monthly spending limit |
 | GET or POST /api/profiles/{profile}/goals | List or create savings goals |
 | PUT or DELETE /api/profiles/{profile}/goals/{goal} | Edit or remove a savings goal and its tracked account allocations |
+| GET /api/profiles/{profile}/warranties | List the owner's product warranties with their linked purchase, product photo, and documents |
+| PUT or DELETE /api/profiles/{profile}/warranties/{warranty} | Save or remove a warranty under a client-chosen UUID |
+| PUT, GET, or DELETE /api/profiles/{profile}/warranties/{warranty}/files/{file} | Attach, read, or remove a product photo or document. Returns `503` if receipt storage is unavailable. |
 | POST /api/profiles/{profile}/reports/query | Run a filtered posted-transaction report and compare the preceding period |
 | GET or POST /api/profiles/{profile}/saved-reports | List or create named report filters |
 | PUT or DELETE /api/profiles/{profile}/saved-reports/{report} | Update or remove a named report |
@@ -106,6 +109,8 @@ For CSV import, send `kind` (`transactions` or `balances`), UTF-8 `csv`, and `ac
 Use `nextAfter` as the `after` query parameter for transaction history and `nextBefore` as the `before` parameter for balance history. Both cursors advance toward older dates. Imported notes and tags require a profile owner session or a read-and-write MCP token.
 
 The owner can save a `note` of up to 4,000 characters and attach up to five photos per transaction. Send each image as a raw request body no larger than 1 MiB. Daymark validates the image, converts it to JPEG, and strips embedded metadata. Notes and photos are accessible only to the profile owner.
+
+A warranty takes `name`, `purchased_on`, and optional `description`, `serial_number`, `retailer`, `price` with `currency`, and `transaction_id`. Send `term_length` with a `term_unit` of `day`, `month`, or `year`, or leave both out for a lifetime warranty. Daymark returns `expiresOn`, the last covered day, and the linked transaction with its receipt photo IDs. One transaction can be linked from several warranties, and removing a transaction unlinks its warranties without deleting them. Upload a file as a raw body of up to 5 MiB with its name URL-encoded in `X-Daymark-Filename`. Add `?kind=photo` to set the single product photo. Other uploads are documents, up to ten per warranty. Images are converted to JPEG with embedded metadata stripped, and PDFs are stored as sent. Warranties and their files are accessible only to the profile owner.
 
 Card rewards use the `cash` or `points` unit. `baseRate` and each category `rate` are hundredths of a percent or hundredths of a point per currency unit. `pointValue` is hundredths of a cent per point. `balance` is an optional manually recorded amount in hundredths of the reward unit. Daymark compares exact category rates, then group rates, then the card's base rate.
 

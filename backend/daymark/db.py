@@ -518,6 +518,49 @@ class DebtDocument(Base):
     )
 
 
+class Warranty(Base):
+    __tablename__ = "warranties"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text)
+    serial_number: Mapped[str] = mapped_column(String(80))
+    retailer: Mapped[str] = mapped_column(String(120))
+    purchased_on: Mapped[DateValue] = mapped_column(Date)
+    price: Mapped[int | None] = mapped_column(BigInteger)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    term_length: Mapped[int | None]
+    term_unit: Mapped[str | None] = mapped_column(String(5))
+    expires_on: Mapped[DateValue | None] = mapped_column(Date)
+    # A removed transaction leaves the warranty in place, only unlinked.
+    transaction_id: Mapped[str | None] = mapped_column(
+        ForeignKey("transactions.id", name="fk_warranties_transaction", ondelete="SET NULL"), index=True)
+    files: Mapped[list["WarrantyFile"]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", passive_deletes=True,
+        order_by=lambda: (WarrantyFile.name, WarrantyFile.id),
+    )
+    __table_args__ = (
+        CheckConstraint("(term_length IS NULL) = (term_unit IS NULL)", name="ck_warranties_term"),
+        CheckConstraint("term_unit IN ('day', 'month', 'year')", name="ck_warranties_term_unit"),
+        CheckConstraint("(price IS NULL) = (currency IS NULL)", name="ck_warranties_price"),
+    )
+
+
+class WarrantyFile(Base):
+    __tablename__ = "warranty_files"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    warranty_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    object_key: Mapped[str] = mapped_column(ForeignKey("receipt_objects.key"), unique=True)
+    name: Mapped[str] = mapped_column(String(150))
+    content_type: Mapped[str] = mapped_column(String(24))
+    kind: Mapped[str] = mapped_column(String(8))
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "warranty_id"], ["warranties.profile_id", "warranties.id"], ondelete="CASCADE"),
+        CheckConstraint("kind IN ('photo', 'document')", name="ck_warranty_files_kind"),
+    )
+
+
 class SavedReport(Base):
     __tablename__ = "saved_reports"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

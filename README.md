@@ -8,6 +8,8 @@ In **Goals**, follow the full balances of one or more accounts, set aside fixed 
 
 Use **Debts** to track personal loans, daily simple interest, and repayments by person. In **Debts → People**, link a contact with the verified email they use to sign in to Daymark. When you share a debt, that person sees a read-only ledger and an unread notice in **Debts → Shared with me**. Notes and attached contracts stay private to the owner.
 
+Use **Warranties** to record what you bought, how long it is covered, and where the receipt is. Choose a preset length, a custom one, or a lifetime warranty, and Daymark shows the last covered day and flags warranties ending within 90 days. Link the purchase from **Transactions** to fill in the date, store, and price and to show that transaction's receipt photos. You can also add a product photo, a serial number, and PDF or photo documents. Search by product, store, or serial number when you need to make a claim. Warranties stay private to the owner.
+
 In **Debts → Payoff planner**, linked credit and loan accounts appear alongside manual accounts and personal loans you owe. Add APR and statement payment amounts to compare scheduled payments, avalanche, and snowball. Compare extra monthly payments or a one-time extra payment to see projected payoff dates and interest. Simulations do not create payments or update budgets.
 
 In **Reports**, switch between Cash Flow, Spending, and Income. Use the flow diagram to see where money went, or use trend bars to compare months. Donut, ranked bar, and treemap views show which groups account for the most spending or income. Select a chart segment or breakdown row to open its transactions. Saved reports keep the chosen chart, grouping, and filters.
@@ -178,7 +180,7 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_PLAID_SECRET` | `backend/.env` | Required for bank linking | Plaid secret that matches the selected environment. |
 | `DAYMARK_FINNHUB_API_KEY` | `backend/.env` | Optional | Enables Finnhub public company profiles, U.S. ticker lookup, and USD market quotes. |
 | `DAYMARK_RECEIPT_S3_ENDPOINT` | `backend/.env` | `https://s3.example.com` | Private RustFS S3 endpoint. HTTP is supported only on loopback. |
-| `DAYMARK_RECEIPT_S3_BUCKET` | `backend/.env` | `daymark-receipts` | Existing private bucket for receipt photos and debt documents. |
+| `DAYMARK_RECEIPT_S3_BUCKET` | `backend/.env` | `daymark-receipts` | Existing private bucket for receipt photos, debt documents, and warranty files. |
 | `DAYMARK_RECEIPT_S3_ACCESS_KEY`, `DAYMARK_RECEIPT_S3_SECRET_KEY` | `backend/.env` | Required for uploads | Dedicated RustFS credentials for `receipts/` in the selected bucket. |
 | `DAYMARK_RECEIPT_S3_CA_BUNDLE` | `backend/.env` | Optional | PEM trust bundle for a private RustFS CA. |
 

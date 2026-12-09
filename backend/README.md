@@ -25,7 +25,7 @@ Keep the database, encryption key, and backups in separate protected locations. 
 
 ## Receipt storage
 
-Create a private RustFS bucket and configure the [receipt S3 variables](../README.md#environment-variables) on the API and Celery worker. Give a dedicated application credential `GetObject`, `PutObject`, and `DeleteObject` on `receipts/*` in that bucket. Daymark uses path-style S3 with Signature V4 in `us-east-1`. The browser reads receipt photos and debt documents through Daymark's owner-only API. PostgreSQL stores attachment metadata, while RustFS holds the files. Back up both together. [RustFS S3 setup](https://docs.rustfs.com/en/administration/protocols/s3)
+Create a private RustFS bucket and configure the [receipt S3 variables](../README.md#environment-variables) on the API and Celery worker. Give a dedicated application credential `GetObject`, `PutObject`, and `DeleteObject` on `receipts/*` in that bucket. Daymark uses path-style S3 with Signature V4 in `us-east-1`. The browser reads receipt photos, debt documents, and warranty files through Daymark's owner-only API. PostgreSQL stores attachment metadata, while RustFS holds the files. Back up both together. [RustFS S3 setup](https://docs.rustfs.com/en/administration/protocols/s3)
 
 After `alembic upgrade head`, existing receipts remain readable. Run the backfill from `backend/` to copy and verify existing images, clearing each database image after verification. Repeat until it prints `0`.
 

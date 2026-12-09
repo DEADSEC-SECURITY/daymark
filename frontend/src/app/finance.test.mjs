@@ -121,3 +121,24 @@ test('share charts preserve positive totals and chart area when folding smaller 
   const tileAreas = treemap(rows).reduce((sum, tile) => sum + tile.width * tile.height, 0);
   assert.ok(Math.abs(tileAreas - 10000) < 1e-8);
 });
+
+test('warranty helpers follow the calendar and describe the time left', async () => {
+  const { coverageShare, termLabel, timeLeft, warrantyEnd, warrantyState } = await import('./warranty-data.ts');
+  assert.equal(warrantyEnd('2026-03-02', 1, 'year'), '2027-03-02');
+  assert.equal(warrantyEnd('2024-02-29', 1, 'year'), '2025-02-28');
+  assert.equal(warrantyEnd('2026-08-31', 18, 'month'), '2028-02-29');
+  assert.equal(warrantyEnd('2026-12-09', 90, 'day'), '2027-03-09');
+  assert.equal(warrantyEnd('2026-12-09', null, null), null);
+  const today = '2026-12-09';
+  const states = ['2027-01-05', '2027-03-09', '2027-03-10', '2026-12-09', '2026-12-08', null]
+    .map(expiresOn => warrantyState({ expiresOn }, today));
+  assert.deepEqual(states, ['ending', 'ending', 'active', 'ending', 'expired', 'active']);
+  const left = ['2027-01-05', '2027-06-30', '2034-02-14', '2026-12-09', '2026-12-08', '2026-09-02', '2025-10-09', null]
+    .map(expiresOn => timeLeft({ expiresOn }, today));
+  assert.deepEqual(left, ['27 days left', '6 months left', '7 years left', 'Ends today', '1 day ago', '3 months ago',
+    '14 months ago', 'Lifetime']);
+  assert.equal(termLabel({ termLength: 2, termUnit: 'year' }), '2-year warranty');
+  assert.equal(termLabel({ termLength: null, termUnit: null }), 'Lifetime warranty');
+  assert.equal(coverageShare({ purchasedOn: '2026-06-09', expiresOn: '2027-06-09' }, today).toFixed(2), '0.50');
+  assert.equal(coverageShare({ purchasedOn: '2020-01-01', expiresOn: '2021-01-01' }, today), 1);
+});

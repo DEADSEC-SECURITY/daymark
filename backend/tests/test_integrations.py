@@ -21,13 +21,14 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from daymark.app import create_app
 from daymark.config import Settings
-from daymark.db import Account, ApiCredential, BalanceSnapshot, Base, BankItem, Category, Profile, ReceiptObject, Transaction, TransactionPhoto, User, now, session_factory
+from daymark.db import Account, ApiCredential, BalanceSnapshot, Base, BankItem, Category, Profile, ReceiptObject, Transaction, TransactionPhoto, User, WarrantyFile, now, session_factory
 from daymark.ledger import STARTER_GROUPS, classify, provider_categories, save_accounts, sync_item
 from daymark.plaid import Plaid
 from daymark.receipt_storage import ReceiptStorage, ReceiptStorageError, clean_receipt_objects
 from daymark.receipts import backfill
 from daymark.security import COOKIE_NAME, create_oauth, create_session, csrf_token, digest
 from daymark.transaction_details import receipt_image
+from daymark.warranties import warranty_end
 
 
 @pytest.fixture
@@ -2687,3 +2688,110 @@ async def test_primary_currency_uses_native_records_and_dated_rates(runtime, mon
 
         await client.put("/api/preferences/currency", json={"currency": "CAD", "enabled": False}, headers=owner[1])
         assert (await client.get(endpoint)).json() == initial
+
+
+def test_warranty_end_follows_the_calendar():
+    assert warranty_end(date(2026, 3, 2), 1, "year") == date(2027, 3, 2)
+    assert warranty_end(date(2024, 2, 29), 1, "year") == date(2025, 2, 28)
+    assert warranty_end(date(2026, 8, 31), 18, "month") == date(2028, 2, 29)
+    assert warranty_end(date(2026, 12, 9), 90, "day") == date(2027, 3, 9)
+    assert warranty_end(date(2026, 12, 9), None, None) is None
+
+
+@pytest.mark.asyncio
+async def test_warranties_link_purchases_and_keep_owner_only_files(runtime, photo_storage):
+    settings, factory = runtime
+    owner, viewer, stranger = [login(runtime, name) for name in ("owner", "viewer", "stranger")]
+    url = "/api/profiles/" + owner[2]
+    with factory.begin() as db:
+        purchases = []
+        for identity in (owner, stranger):
+            item = BankItem(profile_id=identity[2], provider_id="warranty-" + identity[2], environment="sandbox",
+                            institution="Example", token_ciphertext="fixture")
+            db.add(item)
+            db.flush()
+            account = Account(profile_id=identity[2], item_id=item.id, provider_id="account", name="Checking",
+                              kind="checking", currency="USD")
+            db.add(account)
+            db.flush()
+            row = Transaction(profile_id=identity[2], account_id=account.id, item_id=item.id, provider_id="laptop",
+                              date=date(2026, 3, 2), merchant="Laptop Shop", description="Laptop Shop",
+                              currency="USD", amount=-199_900, pending=False)
+            db.add(row)
+            db.flush()
+            purchases.append(row.id)
+    warranty_url = url + "/warranties/" + str(uuid4())
+    document_url, photo_url, next_photo_url = [warranty_url + "/files/" + str(uuid4()) for _ in range(3)]
+    body = {"name": "  Laptop ", "description": "Work laptop", "serial_number": "SN-1", "retailer": "Laptop Shop",
+            "purchased_on": "2026-03-02", "price": 199_900, "currency": "USD", "term_length": 1, "term_unit": "year",
+            "transaction_id": purchases[0]}
+    contract = b"%PDF-1.4\n% Synthetic warranty terms."
+    async with api_client(create_app(settings, factory=factory, receipt_storage=photo_storage), settings.origin) as client:
+        use_identity(client, owner)
+        headers = owner[1]
+        assert (await client.post(url + "/viewers", headers=headers, json={"email": "viewer@example.test"})).status_code == 201
+        assert (await client.put(warranty_url, json=body)).status_code == 403
+        assert (await client.put(warranty_url, headers=headers, json={**body, "term_unit": None})).status_code == 422
+        assert (await client.put(warranty_url, headers=headers, json={**body, "currency": None})).status_code == 422
+        assert (await client.put(warranty_url, headers=headers, json={**body, "purchased_on": "2999-01-01"})).status_code == 422
+        assert (await client.put(warranty_url, headers=headers, json={**body, "transaction_id": purchases[1]})).status_code == 404
+        assert (await client.get(url + "/warranties")).json() == []
+        assert (await client.put(warranty_url, headers=headers, json=body)).status_code == 204
+        receipt = (await client.post(url + "/transactions/" + purchases[0] + "/photos", headers=headers,
+                                     content=receipt_fixture())).json()["id"]
+        row, = (await client.get(url + "/warranties")).json()
+        assert row["name"] == "Laptop" and row["serialNumber"] == "SN-1" and row["expiresOn"] == "2027-03-02"
+        assert row["transaction"] == {"id": purchases[0], "date": "2026-03-02", "merchant": "Laptop Shop",
+                                      "amount": -199_900, "currency": "USD", "account": "Checking", "photos": [receipt]}
+        assert row["photo"] is None and row["documents"] == []
+
+        named = {**headers, "X-Daymark-Filename": "Warranty%20terms.pdf"}
+        assert (await client.put(document_url, headers=named, content=b"<html>")).status_code == 422
+        assert (await client.put(document_url, headers=named, content=contract)).status_code == 204
+        assert (await client.put(document_url, headers=named, content=contract)).status_code == 204
+        pictured = {**headers, "X-Daymark-Filename": "laptop.png"}
+        assert (await client.put(photo_url, headers=pictured, params={"kind": "photo"}, content=contract)).status_code == 422
+        assert (await client.put(photo_url, headers=pictured, params={"kind": "photo"}, content=receipt_fixture())).status_code == 204
+        with factory() as db:
+            first_photo = db.scalar(select(WarrantyFile.object_key).where(WarrantyFile.kind == "photo"))
+        assert (await client.put(next_photo_url, headers=pictured, params={"kind": "photo"}, content=receipt_fixture())).status_code == 204
+        with factory() as db:
+            assert db.get(ReceiptObject, first_photo) is None
+            keys = list(db.scalars(select(WarrantyFile.object_key)))
+        assert len(keys) == 2
+        row, = (await client.get(url + "/warranties")).json()
+        assert row["photo"] == next_photo_url.rsplit("/", 1)[1]
+        assert row["documents"] == [{"id": document_url.rsplit("/", 1)[1], "name": "Warranty terms.pdf",
+                                     "contentType": "application/pdf"}]
+        download = await client.get(document_url)
+        assert download.content == contract and download.headers["content-disposition"].startswith("attachment")
+        picture = await client.get(next_photo_url)
+        assert picture.headers["content-type"] == "image/jpeg" and picture.headers["content-disposition"].startswith("inline")
+        assert picture.content == receipt_image(receipt_fixture())
+        assert (await client.get(photo_url)).status_code == 404
+
+        assert (await client.put(warranty_url, headers=headers, json={
+            "name": "Laptop", "purchased_on": "2024-02-29", "term_length": 1, "term_unit": "year"})).status_code == 204
+        row, = (await client.get(url + "/warranties")).json()
+        assert row["expiresOn"] == "2025-02-28" and row["transaction"] is None and row["price"] is None
+        assert (await client.put(warranty_url, headers=headers, json=body | {"term_length": None, "term_unit": None})).status_code == 204
+        assert (await client.get(url + "/warranties")).json()[0]["expiresOn"] is None
+
+        use_identity(client, viewer)
+        assert (await client.get(url + "/warranties")).status_code == 403
+        assert (await client.get(document_url)).status_code == 403
+        assert (await client.delete(warranty_url, headers=viewer[1])).status_code == 403
+
+        use_identity(client, owner)
+        with factory.begin() as db:
+            db.delete(db.get(Transaction, purchases[0]))
+        row, = (await client.get(url + "/warranties")).json()
+        assert row["transaction"] is None and row["name"] == "Laptop"
+        assert (await client.delete(document_url, headers=headers)).status_code == 204
+        assert (await client.get(document_url)).status_code == 404
+        assert (await client.delete(warranty_url, headers=headers)).status_code == 204
+        assert (await client.delete(warranty_url, headers=headers)).status_code == 204
+        assert (await client.get(url + "/warranties")).json() == []
+        with factory() as db:
+            assert all(db.get(ReceiptObject, key) is None for key in keys)
+
