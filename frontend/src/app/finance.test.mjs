@@ -142,3 +142,19 @@ test('warranty helpers follow the calendar and describe the time left', async ()
   assert.equal(coverageShare({ purchasedOn: '2026-06-09', expiresOn: '2027-06-09' }, today).toFixed(2), '0.50');
   assert.equal(coverageShare({ purchasedOn: '2020-01-01', expiresOn: '2021-01-01' }, today), 1);
 });
+
+test('reimbursement changes relabel purchases, linked payments and suggested payments', async () => {
+  const { reimbursementBadges } = await import('./finance.ts');
+  const waiting = { id: 'g', remaining: 5000, purchases: [{ id: 'buy' }], payments: [],
+    candidates: [{ id: 'match', pending: false }, { id: 'later', pending: true }] };
+  const settled = { id: 'g', remaining: 0, purchases: [{ id: 'buy' }], payments: [{ id: 'match' }], candidates: [] };
+  assert.deepEqual(reimbursementBadges(null, waiting), {
+    match: { id: 'g', role: 'possible', status: 'possible' },
+    buy: { id: 'g', role: 'purchase', status: 'due', remaining: 5000 },
+  });
+  assert.deepEqual(reimbursementBadges(waiting, settled), {
+    later: null, match: { id: 'g', role: 'payment', status: 'linked' },
+    buy: { id: 'g', role: 'purchase', status: 'reimbursed', remaining: 0 },
+  });
+  assert.deepEqual(reimbursementBadges(settled, null), { buy: null, match: null });
+});

@@ -1,0 +1,200 @@
+@let entry = groupId() ? detail.data() : null;
+@if (groupId() || eligible()) {
+  <section class="refund-card" [class.idle]="!groupId() && !editing()" aria-label="Reimbursement tracking">
+    <div class="refund-header">
+      <h3>Reimbursement</h3>
+      @if (entry) {
+        @if (role() === 'purchase') {
+          <span class="pill" [class.done]="!entry.remaining"
+            [class.notice]="!!entry.remaining && (!!entry.received || !!suggestions().length)">{{ pill(entry) }}</span>
+        } @else if (role() === 'payment') {
+          <span class="pill done">Repayment</span>
+        } @else {
+          <span class="pill notice">Possible repayment</span>
+        }
+      }
+    </div>
+
+    @if (entry && role() !== 'purchase') {
+      @let original = purchase(entry);
+      @if (role() === 'payment') {
+        <p>This payment is linked to {{ entry.person }}’s reimbursement{{ about(original) }}.</p>
+      } @else {
+        <p>This payment looks like {{ entry.person }}’s repayment{{ about(original) }}.
+          {{ money(entry.remaining, false, entry.currency) }} is still owed.</p>
+        <div class="refund-choice">
+          <button type="button" class="button primary" [disabled]="busy()" (click)="link(row().id)">Link payment</button>
+          <button type="button" class="button" [disabled]="busy()" (click)="dismiss(row().id)">Dismiss</button>
+        </div>
+      }
+      <div class="refund-actions">
+        @if (original) { <button type="button" class="text-action" (click)="opened.emit(original.id)">View original purchase</button> }
+        @if (role() === 'payment') {
+          <button type="button" class="text-action danger-action" [disabled]="busy()" (click)="unlink(row().id)">Unlink payment</button>
+        }
+      </div>
+    }
+
+    @if (entry && role() === 'purchase' && !editing()) {
+      <div class="tracking-person">
+        <span class="tracking-avatar" aria-hidden="true">{{ initials(entry.person) }}</span>
+        <span><strong>{{ entry.person }} {{ entry.remaining ? 'owes you' : 'paid you back' }}</strong><small>{{ covers(entry) }}</small></span>
+      </div>
+      <div class="refund-meter" role="img" [attr.aria-label]="money(entry.received, false, entry.currency) + ' of ' +
+        money(entry.expected, false, entry.currency) + ' received'"><span [style.inline-size.%]="progress(entry)"></span></div>
+      <dl class="refund-summary">
+        <div><dt>Expected</dt><dd>{{ money(entry.expected, false, entry.currency) }}</dd></div>
+        <div><dt>Received</dt><dd>{{ money(entry.received, false, entry.currency) }}</dd></div>
+        <div><dt>Still owed</dt><dd>{{ money(entry.remaining, false, entry.currency) }}</dd></div>
+      </dl>
+      @if (others()) {
+        <ul class="tracking-covers" aria-label="Purchases on this reimbursement">
+          @for (purchase of entry.purchases; track purchase.id) {
+            <li>
+              <span>
+                @if (purchase.id === row().id) { <strong>{{ purchase.merchant }}</strong> }
+                @else { <button type="button" class="text-action" (click)="opened.emit(purchase.id)">{{ purchase.merchant }}</button> }
+                <small>{{ date(purchase.date, true) }}{{ purchase.id === row().id ? ' · This purchase' : '' }}</small>
+              </span>
+              <strong>{{ money(-purchase.amount, false, purchase.currency) }}</strong>
+            </li>
+          }
+        </ul>
+      }
+      @for (payment of entry.payments; track payment.id) {
+        <div class="refund-item linked">
+          <div><strong class="inflow">{{ money(payment.amount, true, payment.currency) }}</strong>
+            <small>{{ payment.merchant }} · {{ date(payment.date, true) }}{{ payment.pending ? ' · Pending' : '' }}</small></div>
+          <div class="refund-actions">
+            <button type="button" class="text-action" (click)="opened.emit(payment.id)">View payment</button>
+            <button type="button" class="icon-button" [disabled]="busy()"
+              [attr.aria-label]="'Unlink payment from ' + payment.merchant" (click)="unlink(payment.id)">
+              <svg lucideIcon="x"></svg>
+            </button>
+          </div>
+        </div>
+      }
+      @for (candidate of suggestions(); track candidate.id) {
+        <div class="refund-item candidate">
+          <div class="refund-item-head">
+            <div><span class="refund-kicker">Possible repayment</span>
+              <strong>{{ candidate.merchant }} · {{ date(candidate.date, true) }}</strong>
+              <small>{{ candidate.accountName }} · {{ candidate.amount === entry.remaining ? 'Expected amount matches' : 'Similar amount' }}</small>
+            </div>
+            <strong class="amount inflow">{{ money(candidate.amount, true, candidate.currency) }}</strong>
+          </div>
+          <div class="refund-choice">
+            <button type="button" class="button primary" [disabled]="busy()" (click)="link(candidate.id)">Link payment</button>
+            <button type="button" class="button" [disabled]="busy()" (click)="dismiss(candidate.id)">Dismiss</button>
+          </div>
+        </div>
+      }
+    }
+
+    @if (editing()) {
+      <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); save(amount.value)">
+        <label>Who will pay you back?
+          <daymark-select><select #person (change)="personId.set(person.value)">
+            @for (choice of people.data() ?? []; track choice.id) {
+              <option [value]="choice.id" [selected]="choice.id === personId()">{{ choice.name }}</option>
+            }
+            <option value="" [selected]="!personId()">Add a person…</option>
+          </select></daymark-select>
+        </label>
+        @if (!personId()) {
+          <label>Person’s name <input #name type="text" maxlength="100" autocomplete="off" [value]="personName()"
+            (input)="personName.set(name.value)"></label>
+        }
+        <label>Expected reimbursement{{ row().currency ? ' (' + row().currency + ')' : '' }}
+          <input #amount required inputmode="decimal" maxlength="12"
+            [value]="((entry?.expected ?? -row().amount) / 100).toFixed(2)">
+        </label>
+        @if (error() || people.error()) { <p class="form-error" role="alert">{{ error() || people.error() }}</p> }
+        <div class="refund-choice">
+          <button type="submit" class="button primary" [disabled]="busy()">Save reimbursement</button>
+          <button type="button" class="button" [disabled]="busy()" (click)="editing.set(false); error.set('')">Cancel</button>
+        </div>
+        @if (!entry) {
+          <div class="refund-actions">
+            <button type="button" class="text-action" [disabled]="busy()" (click)="selecting.emit(row())">Include other purchases</button>
+          </div>
+        }
+      </form>
+    } @else if (!groupId()) {
+      <div class="refund-actions">
+        <button type="button" class="text-action" (click)="edit()">Track a reimbursement</button>
+      </div>
+    } @else if (entry && role() === 'purchase') {
+      @if (confirmStop()) {
+        <div class="tracking-stop" role="alert">
+          <span><strong>Stop tracking this reimbursement?</strong><small>Linked payments stay in your ledger, unlinked.</small></span>
+          <div class="refund-choice">
+            <button type="button" class="button" [disabled]="busy()" (click)="confirmStop.set(false)">Keep tracking</button>
+            <button type="button" class="button danger" [disabled]="busy()" (click)="stop()">Stop tracking</button>
+          </div>
+        </div>
+      } @else {
+        <div class="refund-actions">
+          <button type="button" class="text-action" (click)="edit()">Edit reimbursement</button>
+          @if (entry.remaining) {
+            <button type="button" class="text-action" [disabled]="busy()" (click)="openPicker()">Link a payment</button>
+          }
+          <button type="button" class="text-action danger-action" [disabled]="busy()" (click)="confirmStop.set(true)">Stop tracking</button>
+        </div>
+      }
+    }
+
+    @if (groupId() && !entry) {
+      @if (detail.error()) {
+        <p class="form-error" role="alert">{{ detail.error() }} <button type="button" class="text-action" (click)="detail.load()">Retry</button></p>
+      } @else { <p class="secondary" role="status">Loading reimbursement…</p> }
+    }
+    @if (error() && !editing() && !showPicker()) { <p class="form-error" role="alert">{{ error() }}</p> }
+    @if (status() && !editing()) { <p class="change-status" role="status">{{ status() }}</p> }
+  </section>
+}
+
+@if (showPicker() && entry) {
+  <daymark-modal title="Link a payment"
+    [context]="entry.person + ' · ' + money(entry.remaining, false, entry.currency) + ' still owed'"
+    (dismissed)="!busy() && showPicker.set(false)">
+    <div class="form-stack">
+      <label>Search incoming payments
+        <input #searchField type="search" maxlength="120" placeholder="Amount, sender, or account"
+          [value]="query()" (input)="query.set(searchField.value)" autofocus>
+      </label>
+      @if (error() || (query().trim() && search.error())) {
+        <p class="form-error" role="alert">{{ error() || search.error() }}</p>
+      }
+      @if (query().trim() && !search.data() && !search.error()) {
+        <p class="secondary" role="status">Searching payments…</p>
+      } @else {
+        <div class="credit-list" aria-label="Incoming payments">
+          @for (credit of found(); track credit.id) {
+            <div class="credit-row">
+              <div>
+                <strong>{{ credit.merchant }}</strong>
+                <small>{{ money(credit.amount, true, credit.currency) }} · {{ date(credit.date, true) }} · {{ credit.accountName }}</small>
+                @if (credit.description !== credit.merchant) { <small class="secondary">{{ credit.description }}</small> }
+                @if (credit.pending) { <small class="secondary">You can link this payment once it posts.</small> }
+                @else if (!query().trim()) {
+                  <small class="secondary">{{ credit.amount === entry.remaining ? 'Expected amount matches' : 'Similar amount' }}</small>
+                }
+              </div>
+              @if (credit.pending) {
+                <span class="pill notice">Pending</span>
+              } @else {
+                <button type="button" class="button" [disabled]="busy()" (click)="pick(credit.id)">Link payment</button>
+              }
+            </div>
+          } @empty {
+            <p class="secondary">{{ query().trim() ? 'No incoming payments match this search.' : 'No nearby payments match the amount still owed. Search to find older ones.' }}</p>
+          }
+        </div>
+      }
+      <div class="modal-actions">
+        <button type="button" class="button" [disabled]="busy()" (click)="showPicker.set(false)">Cancel</button>
+      </div>
+    </div>
+  </daymark-modal>
+}

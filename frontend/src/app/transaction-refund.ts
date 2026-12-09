@@ -19,44 +19,7 @@ interface RefundStatus { eligible?: boolean; tracking?: Tracking | null; origina
   selector: 'daymark-transaction-refund',
   imports: [Icon, Modal],
   templateUrl: './transaction-refund.html',
-  styles: `
-    .refund-card { display: grid; gap: 14px; margin-block-start: 18px; padding: 16px; border: 1px solid var(--line);
-      border-radius: 12px; background: var(--background); }
-    .refund-card.idle { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px;
-      min-block-size: 48px; padding: 6px 0; border: 0; border-block-start: 1px solid var(--line); border-radius: 0; background: none; }
-    .refund-card.idle h3 { color: var(--muted); font-size: 1rem; font-weight: 400; }
-    .refund-card.idle > p { flex: 1 1 100%; }
-    .refund-header, .refund-actions, .refund-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .refund-header { justify-content: space-between; }
-    .refund-header h3 { font-size: 1rem; letter-spacing: -.01em; }
-    .refund-card p { margin: 0; }
-    .refund-meter { block-size: 8px; overflow: hidden; border-radius: 999px; background: var(--line); }
-    .refund-meter span { display: block; block-size: 100%; border-radius: inherit; background: var(--teal); }
-    .refund-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0;
-      font-variant-numeric: tabular-nums; }
-    .refund-summary dt { color: var(--muted); font-size: .8rem; }
-    .refund-summary dd { margin: 2px 0 0; font-weight: 620; overflow-wrap: anywhere; }
-    .refund-net { font-size: .87rem; font-variant-numeric: tabular-nums; }
-    .refund-net strong { color: var(--ink); }
-    .refund-item { display: grid; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
-      background: var(--panel); }
-    .refund-item.candidate { border-color: var(--amber-line); }
-    .refund-item.linked { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-inline-end: 6px; }
-    .refund-item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-    .refund-item small { display: block; }
-    .refund-item strong { overflow-wrap: anywhere; }
-    .refund-kicker { display: block; color: var(--amber-ink); font-size: .8rem; font-weight: 600; }
-    .refund-choice .button { flex: 1 1 0; min-block-size: 44px; }
-    .refund-actions { gap: 4px 18px; }
-    .refund-item .refund-actions { flex-wrap: nowrap; gap: 4px; }
-    .refund-actions .icon-button { min-inline-size: 44px; min-block-size: 44px; }
-    .credit-list { display: grid; gap: 8px; }
-    .credit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px;
-      padding: 10px 0; border-bottom: 1px solid var(--line); }
-    .credit-row small { display: block; overflow-wrap: anywhere; }
-    .credit-row strong { overflow-wrap: anywhere; }
-    .credit-row .button { min-block-size: 44px; }
-  `,
+  styleUrl: './tracking-card.css',
 })
 export class TransactionRefund {
   private readonly store = inject(PreviewStore);

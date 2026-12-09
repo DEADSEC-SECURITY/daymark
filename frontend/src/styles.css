@@ -208,7 +208,7 @@ small { font-size: .85em; color: var(--muted); }
 .transaction-check { width: 36px; text-align: center; }
 .transaction-check input { width: 18px; height: 18px; }
 .reimbursement-selection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block: 10px 14px; }
-.reimbursement-detail-action { min-height: 38px; margin-block: 3px; }
+daymark-transaction-refund:has(.refund-card.idle) + daymark-transaction-reimbursement .refund-card.idle { margin-block-start: 0; }
 .transaction-detail { position: sticky; top: 20px; }
 .transaction-detail .panel-heading { margin-bottom: 16px; flex-wrap: nowrap; }
 .transaction-detail h2 { font-size: .87rem; font-weight: 600; letter-spacing: 0; color: var(--muted); }
@@ -220,7 +220,7 @@ small { font-size: .85em; color: var(--muted); }
 .detail-amount { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 14px; }
 .transaction-amount { text-align: left; font-size: clamp(27px,2.4vw,34px); font-weight: 710; letter-spacing: -.04em; line-height: 1.1; }
 .detail-facts { margin: 18px 0 10px; border-top: 1px solid var(--line); }
-daymark-transaction-refund:has(.refund-card.idle) + .detail-facts { margin-top: 0; }
+:is(daymark-transaction-refund, daymark-transaction-reimbursement):has(.refund-card.idle) + .detail-facts { margin-top: 0; }
 .detail-facts div { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .detail-facts dt { color: var(--muted); }
 .detail-facts dd { text-align: right; }

@@ -2449,6 +2449,33 @@ async def test_reimbursement_groups_purchases_and_suggests_incoming_credits(runt
             (exact, False), (near, False), (pending, True),
         ]
         assert (await client.put(base + f"/transactions/{lunch}/refund", headers=headers, json={"expected": 1000})).status_code == 409
+        group_id = group.rsplit("/", 1)[1]
+        ledger = {row["id"]: row for row in (await client.get(base + "/transactions")).json()["rows"]}
+        assert ledger[lunch]["reimbursement"] == {"id": group_id, "role": "purchase", "status": "due", "remaining": 10000}
+        assert ledger[exact]["reimbursement"] == ledger[near]["reimbursement"] == {"id": group_id, "role": "possible", "status": "possible"}
+        assert "reimbursement" not in ledger[pending] and "reimbursement" not in ledger[unrelated]
+
+        for _ in range(2):
+            assert (await client.put(group + f"/dismissals/{near}", headers=headers)).status_code == 204
+        assert (await client.put(group + f"/dismissals/{lunch}", headers=headers)).status_code == 404
+        assert (await client.put(group + f"/dismissals/{uuid4()}", headers=headers)).status_code == 404
+        assert [row["id"] for row in (await client.get(group)).json()["candidates"]] == [exact, pending]
+        assert [row["id"] for row in (await client.get(group, params={"query": "Another"})).json()["candidates"]] == [near]
+        ledger = {row["id"]: row for row in (await client.get(base + "/transactions")).json()["rows"]}
+        assert "reimbursement" not in ledger[near] and ledger[exact]["reimbursement"]["role"] == "possible"
+        assert (await client.put(group + f"/payments/{near}", headers=headers)).status_code == 204
+        assert (await client.get(group)).json()["remaining"] == 200
+        assert (await client.delete(group + f"/payments/{near}", headers=headers)).status_code == 204
+        assert [row["id"] for row in (await client.get(group)).json()["candidates"]] == [exact, near, pending]
+
+        assert (await client.patch(group, json={"expected": 9000})).status_code == 403
+        assert (await client.patch(group, headers=headers, json={"expected": 12000})).status_code == 422
+        assert (await client.patch(group, headers=headers, json={"person_id": str(uuid4())})).status_code == 404
+        changed = (await client.patch(group, headers=headers, json={"expected": 9000, "person_name": "Sam"})).json()
+        assert changed["expected"] == 9000 and changed["person"] == "Sam" and changed["remaining"] == 9000
+        restored = (await client.patch(group, headers=headers, json={"expected": 10000, "person_id": data["personId"]})).json()
+        assert restored["expected"] == 10000 and restored["person"] == "Alex"
+
         for _ in range(2):
             assert (await client.put(group + f"/payments/{exact}", headers=headers)).status_code == 204
         data = (await client.get(group)).json()
@@ -2459,7 +2486,9 @@ async def test_reimbursement_groups_purchases_and_suggests_incoming_credits(runt
         assert (await client.put(refund + f"/matches/{exact}", headers=headers, json={"action": "link"})).status_code == 409
         ledger = {row["id"]: row for row in (await client.get(base + "/transactions")).json()["rows"]}
         assert ledger[lunch]["reimbursement"]["role"] == "purchase" and ledger[lunch]["amount"] == -6000
-        assert ledger[exact]["reimbursement"]["role"] == "payment" and ledger[exact]["amount"] == 10000
+        assert ledger[lunch]["reimbursement"]["status"] == "reimbursed" and ledger[lunch]["reimbursement"]["remaining"] == 0
+        assert ledger[exact]["reimbursement"] == {"id": group_id, "role": "payment", "status": "linked"}
+        assert "reimbursement" not in ledger[near]
 
         use_identity(client, viewer)
         assert (await client.get(group)).status_code == 403

@@ -9,7 +9,7 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | GET /api/session | Get the signed-in identity, owned and shared profiles, and CSRF token |
 | POST /api/logout | Revoke the session |
 | GET /api/profiles/{profile}/snapshot | Read accounts, categories, rules and up to 500 recent transactions |
-| GET /api/profiles/{profile}/transactions | Read paginated ledger history with optional query, account, category, month, currency, and posted cash-flow filters. For the owner, rows involved in refund tracking carry a `refund` summary. |
+| GET /api/profiles/{profile}/transactions | Read paginated ledger history with optional query, account, category, month, currency, and posted cash-flow filters. For the owner, rows involved in refund tracking carry a `refund` summary, and rows on a reimbursement carry a `reimbursement` summary with a `role` of `purchase`, `payment`, or `possible`. |
 | GET /api/profiles/{profile}/accounts/{account}/balance-history | Read dated account balances with an optional `before` cursor |
 | GET or PUT /api/profiles/{profile}/accounts/{account}/rewards | Read or save the owner's card reward rates, issuer terms, and optional manual rewards balance |
 | GET /api/profiles/{profile}/card-rewards | Read the owner's configured cards and up to ten recent spending categories per currency |
@@ -38,6 +38,10 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | PUT /api/profiles/{profile}/budget-settings/flex | Group expense categories under one monthly spending limit |
 | GET or POST /api/profiles/{profile}/goals | List or create savings goals |
 | PUT or DELETE /api/profiles/{profile}/goals/{goal} | Edit or remove a savings goal and its tracked account allocations |
+| GET /api/profiles/{profile}/reimbursements | List the owner's reimbursements with their purchases, linked payments, and amount still owed |
+| PUT, GET, PATCH, or DELETE /api/profiles/{profile}/reimbursements/{reimbursement} | Start one for up to 50 purchases, read it with suggested incoming payments (or search them with `query`), change the person or expected amount, or stop tracking |
+| PUT or DELETE /api/profiles/{profile}/reimbursements/{reimbursement}/payments/{transaction} | Link or unlink a posted incoming payment |
+| PUT /api/profiles/{profile}/reimbursements/{reimbursement}/dismissals/{transaction} | Stop suggesting an incoming payment for this reimbursement. A search still finds it, and linking it clears the dismissal. |
 | GET /api/profiles/{profile}/warranties | List the owner's product warranties with their linked purchase, product photo, and documents |
 | PUT or DELETE /api/profiles/{profile}/warranties/{warranty} | Save or remove a warranty under a client-chosen UUID |
 | PUT, GET, or DELETE /api/profiles/{profile}/warranties/{warranty}/files/{file} | Attach, read, or remove a product photo or document. Returns `503` if receipt storage is unavailable. |
