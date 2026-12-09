@@ -35,46 +35,41 @@
       <div class="investment-main">
         <section class="panel performance-panel" aria-labelledby="performance-title">
           <div class="chart-head">
-            <div class="value-block">
-              <h2 id="performance-title">Portfolio value</h2>
-              @if (history().at(-1); as latest) {
-                <strong>{{ money(latest.balance, false, currency()) }}</strong>
-                <small>
-                  @if (change(); as shift) {
-                    <b [class.gain-positive]="shift > 0" [class.gain-negative]="shift < 0">{{ money(shift, true, currency()) }}</b>
-                    since {{ date(history()[0].date, true) }} ·
-                  }
-                  As of {{ date(latest.date, true) }}
-                </small>
-              }
-            </div>
-            <div class="chart-controls">
-              @if (currencies().length > 1) {
-                <label class="chart-currency"><span id="investment-currency-label">Currency</span>
-                  <daymark-select>
-                    <select aria-labelledby="investment-currency-label" [value]="currency()" (change)="chartCurrency.set($any($event.target).value)">
-                      @for (code of currencies(); track code) { <option [value]="code">{{ code }}</option> }
-                    </select>
-                  </daymark-select>
-                </label>
-              }
-              @if (history().length) {
+            <h2 id="performance-title">Portfolio value</h2>
+            @if (histories().length) {
+              <div class="chart-controls">
                 <div class="segments" role="group" aria-label="Portfolio value range">
                   @for (item of charts; track item.days) {
                     <button type="button" [attr.aria-pressed]="range() === item.days" (click)="range.set(item.days)">{{ item.label }}</button>
                   }
                 </div>
+              </div>
+            }
+          </div>
+          @if (hasUnconvertedHistory() && !detail.loading()) {
+            <p class="secondary chart-fx">Converted history is unavailable. Showing original currencies.</p>
+          }
+          @for (series of histories(); track series.currency) {
+            <div class="portfolio-history">
+              <div class="value-block">
+                @if (histories().length > 1) { <h3>{{ series.currency }}</h3> }
+                <strong>{{ money(series.latest.balance, false, series.currency) }}</strong>
+                <small>
+                  @if (series.change; as shift) {
+                    <b [class.gain-positive]="shift > 0" [class.gain-negative]="shift < 0">{{ money(shift, true, series.currency) }}</b>
+                    since {{ date(series.points[0].date, true) }} ·
+                  }
+                  As of {{ date(series.latest.date, true) }}
+                </small>
+              </div>
+              @if (series.points.length > 1) {
+                <daymark-net-worth-chart [label]="'Portfolio value in ' + series.currency" [currency]="series.currency"
+                  [history]="series.points" [netWorth]="series.latest.balance" [range]="range()" />
+              } @else {
+                <p class="chart-empty secondary">A second closing balance is needed to draw the chart.</p>
               }
             </div>
-          </div>
-          @if (history().at(-1); as latest) {
-            @if (history().length > 1) {
-              <daymark-net-worth-chart label="Portfolio value" [currency]="currency()" [history]="history()"
-                [netWorth]="latest.balance" [range]="range()" />
-            } @else {
-              <p class="chart-empty secondary">A second closing balance is needed to draw the chart.</p>
-            }
-          } @else {
+          } @empty {
             <p class="chart-empty secondary">No matching closing balances for this selection yet.</p>
           }
           <p class="secondary value-note">Recorded account values, including holdings and uninvested cash.</p>
