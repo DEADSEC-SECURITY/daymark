@@ -2,7 +2,7 @@ import type { IconName } from './icon';
 
 export type AccountKind = 'checking' | 'savings' | 'credit' | 'loan' | 'investment' | 'other';
 export type AccountSectionKind = AccountKind | 'crypto';
-export type CategorySource = 'rule' | 'manual' | 'provider' | 'unassigned';
+export type CategorySource = 'rule' | 'manual' | 'provider' | 'unassigned' | 'refund';
 export type CategoryKind = 'income' | 'expense' | 'transfer';
 
 export interface Category {
@@ -157,7 +157,7 @@ export function matchingRule(merchant: string, description: string, rules: reado
 }
 
 export function applyRules(transaction: Transaction, rules: readonly Rule[]): Transaction {
-  if (transaction.categorySource === 'manual') return transaction;
+  if (transaction.categorySource === 'manual' || transaction.categorySource === 'refund') return transaction;
   const rule = matchingRule(transaction.merchant, transaction.description, rules);
   return { ...transaction, categoryId: rule?.categoryId ?? null, categorySource: rule ? 'rule' : 'unassigned',
     categoryRule: rule && { match: rule.match, phrase: rule.phrase, fromCorrection: rule.fromCorrection } };

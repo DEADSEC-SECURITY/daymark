@@ -2,7 +2,7 @@ from sqlalchemy import and_, func, or_, select
 
 from .db import MANUAL_SOURCE, Account, BankItem, Category, Transaction
 from .ledger import account_json, transaction_json
-from .reporting_ledger import effective_ledger
+from .reporting_ledger import effective_ledger, income_part
 
 
 def item_json(item):
@@ -63,7 +63,7 @@ def spending(db, profile_id, start, end):
     rows = db.execute(select(ledger.c.currency, Category.name, -func.sum(ledger.c.amount))
                       .outerjoin(Category, and_(Category.id == ledger.c.category_id,
                                                Category.profile_id == ledger.c.profile_id))
-                      .where(ledger.c.amount < 0,
+                      .where(~income_part(ledger),
                              (Category.kind != "transfer") | (Category.id.is_(None) & ledger.c.transfer.is_(False)))
                       .group_by(ledger.c.currency, Category.name).order_by(ledger.c.currency, Category.name))
     return [{"currency": currency, "category": category or "Uncategorized", "spending": int(amount)}

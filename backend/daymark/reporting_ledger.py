@@ -13,27 +13,33 @@ def valid_split_ids(profile_id):
             .having(func.sum(TransactionSplit.amount) == Transaction.amount))
 
 
+def effective_category():
+    return case((Transaction.refund_category_id.is_not(None), func.nullif(Transaction.refund_category_id, "")),
+                else_=Transaction.category_id)
+
+
 def effective_ledger(profile_id, start, end, currency=None):
-    """Expand valid splits once, keeping the original transaction as the drilldown target."""
+    """Expand valid splits and group refunds under their linked purchase's category."""
     matches = [Transaction.profile_id == profile_id, Transaction.date.between(start, end),
                Transaction.pending.is_(False)]
     if currency:
         matches.append(Transaction.currency == currency)
+    refund = Transaction.refund_category_id.is_not(None)
     dimensions = (Transaction.id.label("transaction_id"), Transaction.profile_id, Transaction.account_id,
                   Transaction.date, func.coalesce(Transaction.merchant_override, Transaction.merchant).label("merchant"),
-                  Transaction.currency, Transaction.transfer)
+                  Transaction.currency, Transaction.transfer, refund.label("refund"))
     split_ids = valid_split_ids(profile_id)
-    unsplit = select(*dimensions, Transaction.category_id, Transaction.amount).where(
-        *matches, Transaction.id.not_in(split_ids))
+    unsplit = select(*dimensions, effective_category().label("category_id"), Transaction.amount).where(
+        *matches, refund | Transaction.id.not_in(split_ids))
     split = (select(*dimensions, TransactionSplit.category_id, TransactionSplit.amount)
              .join(TransactionSplit, and_(TransactionSplit.transaction_id == Transaction.id,
                                           TransactionSplit.profile_id == Transaction.profile_id))
-             .where(*matches, Transaction.id.in_(split_ids)))
+             .where(*matches, ~refund, Transaction.id.in_(split_ids)))
     return union_all(unsplit, split).subquery("effective_ledger")
 
 
 def income_part(ledger):
-    return func.coalesce(Category.kind == "income", ledger.c.amount > 0)
+    return func.coalesce(Category.kind == "income", (ledger.c.amount > 0) & ~ledger.c.refund)
 
 
 def cash_flow_query(ledger, *group_by):

@@ -27,8 +27,10 @@ interface Part { key: number; categoryId: string; amount: string }
         <div class="detail-actions">
           <button class="button" type="button" title="Edit merchant and tags" (click)="toggle('details')">
             <svg lucideIcon="edit"></svg>{{ editing() === 'details' ? 'Cancel editing' : 'Edit details' }}</button>
-          <button class="button" type="button" (click)="toggle('splits')">
-            <svg lucideIcon="split"></svg>{{ editing() === 'splits' ? 'Cancel split' : row().splits?.length ? 'Edit split' : 'Split' }}</button>
+          @if (row().categorySource !== 'refund') {
+            <button class="button" type="button" (click)="toggle('splits')">
+              <svg lucideIcon="split"></svg>{{ editing() === 'splits' ? 'Cancel split' : row().splits?.length ? 'Edit split' : 'Split' }}</button>
+          }
           <button class="button review-toggle" type="button" [disabled]="saving()" (click)="setReview()">
             <svg lucideIcon="flag"></svg>{{ row().reviewStatus === 'needs_review' ? 'Mark reviewed' : 'Flag for review' }}</button>
         </div>
@@ -47,7 +49,7 @@ interface Part { key: number; categoryId: string; amount: string }
             </div>
           </form>
         }
-        @if (editing() === 'splits') {
+        @if (row().categorySource !== 'refund' && editing() === 'splits') {
           <form #splitForm class="form-stack workflow-form" data-defer-pwa-update (submit)="saveSplits($event, splitForm)" (input)="recount(splitForm)">
             <p class="secondary">Split {{ money(row().amount, true, row().currency) }} between categories. Enter each portion as a positive amount.</p>
             @for (part of parts(); track part.key; let i = $index) {

@@ -2182,12 +2182,82 @@ async def test_expected_partial_refund_auto_links_when_plaid_credit_posts(runtim
                                       "date": "2026-11-10", "amount": 5000, "currency": "USD", "linkedBy": "automatic"}]
         purchase = (await client.get(profile + "/transactions/" + credit_id + "/refund")).json()
         assert purchase["original"]["id"] == expense
-        assert (await client.get(profile + "/transactions/" + credit_id)).json()["amount"] == 5000
+        credit_detail = (await client.get(profile + "/transactions/" + credit_id)).json()
+        assert credit_detail["amount"] == 5000 and credit_detail["categoryId"] is None
+        assert credit_detail["categorySource"] == "refund"
         assert (await client.get(profile + "/transactions/" + expense)).json()["amount"] == -12999
+        period = {"start": "2026-11-01", "end": "2026-11-30", "currency": "USD"}
+        report = await client.post(profile + "/reports/query", headers=owner[1], json=period)
+        assert report.json()["current"] == {"income": 0, "spending": 7999, "net": -7999}
         with factory.begin() as db:
             persist_transactions(db, db.get(BankItem, bank_id), {"card": db.get(Account, account_id)},
                                  [{"modified": [posted]}])
         assert (await client.get(url)).json()["tracking"]["credits"] == linked["credits"]
+
+
+@pytest.mark.asyncio
+async def test_linked_refunds_follow_purchase_category_in_transactions_and_reports(runtime):
+    from daymark.db import RefundExpectation, RefundMatch
+    from daymark.integration_reads import spending
+
+    settings, factory = runtime
+    owner = login(runtime, "refund-category-owner")
+    bank, account = refund_fixture(factory, owner)
+    purchase_date, credit_date = date(2026, 11, 2), date(2026, 11, 6)
+    with factory.begin() as db:
+        categories = dict(db.execute(select(Category.name, Category.id).where(Category.profile_id == owner[2])).all())
+        expense = refund_row(db, owner, bank, account, "Sample Apparel", -3725, purchase_date, category_id=categories["Clothing"])
+        partial = refund_row(db, owner, bank, account, "Sample Apparel credit", 1200, credit_date,
+                             category_id=categories["Other Income"], category_source="provider")
+        remaining = refund_row(db, owner, bank, account, "Returns processor", 2525, credit_date,
+                               category_id=categories["Other Income"], category_source="manual")
+        db.add(RefundExpectation(profile_id=owner[2], expense_id=expense, expected=3725))
+        db.flush()
+        db.add(RefundMatch(profile_id=owner[2], expense_id=expense, credit_id=partial, state="confirmed"))
+
+    base = "/api/profiles/" + owner[2]
+    ledger = base + "/transactions"
+    period = {"start": "2026-11-01", "end": "2026-11-30", "currency": "USD"}
+    decision = ledger + "/" + expense + "/refund/matches/" + remaining
+    headers = owner[1]
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+
+        async def category_report(name, convert=False):
+            response = await client.post(base + "/reports/query", headers=headers, json={
+                **period, "category_id": categories[name], "convert_currency": convert,
+            })
+            assert response.status_code == 200
+            return response.json()["current"]
+
+        before = await category_report("Clothing")
+        assert before == {"income": 0, "spending": 2525, "net": -2525}
+        assert (await category_report("Other Income"))["income"] == 2525
+        assert (await client.put(decision, headers=headers, json={"action": "link"})).status_code == 200
+        assert await category_report("Clothing", convert=True) == {"income": 0, "spending": 0, "net": 0}
+        assert (await category_report("Other Income"))["income"] == 0
+
+        for filters in ({}, {"posted_only": True, "flow": "spending"}):
+            rows = (await client.get(ledger, params={"category": categories["Clothing"], **filters})).json()["rows"]
+            assert {row["id"] for row in rows} == {expense, partial, remaining}
+            assert next(row for row in rows if row["id"] == remaining)["categorySource"] == "refund"
+        snapshot = (await client.get(base + "/snapshot")).json()["transactions"]
+        assert next(row for row in snapshot if row["id"] == remaining)["categoryId"] == categories["Clothing"]
+        with factory() as db:
+            assert spending(db, owner[2], purchase_date, credit_date) == [
+                {"currency": "USD", "category": "Clothing", "spending": 0},
+            ]
+
+        recategorized = await client.patch(ledger + "/" + expense, headers=headers, json={
+            "category_id": categories["Electronics"],
+        })
+        assert recategorized.status_code == 200
+        detail = (await client.get(ledger + "/" + remaining)).json()
+        assert detail["categoryId"] == categories["Electronics"]
+        assert (await client.put(decision, headers=headers, json={"action": "dismiss"})).status_code == 200
+        assert (await category_report("Electronics"))["spending"] == 2525
+        restored = (await client.get(ledger + "/" + remaining)).json()
+        assert restored["categoryId"] == categories["Other Income"] and restored["categorySource"] == "manual"
 
 
 @pytest.mark.asyncio
