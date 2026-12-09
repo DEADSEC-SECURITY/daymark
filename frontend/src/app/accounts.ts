@@ -183,7 +183,7 @@ const accountSections = [
                         <span class="amount" [class.inflow]="row.amount > 0">{{ store.displayMoney(row.amount, row.currency, row.displayValue, true) }}</span>
                         @if (account.isManual && store.isOwner() && row.canEditAmount) {
                           <button type="button" class="icon-button" [attr.aria-label]="'Edit amount for ' + row.merchant"
-                            title="Edit amount" (click)="amountEdit.set(row)"><svg lucideIcon="pencil"></svg></button>
+                            title="Edit amount" (click)="amountEdit.set(row)"><svg lucideIcon="edit"></svg></button>
                         }
                       </div>
                     </li>

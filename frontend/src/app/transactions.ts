@@ -109,7 +109,7 @@ function validMonth(value: string): boolean {
             <div class="transaction-detail-actions">
               @if (canEditAmount(row)) {
                 <button class="icon-button" type="button" aria-label="Edit transaction amount" title="Edit amount"
-                  (click)="amountEdit.set(row)"><svg lucideIcon="pencil"></svg></button>
+                  (click)="amountEdit.set(row)"><svg lucideIcon="edit"></svg></button>
               }
               <button class="icon-button" type="button" aria-label="Close transaction details" (click)="pick(null)"><svg lucideIcon="x"></svg></button>
             </div>
@@ -122,7 +122,7 @@ function validMonth(value: string): boolean {
       <daymark-modal title="Transaction details" [sheet]="true" (dismissed)="pick(null)">
         @if (canEditAmount(row)) {
           <button modal-header-action class="icon-button" type="button" aria-label="Edit transaction amount" title="Edit amount"
-            (click)="amountEdit.set(row)"><svg lucideIcon="pencil"></svg></button>
+            (click)="amountEdit.set(row)"><svg lucideIcon="edit"></svg></button>
         }
         <ng-container [ngTemplateOutlet]="detailContent" />
       </daymark-modal>
