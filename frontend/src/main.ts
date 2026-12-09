@@ -38,6 +38,7 @@ bootstrapApplication(Daymark, {
           { path: 'goals', title: 'Savings goals · Daymark', loadComponent: () => import('./app/goals') },
           { path: 'goals/:goalId', title: 'Savings goal · Daymark', loadComponent: () => import('./app/goals') },
           { path: 'debts', title: 'Debts · Daymark', loadComponent: () => import('./app/debts') },
+          { path: 'warranties', title: 'Warranties · Daymark', loadComponent: () => import('./app/warranties') },
           { path: 'settings', loadComponent: () => import('./app/settings'), children: [
             { path: 'categories', title: 'Categories · Daymark settings', loadComponent: () => import('./app/category-settings') },
             { path: 'data', title: 'Data · Daymark settings', loadComponent: () => import('./app/data-settings') },

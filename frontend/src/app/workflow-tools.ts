@@ -15,6 +15,10 @@ export function minor(value: string): number {
   return (match[1] ? -1 : 1) * (Number(match[2]) * 100 + Number((match[3] ?? '').padEnd(2, '0')));
 }
 
+/** Currencies with two decimal places, the precision Daymark's amount fields use. */
+export const currencyCodes = Intl.supportedValuesOf('currency').filter(code =>
+  new Intl.NumberFormat('en', {style: 'currency', currency: code}).resolvedOptions().maximumFractionDigits === 2);
+
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : 'Daymark could not complete the request.';
 }

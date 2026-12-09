@@ -551,6 +551,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .reimbursements import mount_reimbursements
     from .reports import mount_reports_routes
     from .review import mount_review_routes
+    from .warranties import mount_warranties
 
     mount_budget_settings(app, Database, WriteUser)
     mount_card_rewards(app, Database, ReadUser, WriteUser)
@@ -569,6 +570,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_refunds(app, Database, ReadUser, WriteUser)
     mount_reimbursements(app, Database, ReadUser, WriteUser)
     mount_reports_routes(app, Database, ReadUser, WriteUser)
+    mount_warranties(app, Database, ReadUser, WriteUser, factory, receipt_storage)
     mount_review_routes(app, Database, ReadUser, WriteUser)
     mcp = create_mcp(app, factory, settings.origin)
     app.router.routes.extend(mcp.streamable_http_app().routes)

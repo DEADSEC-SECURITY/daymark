@@ -1,0 +1,219 @@
+<daymark-page-title title="Warranties">
+  @if (store.live && store.isOwner()) {
+    <button class="button primary" type="button" (click)="editor.set('new')"><svg lucideIcon="plus"></svg>Add warranty</button>
+  }
+</daymark-page-title>
+
+@if (!store.live || !store.isOwner()) {
+  <section class="panel workflow-panel"><p class="empty">Open your personal profile in Daymark to track warranties.</p></section>
+} @else {
+  @if (resource.error() && !detail() && !editor()) {
+    <p class="form-error" role="alert">{{ resource.error() }} <button class="text-action" type="button" (click)="resource.load()">Retry</button></p>
+  }
+  @if (resource.status() && !detail() && !editor()) { <p class="status-note" role="status">{{ resource.status() }}</p> }
+
+  @if (!resource.data()) {
+    @if (resource.loading()) { <p class="status-note" role="status">Loading warranties…</p> }
+  } @else if (!rows().length) {
+    <section class="panel warranty-empty">
+      <span class="account-symbol large" aria-hidden="true"><svg lucideIcon="shield-check"></svg></span>
+      <h2>Keep your warranties in one place</h2>
+      <p class="secondary">Add a product, say how long it is covered and attach the receipt. When something breaks, look it up here.</p>
+      <button class="button primary" type="button" (click)="editor.set('new')"><svg lucideIcon="plus"></svg>Add warranty</button>
+    </section>
+  } @else {
+    <dl class="stat-tiles" aria-label="Warranty summary">
+      <div class="accent"><dt>Under warranty</dt><dd>{{ counts().active }}</dd>
+        <dd class="note">of {{ counts().all }} {{ counts().all === 1 ? 'product' : 'products' }}</dd></div>
+      <div [class.notice]="counts().ending"><dt>Ending within 90 days</dt><dd>{{ counts().ending }}</dd>
+        <dd class="note">@if (next(); as soonest) { Next: {{ soonest.name }} on {{ date(soonest.expiresOn!) }} } @else { Nothing ends soon }</dd></div>
+      <div><dt>Expired</dt><dd>{{ counts().expired }}</dd><dd class="note">Kept for your records</dd></div>
+      @if (covered()) {
+        <div><dt>Covered purchases</dt><dd>{{ covered() }}</dd><dd class="note">What you paid for covered products</dd></div>
+      }
+    </dl>
+
+    <div class="warranty-bar">
+      <label class="search-field warranty-search">
+        <svg lucideIcon="search"></svg><span class="sr-only">Search warranties</span>
+        <input type="search" maxlength="120" placeholder="Search product, store or serial number" [value]="query()"
+          (input)="query.set($any($event.target).value)">
+      </label>
+      <div class="segments warranty-filter" role="group" aria-label="Show warranties">
+        @for (item of filters; track item.id) {
+          <button type="button" [attr.aria-pressed]="filter() === item.id" (click)="filter.set(item.id)">{{ item.label }}
+            <small>{{ counts()[item.id] }}</small></button>
+        }
+      </div>
+    </div>
+
+    <section class="panel warranty-card" aria-labelledby="warranty-list-title">
+      <header class="panel-heading">
+        <h2 id="warranty-list-title">Your products</h2>
+        @if (current().length > 1) { <span class="secondary">Soonest ending first</span> }
+      </header>
+      <ul class="warranty-list">
+        @for (row of current(); track row.id) {
+          <li><ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{$implicit: row}" /></li>
+        }
+        @if (expired().length) {
+          @if (current().length) { <li class="group">Expired</li> }
+          @for (row of expired(); track row.id) {
+            <li class="expired"><ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{$implicit: row}" /></li>
+          }
+        }
+        @if (!current().length && !expired().length) {
+          <li class="empty">No warranties match. Try another search or filter.</li>
+        }
+      </ul>
+    </section>
+  }
+}
+
+<ng-template #line let-row>
+  <button class="warranty-row" type="button" (click)="open(row.id)">
+    <span class="warranty-thumb" aria-hidden="true">
+      @if (photo(row); as source) { <img [src]="source" alt="" loading="lazy"> } @else { <svg lucideIcon="package"></svg> }
+    </span>
+    <span class="account-name"><strong>{{ row.name }}</strong>
+      <small class="wide-only">{{ summary(row) }}</small>
+      <small class="narrow-only">{{ row.expiresOn ? (row.state === 'expired' ? 'Ended ' : 'Ends ') + date(row.expiresOn) : 'Lifetime warranty' }}</small></span>
+    <span class="warranty-progress">
+      <span class="meter" [class.ending]="row.state === 'ending'" [class.expired]="row.state === 'expired'" role="img"
+        [attr.aria-label]="row.expiresOn ? (row.share * 100).toFixed(0) + ' percent of the warranty has passed' : 'Lifetime warranty'">
+        <span [style.inline-size.%]="row.share * 100"></span></span>
+      <small>{{ coverageText(row) }}</small>
+    </span>
+    <span class="warranty-left"><strong>{{ row.left }}</strong>
+      <span class="pill" [class.notice]="row.state === 'ending'" [class.done]="row.state === 'active'">{{ stateLabels[row.state] }}</span></span>
+    <span class="warranty-count">
+      @if (row.files) {
+        <svg lucideIcon="paperclip" aria-hidden="true"></svg>{{ row.files }}<span class="sr-only"> {{ row.files === 1 ? 'receipt or document' : 'receipts and documents' }}</span>
+      }
+    </span>
+    <svg class="warranty-chevron" lucideIcon="chevron-right" aria-hidden="true"></svg>
+  </button>
+</ng-template>
+
+@if (detail(); as row) {
+  @if (!editor()) {
+    <daymark-modal [title]="row.name" [wide]="true" [context]="summary(row)" (dismissed)="open('')">
+      <button modal-header-action class="button warranty-edit" type="button" (click)="edit(row)"><svg lucideIcon="edit"></svg>Edit</button>
+      <div class="warranty-dialog">
+        <div class="warranty-columns">
+          <section aria-label="Product">
+            <div class="warranty-photo">
+              @if (photo(row); as source) { <a [href]="source" target="_blank" rel="noopener" aria-label="Open the product photo"><img [src]="source" alt=""></a> }
+              @else { <svg lucideIcon="package" aria-hidden="true"></svg> }
+            </div>
+            @if (row.description) { <p class="warranty-note">{{ row.description }}</p> }
+            <dl class="warranty-facts">
+              @if (row.serialNumber) {
+                <div><dt>Serial number</dt><dd>{{ row.serialNumber }}
+                  <button class="icon-button" type="button" [attr.aria-label]="copied() ? 'Serial number copied' : 'Copy serial number'"
+                    (click)="copySerial(row.serialNumber)"><svg [lucideIcon]="copied() ? 'check' : 'copy'"></svg></button></dd></div>
+              }
+              @if (figure(row)) { <div><dt>Price paid</dt><dd>{{ figure(row) }}</dd></div> }
+              @if (row.retailer) { <div><dt>Bought from</dt><dd>{{ row.retailer }}</dd></div> }
+              <div><dt>Bought on</dt><dd>{{ date(row.purchasedOn) }}</dd></div>
+            </dl>
+          </section>
+
+          <section aria-label="Coverage">
+            <div class="warranty-cover" [class.ending]="row.state === 'ending'" [class.expired]="row.state === 'expired'">
+              <div class="warranty-cover-head"><strong>{{ row.left }}</strong><span class="pill">{{ stateLabels[row.state] }}</span></div>
+              @if (row.expiresOn) {
+                <span class="meter" [class.ending]="row.state === 'ending'" [class.expired]="row.state === 'expired'" role="img"
+                  [attr.aria-label]="(row.share * 100).toFixed(0) + ' percent of the warranty has passed'">
+                  <span [style.inline-size.%]="row.share * 100"></span></span>
+              }
+              <p>{{ period(row) }}</p>
+            </div>
+
+            @if (row.transaction; as purchase) {
+              <div class="warranty-block">
+                <h3>Transaction</h3>
+                <a class="warranty-link" routerLink="/transactions" [queryParams]="{selected: purchase.id}">
+                  <span class="account-symbol" aria-hidden="true"><svg lucideIcon="shopping-cart"></svg></span>
+                  <span class="account-name"><strong>{{ purchase.merchant }}</strong>
+                    <small>{{ date(purchase.date) }} · {{ purchase.account }}</small></span>
+                  <strong class="warranty-link-amount">{{ money(-purchase.amount, false, purchase.currency) }}</strong>
+                  <svg lucideIcon="chevron-right" aria-hidden="true"></svg>
+                </a>
+              </div>
+            }
+
+            <div class="warranty-block">
+              <h3 id="warranty-detail-files">Receipt and documents</h3>
+              <input #more class="sr-only" type="file" tabindex="-1" multiple
+                accept="image/jpeg,image/png,image/webp,application/pdf" aria-label="Choose receipts or documents"
+                (change)="attach(row, more)">
+              <ul class="warranty-files" aria-labelledby="warranty-detail-files">
+                @if (row.transaction; as purchase) {
+                  @for (id of purchase.photos; track id; let number = $index) {
+                    <li class="warranty-file">
+                      <a class="page" [href]="receipt(row, id)" target="_blank" rel="noopener" [attr.aria-label]="'Open receipt ' + (number + 1)">
+                        <img [src]="receipt(row, id)" alt="" loading="lazy"></a>Receipt</li>
+                  }
+                }
+                @for (document of row.documents; track document.id) {
+                  <li class="warranty-file">
+                    @if (document.contentType === 'image/jpeg') {
+                      <a class="page" [href]="fileLink(row, document)" target="_blank" rel="noopener" [attr.aria-label]="'Open ' + document.name">
+                        <img [src]="fileLink(row, document)" alt="" loading="lazy"></a>
+                    } @else {
+                      <a class="page" [href]="fileLink(row, document)" download [attr.aria-label]="'Download ' + document.name">
+                        <svg lucideIcon="file-text"></svg></a>
+                    }
+                    <span>{{ document.name }}</span>
+                    @if (fileToRemove() === document.id) {
+                      <span class="warranty-file-confirm">
+                        <button class="text-action danger-action" type="button" [disabled]="resource.saving()" (click)="removeFile(row, document)">Remove</button>
+                        <button class="text-action" type="button" [disabled]="resource.saving()" (click)="fileToRemove.set('')">Keep</button>
+                      </span>
+                    } @else {
+                      <button class="icon-button warranty-file-remove" type="button" [disabled]="resource.saving()"
+                        [attr.aria-label]="'Remove ' + document.name" (click)="fileToRemove.set(document.id)"><svg lucideIcon="x"></svg></button>
+                    }
+                  </li>
+                }
+                @if (row.documents.length < 10) {
+                  <li><button class="warranty-file add" type="button" [disabled]="attaching()" (click)="more.click()">
+                    <span class="page"><svg lucideIcon="plus"></svg></span>{{ attaching() ? 'Attaching…' : 'Add photo or file' }}</button></li>
+                }
+              </ul>
+              @if (row.transaction?.photos?.length) {
+                <p class="secondary warranty-hint">The receipt is the photo saved on the transaction. Open any of them to see it full size.</p>
+              } @else if (!row.documents.length) {
+                <p class="secondary warranty-hint">Attach the receipt or the warranty terms. Photos or PDFs, up to 5 MB each.</p>
+              }
+            </div>
+          </section>
+        </div>
+
+        <footer class="modal-footer" [class.removing]="confirmRemove()">
+          @if (detailError()) { <p class="form-error" role="alert">{{ detailError() }}</p> }
+          @if (confirmRemove()) {
+            <div class="modal-actions warranty-remove" role="alert">
+              <span class="account-name"><strong>Remove this warranty?</strong><small>The receipt stays on the transaction.</small></span>
+              <span class="inline-actions">
+                <button class="button" type="button" [disabled]="resource.saving()" (click)="confirmRemove.set(false)">Keep it</button>
+                <button class="button danger" type="button" [disabled]="resource.saving()" (click)="remove(row)">Remove</button>
+              </span>
+            </div>
+          } @else {
+            <div class="modal-actions">
+              <button class="text-action danger-action modal-secondary" type="button" (click)="confirmRemove.set(true)">Remove warranty</button>
+              <button class="button primary" type="button" (click)="open('')">Done</button>
+            </div>
+          }
+        </footer>
+      </div>
+    </daymark-modal>
+  }
+}
+
+@if (editor(); as entry) {
+  <daymark-warranty-editor [warranty]="entry === 'new' ? null : entry" (closed)="editorClosed()"
+    (saved)="editorSaved(entry === 'new' ? 'Warranty added.' : 'Warranty saved.')" (removed)="removed()" />
+}

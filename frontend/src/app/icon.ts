@@ -1,8 +1,8 @@
 import {
   LucideArrowLeftRight, LucideArrowRight, LucideBookOpen, LucideBriefcaseBusiness,
-  LucideBusFront, LucideCalendarDays, LucideCheck, LucideInbox, LucideTarget, LucideChartColumn, LucideChartNoAxesCombined, LucideChevronDown, LucideChevronLeft, LucideChevronRight, LucideChevronsLeft, LucideChevronsRight, LucideCoffee,
-  LucideCopy, LucideCreditCard, LucideFileText, LucideFlag, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMenu, LucideMove, LucidePaperclip, LucidePencil,
-  LucidePiggyBank, LucidePlus, LucideSearch, LucideSettings, LucideShoppingCart, LucideSplit, LucideTramFront,
+  LucideBusFront, LucideCalendarDays, LucideCamera, LucideCheck, LucideInbox, LucideTarget, LucideChartColumn, LucideChartNoAxesCombined, LucideChevronDown, LucideChevronLeft, LucideChevronRight, LucideChevronsLeft, LucideChevronsRight, LucideCoffee,
+  LucideCopy, LucideCreditCard, LucideFileText, LucideFlag, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMenu, LucideMove, LucidePackage, LucidePaperclip, LucidePencil,
+  LucidePiggyBank, LucidePlus, LucideSearch, LucideSettings, LucideShieldCheck, LucideShoppingCart, LucideSplit, LucideTramFront,
   LucideTrash2, LucideTrendingUp, LucideUsersRound, LucideUtensils, LucideWallet, LucideX, LucideZap,
   provideLucideConfig, provideLucideIcons,
 } from '@lucide/angular';
@@ -54,6 +54,9 @@ const icons = {
   split: LucideSplit,
   paperclip: LucidePaperclip,
   'file-text': LucideFileText,
+  'shield-check': LucideShieldCheck,
+  camera: LucideCamera,
+  package: LucidePackage,
 };
 
 export type IconName = keyof typeof icons;

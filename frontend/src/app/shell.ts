@@ -38,12 +38,13 @@ export class Shell {
     { route: '/reports', label: 'Reports', icon: 'reports' },
     { route: '/goals', label: 'Goals', icon: 'goal' },
     { route: '/debts', label: 'Debts', icon: 'hand-coins' },
+    { route: '/warranties', label: 'Warranties', icon: 'shield-check' },
     { route: '/sharing', label: 'Sharing', icon: 'sharing' },
     { route: '/settings', label: 'Settings', icon: 'settings' },
     { route: '/admin', label: 'Admin', icon: 'lock-keyhole' },
   ] as const).filter(item => item.route === '/admin'
     ? this.store.api.session()?.admin === true
-    : this.store.isOwner() || item.route !== '/review' && item.route !== '/debts'));
+    : this.store.isOwner() || item.route !== '/review' && item.route !== '/debts' && item.route !== '/warranties'));
 
   constructor() {
     effect(() => {

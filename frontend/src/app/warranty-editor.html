@@ -1,0 +1,206 @@
+<daymark-modal [title]="warranty() ? 'Edit warranty' : 'Add warranty'" [wide]="true"
+  [context]="warranty()?.name ?? 'A product you bought and how long it is covered'" (dismissed)="close()">
+  <form class="warranty-dialog" data-defer-pwa-update (submit)="save($event)">
+    <div class="warranty-columns">
+      <section aria-labelledby="warranty-product-heading">
+        <h3 id="warranty-product-heading">Product</h3>
+        <div class="workflow-field">
+          <span id="warranty-photo-label">Photo <small>· Optional</small></span>
+          <input #photoInput class="sr-only" type="file" tabindex="-1" accept="image/jpeg,image/png,image/webp"
+            aria-label="Choose a product photo" (change)="choosePhoto(photoInput)">
+          <input #cameraInput class="sr-only" type="file" tabindex="-1" accept="image/*" capture="environment"
+            aria-label="Take a product photo" (change)="choosePhoto(cameraInput)">
+          @if (photoPreview() || existingPhoto(); as source) {
+            <div class="warranty-photo"><img [src]="source" alt="Product photo"></div>
+            <div class="inline-actions">
+              <button class="text-action" type="button" [disabled]="saving()" (click)="photoInput.click()">Replace photo</button>
+              <button class="text-action danger-action" type="button" [disabled]="saving()" (click)="clearPhoto()">Remove photo</button>
+            </div>
+          } @else if (touch()) {
+            <div class="detail-actions" role="group" aria-labelledby="warranty-photo-label">
+              <button class="button" type="button" (click)="cameraInput.click()"><svg lucideIcon="camera"></svg>Take photo</button>
+              <button class="button" type="button" (click)="photoInput.click()"><svg lucideIcon="plus"></svg>Choose photo</button>
+            </div>
+          } @else {
+            <button class="warranty-drop" type="button" aria-labelledby="warranty-photo-label" (click)="photoInput.click()">
+              <svg lucideIcon="camera"></svg><strong>Add a photo</strong><small>JPEG, PNG or WebP</small>
+            </button>
+          }
+        </div>
+        <label class="workflow-field">Product name
+          <input required maxlength="120" placeholder="e.g. Dishwasher" [value]="name()" (input)="name.set(value($event))"
+            [attr.autofocus]="warranty() ? null : ''">
+        </label>
+        <label class="workflow-field"><span>Description <small>· Optional</small></span>
+          <textarea rows="3" maxlength="2000" placeholder="Model, colour, where it lives" [value]="description()"
+            (input)="description.set(value($event))"></textarea>
+        </label>
+        <label class="workflow-field"><span>Serial number <small>· Optional</small></span>
+          <input maxlength="80" autocomplete="off" spellcheck="false" [value]="serial()" (input)="serial.set(value($event))">
+          <small>Handy to have when you make a claim.</small>
+        </label>
+      </section>
+
+      <section aria-labelledby="warranty-coverage-heading">
+        <h3 id="warranty-coverage-heading">Purchase and coverage</h3>
+        <div class="workflow-field">
+          <span>Transaction <small>· Optional</small></span>
+          @if (linked(); as purchase) {
+            <div class="warranty-link">
+              <span class="account-symbol" aria-hidden="true"><svg lucideIcon="shopping-cart"></svg></span>
+              <span class="account-name"><strong>{{ purchase.merchant }}</strong>
+                <small>{{ date(purchase.date, true) }} · {{ purchase.account }}</small></span>
+              <strong class="warranty-link-amount">{{ money(-purchase.amount, false, purchase.currency) }}</strong>
+            </div>
+            <div class="inline-actions">
+              <button class="text-action" type="button" [disabled]="saving()" (click)="openPicker()">Change transaction</button>
+              <button class="text-action" type="button" [disabled]="saving()" (click)="unlink()">Unlink</button>
+            </div>
+            <small>The date, store and price come from this transaction, along with its receipt.</small>
+          } @else {
+            <button class="button warranty-dashed" type="button" [disabled]="saving()" (click)="openPicker()">
+              <svg lucideIcon="plus"></svg>Link a transaction</button>
+            <small>Fills in the date, store and price, and brings the transaction’s receipt along.</small>
+          }
+        </div>
+        <div class="form-pair">
+          <label class="workflow-field">Purchase date
+            <input type="date" required [max]="today" [value]="purchasedOn()" (change)="purchasedOn.set(value($event))">
+          </label>
+          <label class="workflow-field"><span>Bought from <small>· Optional</small></span>
+            <input maxlength="120" [value]="retailer()" (input)="retailer.set(value($event))">
+          </label>
+        </div>
+        <div class="form-pair amount-pair">
+          <label class="workflow-field"><span>Price paid <small>· Optional</small></span>
+            <input inputmode="decimal" maxlength="12" placeholder="0.00" [value]="price()" (input)="price.set(value($event))">
+          </label>
+          <label class="workflow-field">Currency
+            <daymark-select><select (change)="currency.set(value($event))">
+              @for (code of currencies(); track code) { <option [value]="code" [selected]="code === currency()">{{ code }}</option> }
+            </select></daymark-select>
+          </label>
+        </div>
+        <div class="workflow-field">
+          <span id="warranty-length-label">Warranty length</span>
+          <div class="segments warranty-terms" role="group" aria-labelledby="warranty-length-label">
+            @for (option of presets; track option.id) {
+              <button type="button" [attr.aria-pressed]="preset() === option.id" (click)="preset.set(option.id)">{{ option.label }}</button>
+            }
+          </div>
+        </div>
+        @if (preset() === 'custom') {
+          <div class="form-pair">
+            <label class="workflow-field">Length
+              <input inputmode="numeric" maxlength="5" [value]="customLength()" (input)="customLength.set(value($event))">
+            </label>
+            <label class="workflow-field">Unit
+              <daymark-select><select (change)="customUnit.set($any(value($event)))">
+                <option value="day" [selected]="customUnit() === 'day'">Days</option>
+                <option value="month" [selected]="customUnit() === 'month'">Months</option>
+                <option value="year" [selected]="customUnit() === 'year'">Years</option>
+              </select></daymark-select>
+            </label>
+          </div>
+        }
+        @if (coverage()) {
+          <p class="warranty-until" role="status"><svg lucideIcon="shield-check"></svg>{{ coverage() }}</p>
+        }
+        <div class="workflow-field">
+          <span id="warranty-files-label">Receipt and documents <small>· Optional</small></span>
+          <input #fileInput class="sr-only" type="file" tabindex="-1" multiple
+            accept="image/jpeg,image/png,image/webp,application/pdf" aria-label="Choose receipts or documents"
+            (change)="chooseFiles(fileInput)">
+          <input #receiptCamera class="sr-only" type="file" tabindex="-1" accept="image/*" capture="environment"
+            aria-label="Photograph a receipt" (change)="chooseFiles(receiptCamera)">
+          <ul class="warranty-files" aria-labelledby="warranty-files-label">
+            @if (linked(); as purchase) {
+              @for (photo of purchase.photos; track photo) {
+                <li class="warranty-file"><span class="page"><img [src]="receipt(purchase, photo)" alt="" loading="lazy"></span>From transaction</li>
+              }
+            }
+            @for (document of warranty()?.documents ?? []; track document.id) {
+              <li class="warranty-file"><span class="page"><svg lucideIcon="file-text"></svg></span>{{ document.name }}</li>
+            }
+            @for (item of pending(); track item.id) {
+              <li class="warranty-file">
+                <span class="page"><svg lucideIcon="file-text"></svg></span>{{ item.file.name }}
+                <button class="icon-button warranty-file-remove" type="button" [disabled]="saving()"
+                  [attr.aria-label]="'Remove ' + item.file.name" (click)="discard(item.id)"><svg lucideIcon="x"></svg></button>
+              </li>
+            }
+            @if (!touch() && documentCount() < 10) {
+              <li><button class="warranty-file add" type="button" [disabled]="saving()" (click)="fileInput.click()">
+                <span class="page"><svg lucideIcon="plus"></svg></span>Add photo or file</button></li>
+            }
+          </ul>
+          @if (touch() && documentCount() < 10) {
+            <div class="detail-actions">
+              <button class="button" type="button" [disabled]="saving()" (click)="receiptCamera.click()"><svg lucideIcon="camera"></svg>Photograph receipt</button>
+              <button class="button" type="button" [disabled]="saving()" (click)="fileInput.click()"><svg lucideIcon="paperclip"></svg>Choose file</button>
+            </div>
+          }
+          <small>Photos or PDFs, up to 5 MB each. New files upload when you save.</small>
+        </div>
+      </section>
+    </div>
+
+    <footer class="modal-footer" [class.removing]="confirmRemove()">
+      @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
+      @if (confirmRemove()) {
+        <div class="modal-actions warranty-remove" role="alert">
+          <span class="account-name"><strong>Remove this warranty?</strong><small>The receipt stays on the transaction.</small></span>
+          <span class="inline-actions">
+            <button class="button" type="button" [disabled]="saving()" (click)="confirmRemove.set(false)">Keep it</button>
+            <button class="button danger" type="button" [disabled]="saving()" (click)="remove()">Remove</button>
+          </span>
+        </div>
+      } @else {
+        <div class="modal-actions">
+          @if (warranty()) {
+            <button class="text-action danger-action modal-secondary" type="button" [disabled]="saving()"
+              (click)="confirmRemove.set(true)">Remove warranty</button>
+          }
+          <button class="button" type="button" [disabled]="saving()" (click)="close()">Cancel</button>
+          <button class="button primary" type="submit" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save warranty' }}</button>
+        </div>
+      }
+    </footer>
+  </form>
+</daymark-modal>
+
+@if (picker()) {
+  <daymark-modal title="Link a transaction" context="Pick the purchase this warranty covers" (dismissed)="picker.set(false)">
+    <form class="form-stack workflow-form" (submit)="link($event)">
+      <label class="search-field">
+        <svg lucideIcon="search"></svg><span class="sr-only">Search purchases by store or amount</span>
+        <input type="search" maxlength="250" placeholder="Search store, account or category" [value]="pickerQuery()" (input)="search($event)">
+      </label>
+      @if (matches.error()) {
+        <p class="form-error" role="alert">{{ matches.error() }}</p>
+      } @else if (matches.data(); as page) {
+        @if (page.rows.length) {
+          <div class="warranty-pick" role="radiogroup" aria-label="Matching purchases">
+            @for (row of page.rows; track row.id) {
+              <label class="warranty-option" [class.chosen]="choice() === row.id">
+                <input type="radio" name="warranty-purchase" [value]="row.id" [checked]="choice() === row.id" (change)="choice.set(row.id)">
+                <span class="account-name"><strong>{{ row.merchant }}</strong>
+                  <small>{{ date(row.date, true) }} · {{ accountName(row.accountId) }}</small></span>
+                <strong>{{ money(-row.amount, false, row.currency) }}</strong>
+              </label>
+            }
+          </div>
+        } @else {
+          <p class="empty">No purchases match. Try the store name as it appears on your statement.</p>
+        }
+      } @else {
+        <p class="secondary" role="status">Loading purchases…</p>
+      }
+      <p class="secondary warranty-pick-hint">Only purchases are listed. One transaction can cover more than one product.</p>
+      <div class="modal-actions">
+        <button class="button" type="button" (click)="picker.set(false)">Cancel</button>
+        <button class="button primary" type="submit" [disabled]="!choice()">Link transaction</button>
+      </div>
+    </form>
+  </daymark-modal>
+}

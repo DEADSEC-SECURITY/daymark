@@ -12,6 +12,7 @@ import { PreviewStore } from './preview-store';
 import { TransactionNotes } from './transaction-notes';
 import { TransactionEditor } from './transaction-editor';
 import { TransactionRefund } from './transaction-refund';
+import { TransactionWarranty } from './transaction-warranty';
 import { TransactionTable } from './transaction-table';
 import { Modal, PageTitle } from './ui';
 import { viewportMatches } from './viewport';
@@ -24,7 +25,7 @@ function validMonth(value: string): boolean {
 
 @Component({
   selector: 'daymark-transactions',
-  imports: [FormSelect, CategorySymbol, ManualAmountEditor, Modal, NgTemplateOutlet, PageTitle, ReimbursementDialog, TransactionTable, TransactionNotes, TransactionEditor, TransactionRefund, RouterLink, Icon],
+  imports: [FormSelect, CategorySymbol, ManualAmountEditor, Modal, NgTemplateOutlet, PageTitle, ReimbursementDialog, TransactionTable, TransactionNotes, TransactionEditor, TransactionRefund, TransactionWarranty, RouterLink, Icon],
   template: `
     <daymark-page-title title="Transactions" [context]="context()">
       @if (store.live && store.isOwner()) {
@@ -244,6 +245,7 @@ function validMonth(value: string): boolean {
           @if (store.live && store.isOwner()) {
             <daymark-transaction-editor [row]="row" (changed)="updateRow($event)" />
             <daymark-transaction-notes [profileId]="store.activeId()" [transactionId]="row.id" />
+            <daymark-transaction-warranty [row]="row" />
           }
       }
     </ng-template>

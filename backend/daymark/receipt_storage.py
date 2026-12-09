@@ -9,7 +9,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import select
 
-from .db import DebtDocument, ReceiptObject, TransactionPhoto, new_id, now
+from .db import DebtDocument, ReceiptObject, TransactionPhoto, WarrantyFile, new_id, now
 
 
 MAX_OBJECT_BYTES = 5 * 1024 * 1024
@@ -100,9 +100,10 @@ def clean_receipt_objects(factory, storage, *, key=None, limit=50):
     # This also finds uploads interrupted before commit and receipts removed by transaction cascades.
     unreferenced = ~select(TransactionPhoto.id).where(TransactionPhoto.object_key == ReceiptObject.key).exists()
     no_document = ~select(DebtDocument.id).where(DebtDocument.object_key == ReceiptObject.key).exists()
+    no_warranty_file = ~select(WarrantyFile.id).where(WarrantyFile.object_key == ReceiptObject.key).exists()
     eligible = ReceiptObject.key == key if key is not None else ReceiptObject.created_at <= now() - timedelta(hours=1)
     with factory.begin() as db:
-        objects = db.scalars(select(ReceiptObject).where(unreferenced, no_document, eligible)
+        objects = db.scalars(select(ReceiptObject).where(unreferenced, no_document, no_warranty_file, eligible)
                              .order_by(ReceiptObject.created_at).limit(limit).with_for_update(skip_locked=True)).all()
         removed = 0
         for entry in objects:
@@ -110,6 +111,8 @@ def clean_receipt_objects(factory, storage, *, key=None, limit=50):
             if db.scalar(select(TransactionPhoto.id).where(TransactionPhoto.object_key == entry.key)):
                 continue
             if db.scalar(select(DebtDocument.id).where(DebtDocument.object_key == entry.key)):
+                continue
+            if db.scalar(select(WarrantyFile.id).where(WarrantyFile.object_key == entry.key)):
                 continue
             try:
                 storage.delete(entry.key)
