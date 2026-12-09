@@ -269,16 +269,20 @@ export default class Transactions {
     const query = this.query().trim();
     const label = (partial ? 'Latest ' : '') + (rows.length === 1 ? '1 transaction' : rows.length + ' transactions') +
       (query ? ' for “' + query + '”' : '');
-    const currencies = new Set(rows.map(row => row.currency ?? 'USD'));
-    if (partial || currencies.size !== 1) return {label, flows: null};
+    if (partial) return {label, flows: null};
+    const included = rows.filter(row => !row.transfer);
+    const target = this.store.primaryCurrency();
+    const currencies = new Set((included.length ? included : rows).map(row => row.currency ?? 'USD'));
+    const converted = target && included.every(row => row.currency === target || row.displayValue?.currency === target);
+    if (!converted && currencies.size !== 1) return {label, flows: null};
     let spent = 0;
     let received = 0;
-    for (const row of rows) {
-      if (row.transfer) continue;
-      if (row.amount < 0) spent -= row.amount;
-      else received += row.amount;
+    for (const row of included) {
+      const amount = converted && row.currency !== target ? row.displayValue!.amount : row.amount;
+      if (amount < 0) spent -= amount;
+      else received += amount;
     }
-    return {label, flows: {spent, received, net: received - spent, currency: [...currencies][0]}};
+    return {label, flows: {spent, received, net: received - spent, currency: converted ? target : [...currencies][0]}};
   });
   readonly detail = computed(() => {
     const id = this.selection();

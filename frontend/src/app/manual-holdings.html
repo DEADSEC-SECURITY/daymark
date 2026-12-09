@@ -129,14 +129,14 @@
               <input name="price" type="number" min="0" max="1000000000" step="any" inputmode="decimal"
                 [value]="entry.position?.originalValue?.amount ?? entry.position?.quote ?? ''" required>
             </label>
-            <label class="workflow-field">
-              <span class="sr-only">Value currency</span>
+            <div class="workflow-field">
+              <label class="sr-only" for="holding-value-currency">Value currency</label>
               <daymark-select>
-                <select name="unit_currency" [value]="entry.position?.originalValue?.currency ?? account().currency">
+                <select id="holding-value-currency" name="unit_currency" [value]="entry.position?.originalValue?.currency ?? account().currency">
                   @for (code of sourceCurrencies(); track code) { <option [value]="code">{{ code }}</option> }
                 </select>
               </daymark-select>
-            </label>
+            </div>
           </div>
         }
         <label class="workflow-field holding-basis">
