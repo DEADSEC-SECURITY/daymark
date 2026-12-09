@@ -7,8 +7,8 @@ import { WorkflowResource, errorText, minor } from './workflow-tools';
 
 interface RefundRow { id: string; merchant: string; date: string; amount: number; currency: string }
 interface Candidate extends RefundRow { reason: 'exact' | 'amount' | 'merchant' | 'statement' }
-interface ExistingCredit extends RefundRow { accountName: string; description: string }
-interface CreditPage { rows: ExistingCredit[]; nextOffset: number | null }
+interface ExistingCredit extends RefundRow { accountName: string; description: string; pending: boolean }
+interface CreditPage { rows: ExistingCredit[]; nextOffset: number | null; similar: boolean }
 interface Tracking {
   expected: number; returned: number; remaining: number; active: boolean;
   credits: (RefundRow & {linkedBy: 'automatic' | 'confirmed'})[]; candidates: Candidate[];

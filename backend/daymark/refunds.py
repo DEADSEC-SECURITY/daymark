@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import raiseload
 
 from .db import Account, Category, RefundExpectation, RefundMatch, Transaction
@@ -99,16 +99,20 @@ def matches(db, expense):
     ).order_by(Transaction.date, Transaction.id)))
 
 
-def posted_credits(expense):
+def refund_credits(expense):
     return (select(Transaction).options(raiseload(Transaction.splits))
             .outerjoin(Category, and_(Category.profile_id == Transaction.profile_id, Category.id == Transaction.category_id))
             .where(Transaction.profile_id == expense.profile_id, Transaction.currency == expense.currency,
-                   Transaction.amount > 0, Transaction.pending.is_(False), Transaction.transfer.is_(False),
+                   Transaction.amount > 0, Transaction.transfer.is_(False),
                    or_(Category.id.is_(None), Category.kind != "transfer"),
                    or_(Transaction.plaid_primary.is_(None), Transaction.plaid_primary.not_in(NON_REFUND_CATEGORIES)),
                    or_(Transaction.plaid_detail.is_(None), Transaction.plaid_detail.not_in(NON_REFUND_CATEGORIES)),
                    *(~field.icontains(phrase, autoescape=True)
                      for field in (Transaction.description, Transaction.merchant) for phrase in NON_REFUND_PHRASES)))
+
+
+def posted_credits(expense):
+    return refund_credits(expense).where(Transaction.pending.is_(False))
 
 
 def credit_query(expense):
@@ -171,30 +175,44 @@ def summary(row):
             "amount": row.amount, "currency": row.currency}
 
 
-def available_credits(db, expense, tracking, query, offset, limit):
+def compact_merchant(column):
+    for separator in " -._":
+        column = func.replace(column, separator, "")
+    return column
+
+
+def available_credits(db, expense, query, offset, limit):
     returned = sum(credit.amount for link, credit in matches(db, expense) if valid_match(db, expense, link, credit))
     linked = select(RefundMatch.credit_id).where(
         RefundMatch.profile_id == expense.profile_id, RefundMatch.state != "dismissed",
     )
-    credits = posted_credits(expense).add_columns(Account).join(Account, and_(
+    credits = refund_credits(expense).add_columns(Account).join(Account, and_(
         Account.profile_id == Transaction.profile_id, Account.id == Transaction.account_id,
     )).where(Transaction.id.not_in(linked), Transaction.amount <= -expense.amount - returned)
     term = query.strip()
+    similar = False
     if term:
-        fields = (Transaction.merchant, Transaction.merchant_override, Transaction.description, Account.name, Account.nickname)
-        filters = [column.icontains(term, autoescape=True) for column in fields]
-        amount = re.fullmatch(r"\$?([0-9,]{1,18})(?:\.([0-9]{1,2}))?", term)
+        merchants = (Transaction.merchant, Transaction.merchant_override, Transaction.description)
+        filters = [column.icontains(term, autoescape=True) for column in (*merchants, Account.name, Account.nickname)]
+        amount = re.fullmatch(r"\+?\$?([0-9,]{1,18})(?:\.([0-9]{1,2}))?", term)
         if amount and (whole := amount[1].replace(",", "")):
             cents = int(whole) * 100 + int((amount[2] or "").ljust(2, "0"))
             if cents <= -expense.amount - returned:
                 filters.append(Transaction.amount == cents)
-        credits = credits.where(or_(*filters))
-    rows = db.execute(credits.order_by(
-        case((Transaction.amount == tracking.expected - returned, 0), else_=1),
-        Transaction.date.desc(), Transaction.id,
-    ).offset(offset).limit(limit + 1)).all()
+        compact = re.sub(r"[ ._-]+", "", term)
+        if compact.isalpha() and len(compact) >= 3:
+            filters.extend(compact_merchant(column).icontains(compact, autoescape=True) for column in merchants)
+        exact = credits.where(or_(*filters))
+        if compact.isalpha() and len(compact) >= 4 and not db.scalar(select(exact.exists())):
+            prefix = compact[:3]
+            credits = credits.where(or_(*(column.istartswith(prefix, autoescape=True) for column in merchants)))
+            similar = True
+        else:
+            credits = exact
+    rows = db.execute(credits.order_by(Transaction.date.desc(), Transaction.id).offset(offset).limit(limit + 1)).all()
     return {"rows": [{**summary(credit), "accountName": account.nickname or account.name,
-                      "description": credit.description[:160]} for credit, account in rows[:limit]],
+                      "description": credit.description[:160], "pending": credit.pending} for credit, account in rows[:limit]],
+            "similar": similar,
             "nextOffset": offset + limit if len(rows) > limit else None}
 
 
@@ -305,7 +323,7 @@ def mount_refunds(app, Database, ReadUser, WriteUser):
         tracking = db.get(RefundExpectation, (profile_id, transaction_id))
         if tracking is None or not purchase_eligible(db, expense):
             raise HTTPException(404, "Tracked purchase not found.")
-        return available_credits(db, expense, tracking, query, offset, limit)
+        return available_credits(db, expense, query, offset, limit)
 
     @app.put(path + "/matches/{credit_id}")
     def decide(profile_id: str, transaction_id: str, credit_id: str, body: RefundDecision, db: Database, user: WriteUser):

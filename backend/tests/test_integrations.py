@@ -2092,7 +2092,8 @@ async def test_pick_existing_refund_by_amount_across_accounts(runtime):
         credit = refund_row(db, owner, bank, checking.id, "Returns service", 54162, credit_date,
                             description="Processor credit")
         small_credit = refund_row(db, owner, bank, checking.id, "Other service", 1200, charge_date)
-        refund_row(db, owner, bank, checking.id, "Pending credit", 54162, charge_date, pending=True)
+        pending = refund_row(db, owner, bank, checking.id, "Pending credit", 54162,
+                             charge_date - timedelta(days=1), pending=True)
         refund_row(db, owner, bank, checking.id, "Card payment", 54162, charge_date)
         refund_row(db, other, external_bank, external_account, "Foreign profile credit", 54162, credit_date)
 
@@ -2105,11 +2106,10 @@ async def test_pick_existing_refund_by_amount_across_accounts(runtime):
         assert tracked.json()["tracking"]["candidates"] == []
         assert "merchantHint" not in tracked.json()["tracking"]
         first = (await client.get(tracking + "/credits", params={"limit": 1})).json()
-        assert first["rows"][0]["id"] == credit and first["nextOffset"] == 1
+        assert first["rows"][0]["id"] == small_credit and first["nextOffset"] == 1
         second = (await client.get(tracking + "/credits", params={"limit": 1, "offset": 1})).json()
-        assert [item["id"] for item in second["rows"]] == [small_credit]
-        assert second["nextOffset"] is None
-        for query in ("$541.62", "Returns service", "Processor credit"):
+        assert second["rows"][0]["id"] == pending and second["rows"][0]["pending"] and second["nextOffset"] == 2
+        for query in ("Returns service", "Processor credit"):
             found = (await client.get(tracking + "/credits", params={"query": query})).json()
             assert [(item["id"], item["accountName"]) for item in found["rows"]] == [(credit, "Refund account")]
         linked = await client.put(tracking + "/matches/" + credit, headers=owner[1], json={"action": "link"})
@@ -2119,9 +2119,53 @@ async def test_pick_existing_refund_by_amount_across_accounts(runtime):
             reconcile_refunds(db, owner[2], {account})
         state = (await client.get(base + credit + "/refund")).json()
         assert state["original"]["id"] == purchase
-        assert (await client.get(tracking + "/credits", params={"query":"541.62"})).json()["rows"] == []
+        remaining = (await client.get(tracking + "/credits", params={"query": "541.62"})).json()
+        assert [row["id"] for row in remaining["rows"]] == [pending]
         use_identity(client, other)
         assert (await client.get(tracking + "/credits")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_refund_picker_finds_similar_merchant_and_shows_pending_credit(runtime):
+    settings, factory = runtime
+    owner = login(runtime, "pending-refund-picker")
+    bank, account = refund_fixture(factory, owner)
+    bought, refunded = date(2026, 11, 16), date(2026, 11, 20)
+    with factory.begin() as db:
+        checking = Account(profile_id=owner[2], item_id=bank, provider_id="checking", name="Checking",
+                           kind="depository", currency="USD", balance=0)
+        db.add(checking)
+        db.flush()
+        account_id = checking.id
+        purchase = refund_row(db, owner, bank, account, "Original purchase", -108324, bought)
+        pending = refund_row(db, owner, bank, account_id, "Newegg", 54162, refunded, pending=True)
+        older = refund_row(db, owner, bank, account_id, "Other credit", 54162, bought)
+
+    url = f"/api/profiles/{owner[2]}/transactions/{purchase}/refund"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.put(url, headers=owner[1], json={"expected": 54162})).status_code == 200
+
+        async def search(term):
+            response = await client.get(url + "/credits", params={"query": term})
+            assert response.status_code == 200
+            return response.json()
+
+        for term, similar in (("Newegg", False), ("New Egg", False), ("neway", True), ("New Wave", True)):
+            result = await search(term)
+            assert result["similar"] is similar
+            assert [(row["id"], row["pending"]) for row in result["rows"]] == [(pending, True)]
+        assert [row["id"] for row in (await search("+$541.62"))["rows"]] == [pending, older]
+        assert (await client.put(url + f"/matches/{pending}", headers=owner[1],
+                                 json={"action": "link"})).status_code == 422
+
+        with factory.begin() as db:
+            db.delete(db.get(Transaction, pending))
+            posted = refund_row(db, owner, bank, account_id, "Newegg", 54162, refunded)
+        result = await search("Neway")
+        assert [(row["id"], row["pending"]) for row in result["rows"]] == [(posted, False)]
+        linked = await client.put(url + f"/matches/{posted}", headers=owner[1], json={"action": "link"})
+        assert linked.json()["tracking"]["returned"] == 54162
 
 
 @pytest.mark.asyncio
