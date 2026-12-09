@@ -104,7 +104,7 @@
                         <button type="button" class="security-link" (click)="openHolding(holding)">
                           <strong>{{ holding.symbol }}</strong>
                           @if (holding.description && holding.description !== holding.symbol) { <span>{{ holding.description }}</span> }
-                          <small>{{ holding.accountName }} · {{ holding.quantity }} units</small>
+                          <small>{{ holding.accountName }} · {{ decimal(holding.quantity) }} units</small>
                         </button>
                       </th>
                       <td role="cell">
@@ -166,7 +166,7 @@
             <h2 id="allocation-title">Allocation</h2>
             @for (group of allocation(); track group.currency) {
               <div class="allocation">
-                <p class="secondary">{{ price(group.total.toFixed(2), group.currency) }} in holdings@if (allocation().length > 1) { · {{ group.currency }} }</p>
+                <p class="secondary">{{ price(group.total, group.currency) }} in holdings@if (allocation().length > 1) { · {{ group.currency }} }</p>
                 <div class="allocation-bar" aria-hidden="true">
                   @for (part of group.parts; track part.label) { <span [style.flex-grow]="part.share" [style.background]="part.color"></span> }
                 </div>
@@ -218,7 +218,7 @@
         @else if (asset.pricing) { · {{ asset.pricing === 'manual' ? 'Manual value' : 'Market quote' }} }
       </p>
       <dl class="company-facts">
-        <div><dt>Quantity</dt><dd>{{ asset.quantity }}</dd></div>
+        <div><dt>Quantity</dt><dd>{{ decimal(asset.quantity) }}</dd></div>
         <div><dt>{{ asset.pricing === 'manual' ? 'Value per unit' : 'Price per unit' }}</dt><dd>{{ price(asset.quote, asset.currency) }}</dd></div>
         <div><dt>Market value</dt><dd>{{ price(asset.marketValue, asset.currency) }}</dd></div>
         <div><dt>Cost basis</dt><dd>{{ price(asset.costBasis, asset.currency) }}</dd></div>

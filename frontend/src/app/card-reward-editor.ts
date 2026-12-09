@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { rewardRateLabel, type CardRewards, type RewardsTerms } from './card-rewards';
-import { categoryLabel, money, type Account } from './finance';
+import { categoryLabel, formatDecimal, money, type Account } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { errorText, minor } from './workflow-tools';
@@ -172,7 +172,7 @@ export class CardRewardEditor {
     return form.categoryRates.some((rule, position) => position !== index && rule.categoryId === id);
   }
 
-  pointsBalance(value: number): string { return new Intl.NumberFormat().format(value / 100) + ' pts'; }
+  pointsBalance(value: number): string { return formatDecimal(value / 100) + ' pts'; }
 
   edit(): void {
     this.error.set('');

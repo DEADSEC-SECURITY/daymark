@@ -29,7 +29,7 @@
       <div class="holding-row">
         <span>
           <strong>{{ position.description }}</strong>
-          <small>{{ position.pricing === 'market' ? position.symbol + ' · ' : '' }}{{ position.quantity }} units
+          <small>{{ position.pricing === 'market' ? position.symbol + ' · ' : '' }}{{ decimal(position.quantity) }} units
             · {{ position.fxRateDate ? 'USD quote converted to EUR' : position.pricing === 'market' ? 'Market quote' : 'Manual value' }}
             · {{ date(position.valuationDate, true) }}
             @if (position.originalValue; as original) {

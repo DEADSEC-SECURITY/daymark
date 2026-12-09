@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyRules, categoryMatches, matchingRule, money, rememberMerchant, totals } from './finance.ts';
+import { applyRules, categoryMatches, formatDecimal, formatPrice, matchingRule, money, rememberMerchant, totals } from './finance.ts';
 import { bestCards, isCreditCard } from './card-rewards.ts';
 import { donutSlices, sankey, treemap } from './report-chart-data.ts';
 
@@ -71,6 +71,16 @@ test('cash, liabilities, and signs use integer minor units', () => {
   { cash: 1584060, cards: 86811, netWorth: 1497249 });
   assert.equal(money(-8426, true), '−$84.26');
   assert.equal(money(285000, true), '+$2,850.00');
+});
+
+test('monetary displays and fractional quantities round to at most two decimal places', () => {
+  assert.equal(formatPrice('2848.1495', 'EUR', true), '+€2,848.15');
+  assert.equal(formatPrice('-1220.7055', 'USD', true), '-$1,220.71');
+  assert.equal(formatPrice('0.0001', 'USD', true), '$0.00');
+  assert.equal(formatPrice(null, 'EUR'), '—');
+  assert.match(money(12345, false, 'KWD'), /123\.45$/);
+  assert.equal(formatDecimal('7.12682'), '7.13');
+  assert.equal(formatDecimal('7.10000'), '7.1');
 });
 
 test('cash flow ribbons balance after refunds, income reversals, or a shortfall', () => {

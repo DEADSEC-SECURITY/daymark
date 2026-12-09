@@ -92,14 +92,30 @@ export interface Profile {
   rules: Rule[];
 }
 
-export const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+export const currencyDigits = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+const decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+export const currency = priceFormatter('USD');
 const calendarDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const fullCalendarDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+export function formatDecimal(value: string | number): string {
+  return decimal.format(Number(value));
+}
+
+export function priceFormatter(code: string, signed = false): Intl.NumberFormat {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: code, ...currencyDigits, signDisplay: signed ? 'exceptZero' : 'auto',
+  });
+}
+
+export function formatPrice(value: string | number | null, code: string, signed = false): string {
+  return value === null ? '—' : priceFormatter(code, signed).format(Number(value));
+}
 
 export function money(cents: number, signed = false, code = 'USD'): string {
   const value = Math.abs(cents) / 100;
   const amount = code === 'USD' ? currency.format(value) : /^[A-Z]{3}$/.test(code)
-    ? new Intl.NumberFormat('en-US', { style: 'currency', currency: code }).format(value)
+    ? formatPrice(value, code)
     : value.toFixed(2) + ' ' + code;
   if (cents < 0) return '−' + amount;
   return signed && cents > 0 ? '+' + amount : amount;
