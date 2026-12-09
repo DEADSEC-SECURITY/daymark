@@ -48,7 +48,6 @@ export default class Investments {
   readonly store = inject(PreviewStore);
   readonly account = signal('');
   readonly range = signal(90);
-  readonly chartCurrency = signal('');
   readonly activeHolding = signal<Holding | null>(null);
   readonly company = signal<CompanyResult | null>(null);
   readonly companyLoading = signal(false);
@@ -59,22 +58,22 @@ export default class Investments {
     const display = this.data()?.display;
     return display?.currency === this.store.primaryCurrency() ? display : null;
   });
-  readonly series = computed(() => {
+  readonly histories = computed(() => {
     const display = this.primary();
-    return display?.history.length ? {[display.currency]: display.history} : this.data()?.history ?? {};
+    const history = display?.history.length ? {[display.currency]: display.history} : this.data()?.history ?? {};
+    const days = this.range();
+    return Object.entries(history).sort(([a], [b]) => a.localeCompare(b)).flatMap(([currency, points]) => {
+      const latest = points.at(-1);
+      if (!latest) return [];
+      const cutoff = new Date(latest.date);
+      cutoff.setUTCDate(cutoff.getUTCDate() - days);
+      const inRange = points.filter(point => point.date >= cutoff.toISOString().slice(0, 10));
+      return [{currency, latest, points: inRange, change: latest.balance - inRange[0].balance}];
+    });
   });
-  readonly currencies = computed(() => Object.keys(this.series()).sort());
-  readonly currency = computed(() => this.currencies().includes(this.chartCurrency()) ? this.chartCurrency() : this.currencies()[0] ?? 'USD');
-  readonly history = computed(() => {
-    const points = this.series()[this.currency()] ?? [];
-    if (!points.length) return [];
-    const cutoff = new Date(points[points.length - 1].date);
-    cutoff.setUTCDate(cutoff.getUTCDate() - this.range());
-    return points.filter(point => point.date >= cutoff.toISOString().slice(0, 10));
-  });
-  readonly change = computed(() => {
-    const points = this.history();
-    return points.length > 1 ? points[points.length - 1].balance - points[0].balance : 0;
+  readonly hasUnconvertedHistory = computed(() => {
+    const target = this.store.primaryCurrency();
+    return target && this.histories().some(series => series.currency !== target);
   });
   /** Positive holdings per currency, merged by symbol: the six largest, then the rest as Other. */
   readonly allocation = computed(() => {

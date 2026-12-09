@@ -4,6 +4,7 @@ import { dayLabel } from './workflow-tools';
 
 const width = 1000;
 const height = 184;
+let nextChartId = 0;
 const historyOffsets = [182500, 170400, 159000, 151000, 139300, 132200, 137400, 142000,
   126000, 116500, 112000, 113500, 102000, 101500, 87000, 84000, 87200, 67000, 51000,
   48800, 53000, 36200, 18000, 0];
@@ -22,7 +23,7 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
         <svg viewBox="0 0 1000 184" preserveAspectRatio="none" role="img"
           [attr.aria-label]="label() + ' ends at ' + money(history()?.at(-1)?.balance ?? netWorth(), false, currency())">
           <defs>
-            <linearGradient id="worth-fill" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient [attr.id]="fillId" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stop-color="#489775" stop-opacity=".26" />
               <stop offset="1" stop-color="#489775" stop-opacity=".035" />
             </linearGradient>
@@ -30,7 +31,7 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
           @for (tick of plot().ticks; track tick.value) {
             <line x1="0" x2="1000" [attr.y1]="tick.y" [attr.y2]="tick.y" class="chart-grid" vector-effect="non-scaling-stroke"/>
           }
-          <path [attr.d]="plot().line + ' L1000 184 L0 184 Z'" fill="url(#worth-fill)" />
+          <path [attr.d]="plot().line + ' L1000 184 L0 184 Z'" [attr.fill]="'url(#' + fillId + ')'" />
           <path [attr.d]="plot().line" fill="none" class="chart-line" vector-effect="non-scaling-stroke"/>
           @if (hovered() !== null) {
             <line [attr.x1]="point().x" [attr.x2]="point().x" y1="0" y2="184" class="chart-cursor" vector-effect="non-scaling-stroke"/>
@@ -48,6 +49,7 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
   `,
 })
 export class NetWorthChart {
+  readonly fillId = 'worth-fill-' + nextChartId++;
   readonly netWorth = input.required<number>();
   readonly range = input.required<number>();
   readonly history = input<{date: string; balance: number}[] | null>(null);
