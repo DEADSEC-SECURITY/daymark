@@ -63,9 +63,6 @@ export default class Reports {
   readonly loading = signal(false);
   readonly error = signal('');
   private revision = 0;
-  readonly currencies = computed(() => [...new Set([this.filters().currency, ...(this.report()?.currencies ?? []),
-    ...this.store.profile().accounts.map(account => account.currency ?? 'USD'),
-    ...(this.store.primaryCurrency() ? [this.store.primaryCurrency()!] : [])])].sort());
   readonly visibleTotal = computed(() => this.report()?.current[this.selectedFlow() ?? 'net'] ?? 0);
   readonly previousTotal = computed(() => this.report()?.previous[this.selectedFlow() ?? 'net'] ?? 0);
   readonly savingsRate = computed(() => {
@@ -93,7 +90,7 @@ export default class Reports {
   constructor() {
     effect(() => {
       this.store.activeId();
-      this.store.primaryCurrency();
+      this.store.configuredCurrency();
       untracked(() => {
         this.answer.set(null);
         this.editor.set(null);
@@ -172,8 +169,7 @@ export default class Reports {
       if (!(days >= 0 && days <= 730) || filters.start < '1900-01-01' || filters.end > '2200-12-31') {
         throw new Error('Choose a date range of up to two years.');
       }
-      const primary = this.store.primaryCurrency();
-      const body = primary ? {...filters, currency: primary, convert_currency: true} : filters;
+      const body = {...filters, currency: this.store.configuredCurrency(), convert_currency: true};
       const value = this.store.live ? await this.store.api.profile<Report>(profile, 'POST', '/reports/query', body)
         : sampleReport(this.store.profile(), filters);
       if (request === this.revision && profile === this.store.activeId()) {

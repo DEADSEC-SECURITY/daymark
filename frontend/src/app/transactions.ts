@@ -5,8 +5,9 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CategorySymbol } from './category-symbol';
 import { Icon } from './icon';
-import { categoryLabel, categoryMatches, dateLabel, money, monthName, type Profile, type RefundBadge, type Transaction } from './finance';
+import { canTrackReimbursement, categoryLabel, categoryMatches, dateLabel, money, monthName, type Profile, type RefundBadge, type Transaction } from './finance';
 import { ManualAmountEditor } from './manual-account';
+import { ReimbursementDialog } from './reimbursement-dialog';
 import { PreviewStore } from './preview-store';
 import { TransactionNotes } from './transaction-notes';
 import { TransactionEditor } from './transaction-editor';
@@ -23,10 +24,15 @@ function validMonth(value: string): boolean {
 
 @Component({
   selector: 'daymark-transactions',
-  imports: [FormSelect, CategorySymbol, ManualAmountEditor, Modal, NgTemplateOutlet, PageTitle, TransactionTable, TransactionNotes, TransactionEditor, TransactionRefund, RouterLink, Icon],
+  imports: [FormSelect, CategorySymbol, ManualAmountEditor, Modal, NgTemplateOutlet, PageTitle, ReimbursementDialog, TransactionTable, TransactionNotes, TransactionEditor, TransactionRefund, RouterLink, Icon],
   template: `
     <daymark-page-title title="Transactions" [context]="context()">
-      @if (store.live && store.isOwner()) { <a class="button" routerLink="/review"><svg lucideIcon="review"></svg>Review inbox</a> }
+      @if (store.live && store.isOwner()) {
+        <div class="inline-actions">
+          <button type="button" class="button" (click)="showReimbursements()">Reimbursements</button>
+          <a class="button" routerLink="/review"><svg lucideIcon="review"></svg>Review inbox</a>
+        </div>
+      }
     </daymark-page-title>
     <div class="filters" aria-label="Transaction filters">
       <label class="search-field">
@@ -92,8 +98,19 @@ function validMonth(value: string): boolean {
             }
           </header>
         }
+        @if (selectingPurchases()) {
+          <div class="reimbursement-selection">
+            <span class="secondary" role="status">{{ selectedPurchases().size ? selectedPurchases().size + ' selected' : 'Select purchases in the same currency.' }}</span>
+            <div class="inline-actions">
+              <button type="button" class="button" (click)="endPurchaseSelection()">Cancel selection</button>
+              <button type="button" class="button primary" [disabled]="!selectedPurchases().size" (click)="trackSelectedPurchases()">Track reimbursement</button>
+            </div>
+          </div>
+          @if (selectionError()) { <p class="form-error" role="alert">{{ selectionError() }}</p> }
+        }
         <daymark-transaction-table [profile]="store.profile()" [rows]="filtered()" [selected]="row?.id ?? null"
-          [grouped]="true" (picked)="pick($event)" />
+          [grouped]="true" [selectingPurchases]="selectingPurchases()" [selectedPurchases]="selectedPurchaseIds()"
+          (purchaseToggled)="togglePurchase($event)" (picked)="pick($event)" />
         @if (pageError()) { <p class="form-error" role="alert">{{ pageError() }}</p> }
         @if (selection() && linkedError()) { <p class="form-error" role="alert">{{ linkedError() }}</p> }
         @if (loading()) { <p class="secondary" role="status">Loading transactions…</p> }
@@ -130,6 +147,11 @@ function validMonth(value: string): boolean {
     @if (amountEdit(); as entry) {
       <daymark-manual-amount-editor [row]="entry" (closed)="amountEdit.set(null)" (saved)="amountSaved($event)" />
     }
+    @if (reimbursementDialog(); as dialog) {
+      <daymark-reimbursement-dialog [purchases]="dialog.purchases" [initialGroup]="dialog.group"
+        (closed)="reimbursementDialog.set(null)" (selecting)="beginPurchaseSelection()"
+        (changed)="refreshReimbursements()" (opened)="reimbursementDialog.set(null); openRelated($event)" />
+    }
     @if (!row && status()) { <p class="change-status" role="status">{{ status() }}</p> }
     <ng-template #detailContent>
       @if (detail(); as row) {
@@ -149,8 +171,15 @@ function validMonth(value: string): boolean {
             }
             <span class="pill">{{ row.pending ? 'Pending' : 'Posted' }}</span>
           </p>
-          @if (store.live && store.isOwner() && !row.pending && !row.transfer && row.amount) {
+          @if (store.live && store.isOwner() && !row.reimbursement && !row.pending && !row.transfer && row.amount) {
             <daymark-transaction-refund [row]="row" (opened)="openRelated($event)" (changed)="updateRefunds($event)" />
+          }
+          @if (store.live && store.isOwner()) {
+            @if (row.reimbursement; as link) {
+              <button type="button" class="text-action reimbursement-detail-action" (click)="showReimbursements(link.id)">View reimbursement</button>
+            } @else if (canTrackReimbursement(row, store.profile().categories)) {
+              <button type="button" class="text-action reimbursement-detail-action" (click)="trackPurchases([row])">Track reimbursement</button>
+            }
           }
           <dl class="detail-facts">
             <div><dt>Category</dt><dd>
@@ -220,6 +249,12 @@ function validMonth(value: string): boolean {
 })
 export default class Transactions {
   readonly amountEdit = signal<Transaction | null>(null);
+  readonly reimbursementDialog = signal<{group: string | null; purchases: Transaction[]} | null>(null);
+  readonly selectingPurchases = signal(false);
+  readonly selectedPurchases = signal<ReadonlyMap<string, Transaction>>(new Map());
+  readonly selectedPurchaseIds = computed(() => new Set(this.selectedPurchases().keys()));
+  readonly selectionError = signal('');
+  readonly canTrackReimbursement = canTrackReimbursement;
   readonly store = inject(PreviewStore);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -328,6 +363,8 @@ export default class Transactions {
       const id = this.store.profile().id;
       if (id === this.profileId) return;
       this.profileId = id;
+      this.reimbursementDialog.set(null);
+      this.endPurchaseSelection();
       this.query.set('');
       this.account.set('');
       this.category.set('');
@@ -452,6 +489,47 @@ export default class Transactions {
   amountSaved(row: Omit<Transaction, 'icon'>): void {
     this.amountEdit.set(null);
     this.updateRow(row);
+  }
+
+  showReimbursements(group: string | null = null): void {
+    this.reimbursementDialog.set({group, purchases: []});
+  }
+
+  beginPurchaseSelection(): void {
+    this.reimbursementDialog.set(null);
+    this.pick(null);
+    this.endPurchaseSelection();
+    this.selectingPurchases.set(true);
+  }
+
+  endPurchaseSelection(): void {
+    this.selectingPurchases.set(false);
+    this.selectedPurchases.set(new Map());
+    this.selectionError.set('');
+  }
+
+  togglePurchase(row: Transaction): void {
+    const selected = new Map(this.selectedPurchases());
+    if (!selected.delete(row.id)) selected.set(row.id, row);
+    this.selectedPurchases.set(selected);
+    this.selectionError.set('');
+  }
+
+  trackSelectedPurchases(): void {
+    const rows = [...this.selectedPurchases().values()];
+    if (rows.length > 50) this.selectionError.set('Choose up to 50 purchases per reimbursement.');
+    else if (new Set(rows.map(row => row.currency)).size > 1) this.selectionError.set('Choose purchases in the same currency.');
+    else if (rows.length) this.trackPurchases(rows);
+  }
+
+  trackPurchases(purchases: Transaction[]): void {
+    this.reimbursementDialog.set({group: null, purchases});
+  }
+
+  refreshReimbursements(): void {
+    this.endPurchaseSelection();
+    this.linkedRow.set(null);
+    void this.loadHistory();
   }
 
   updateRefunds(badges: Record<string, RefundBadge | null>): void {

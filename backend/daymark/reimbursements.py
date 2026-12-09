@@ -1,0 +1,217 @@
+from collections import defaultdict
+from uuid import UUID
+
+from fastapi import HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import raiseload
+
+from .db import Account, DebtPerson, Reimbursement, ReimbursementTransaction, RefundExpectation, RefundMatch, Transaction
+from .debt_people import name_match, person_name
+from .ledger import normalize
+from .refunds import purchase_eligible, summary
+from .security import lock_owned_profile, require_profile
+
+
+class ReimbursementInput(BaseModel):
+    purchases: list[UUID] = Field(min_length=1, max_length=50)
+    person_id: UUID | None = None
+    person_name: str = Field(default="", max_length=100)
+    expected: int | None = Field(default=None, strict=True, gt=0, le=999_999_999_999)
+
+
+def ledger_reimbursements(db, profile_id, rows):
+    if not rows:
+        return {}
+    return {transaction_id: {"id": group, "role": role} for transaction_id, group, role in db.execute(
+        select(ReimbursementTransaction.transaction_id, ReimbursementTransaction.reimbursement_id,
+               ReimbursementTransaction.role).where(
+            ReimbursementTransaction.profile_id == profile_id,
+            ReimbursementTransaction.transaction_id.in_([row.id for row in rows]),
+        ))}
+
+
+def recorded_rows(db, profile_id, group_ids):
+    if not group_ids:
+        return {}
+    result = defaultdict(list)
+    tx_link = and_(Transaction.profile_id == ReimbursementTransaction.profile_id,
+                   Transaction.id == ReimbursementTransaction.transaction_id)
+    for link, row in db.execute(select(ReimbursementTransaction, Transaction).join(Transaction, tx_link)
+            .options(raiseload(Transaction.splits)).where(
+                ReimbursementTransaction.profile_id == profile_id,
+                ReimbursementTransaction.reimbursement_id.in_(group_ids),
+            ).order_by(Transaction.date, Transaction.id)):
+        result[link.reimbursement_id].append((link.role, row))
+    return result
+
+
+def reimbursement_json(group, person, rows):
+    purchases = [summary(row) for role, row in rows if role == "purchase"]
+    payments = [{**summary(row), "pending": row.pending} for role, row in rows if role == "payment"]
+    received = sum(row["amount"] for row in payments if not row["pending"] and row["amount"] > 0
+                   and row["currency"] == group.currency)
+    return {"id": group.id, "person": person.name, "currency": group.currency,
+            "expected": group.expected, "received": received, "remaining": max(0, group.expected - received),
+            "purchases": purchases, "payments": payments}
+
+
+def get_group(db, profile_id, group_id):
+    group = db.get(Reimbursement, (profile_id, str(group_id)))
+    if group is None:
+        raise HTTPException(404, "Reimbursement not found.")
+    return group
+
+
+def group_data(db, group):
+    person = db.get(DebtPerson, (group.profile_id, group.person_id))
+    rows = recorded_rows(db, group.profile_id, [group.id]).get(group.id, [])
+    return reimbursement_json(group, person, rows)
+
+
+def validate_reimbursed_purchase_amount(db, entry, amount):
+    link = db.get(ReimbursementTransaction, (entry.profile_id, entry.id))
+    if link is None or link.role != "purchase":
+        return
+    group = get_group(db, entry.profile_id, link.reimbursement_id)
+    rows = recorded_rows(db, entry.profile_id, [group.id]).get(group.id, [])
+    total = -amount + sum(-row.amount for role, row in rows if role == "purchase" and row.id != entry.id)
+    if total < group.expected:
+        raise HTTPException(422, "Adjust the reimbursement before reducing the purchase total below the amount expected.")
+
+
+def candidate_credits(db, group, data, query):
+    if not data["purchases"] or not data["remaining"]:
+        return []
+    source = Transaction
+    blocked = select(ReimbursementTransaction.transaction_id).where(ReimbursementTransaction.profile_id == group.profile_id)
+    refunded = select(RefundMatch.credit_id).where(RefundMatch.profile_id == group.profile_id, RefundMatch.state != "dismissed")
+    credits = select(source, Account).join(Account, and_(source.profile_id == Account.profile_id, source.account_id == Account.id))
+    credits = credits.options(raiseload(source.splits)).where(
+        source.profile_id == group.profile_id, source.currency == group.currency, source.amount > 0,
+        source.pending.is_(False), source.id.not_in(blocked), source.id.not_in(refunded),
+        source.date >= min(row["date"] for row in data["purchases"]),
+    )
+    target = data["remaining"]
+    if query:
+        filters = [field.icontains(query, autoescape=True) for field in
+                   (source.merchant, source.merchant_override, source.description, Account.name, Account.nickname)]
+        number = query.lstrip("+$").replace(",", "")
+        whole, dot, fraction = number.partition(".")
+        if whole.isascii() and whole.isdigit() and len(whole) <= 10 and (
+                not dot or (fraction.isascii() and fraction.isdigit() and len(fraction) <= 2)):
+            filters.append(source.amount == int(whole) * 100 + int(fraction.ljust(2, "0")))
+        credits = credits.where(or_(*filters)).order_by(source.date.desc(), source.id)
+    else:
+        tolerance = min(1000, max(25, target // 20))
+        credits = credits.where(source.amount.between(target - tolerance, target + tolerance)).order_by(
+            func.abs(source.amount - target), source.date.desc(), source.id)
+    rows = db.execute(credits.limit(30)).all()
+    if not query:
+        name = normalize(data["person"])
+        rows.sort(key=lambda pair: not (name and name in normalize(pair[0].merchant + " " + pair[0].description)))
+    return [{**summary(row), "accountName": account.nickname or account.name, "description": row.description[:160]}
+            for row, account in rows[:30 if query else 8]]
+
+
+def mount_reimbursements(app, Database, ReadUser, WriteUser):
+    prefix = "/api/profiles/{profile_id}/reimbursements"
+
+    @app.get(prefix)
+    def list_groups(profile_id: str, db: Database, user: ReadUser):
+        require_profile(db, user, profile_id, owner=True)
+        groups = db.execute(select(Reimbursement, DebtPerson).join(DebtPerson, and_(
+            Reimbursement.profile_id == DebtPerson.profile_id, Reimbursement.person_id == DebtPerson.id,
+        )).where(Reimbursement.profile_id == profile_id).order_by(Reimbursement.created_at.desc(), Reimbursement.id)).all()
+        rows = recorded_rows(db, profile_id, [group.id for group, _ in groups])
+        return [reimbursement_json(group, person, rows.get(group.id, [])) for group, person in groups]
+
+    @app.put(prefix + "/{group_id}", status_code=201)
+    def create(profile_id: str, group_id: UUID, body: ReimbursementInput, db: Database, user: WriteUser):
+        lock_owned_profile(db, user, profile_id)
+        group = db.get(Reimbursement, (profile_id, str(group_id)))
+        if group is not None:
+            return group_data(db, group)
+        ids = {str(key) for key in body.purchases}
+        purchases = db.scalars(select(Transaction).options(raiseload(Transaction.splits)).where(
+            Transaction.profile_id == profile_id, Transaction.id.in_(ids),
+        )).all()
+        if len(purchases) != len(ids) or any(not purchase_eligible(db, row) for row in purchases):
+            raise HTTPException(422, "Choose posted purchases from this profile.")
+        if len({row.currency for row in purchases}) != 1:
+            raise HTTPException(422, "Choose purchases in the same currency.")
+        if db.scalar(select(ReimbursementTransaction.transaction_id).where(
+                ReimbursementTransaction.profile_id == profile_id, ReimbursementTransaction.transaction_id.in_(ids)).limit(1)):
+            raise HTTPException(409, "A selected purchase is already on a reimbursement.")
+        if db.scalar(select(RefundExpectation.expense_id).where(
+                RefundExpectation.profile_id == profile_id, RefundExpectation.expense_id.in_(ids)).limit(1)):
+            raise HTTPException(409, "A selected purchase is already tracked as a refund.")
+        total = -sum(row.amount for row in purchases)
+        expected = body.expected or total
+        if expected > total:
+            raise HTTPException(422, "Enter an expected amount up to the purchase total.")
+        if body.person_id:
+            person = db.get(DebtPerson, (profile_id, str(body.person_id)))
+            if person is None:
+                raise HTTPException(404, "Person not found.")
+        else:
+            person = name_match(db, profile_id, body.person_name)
+            if person is None:
+                person = DebtPerson(profile_id=profile_id, name=body.person_name.strip(), normalized=person_name(body.person_name))
+                db.add(person)
+                db.flush()
+        group = Reimbursement(profile_id=profile_id, id=str(group_id), person_id=person.id,
+                              currency=purchases[0].currency, expected=expected)
+        db.add(group)
+        db.flush()
+        db.add_all(ReimbursementTransaction(profile_id=profile_id, reimbursement_id=group.id,
+                                           transaction_id=key, role="purchase") for key in ids)
+        db.commit()
+        return group_data(db, group)
+
+    @app.get(prefix + "/{group_id}")
+    def read(profile_id: str, group_id: UUID, db: Database, user: ReadUser, query: str = Query("", max_length=120)):
+        require_profile(db, user, profile_id, owner=True)
+        group = get_group(db, profile_id, group_id)
+        data = group_data(db, group)
+        return {**data, "candidates": candidate_credits(db, group, data, query.strip())}
+
+    @app.put(prefix + "/{group_id}/payments/{transaction_id}", status_code=204)
+    def link_payment(profile_id: str, group_id: UUID, transaction_id: UUID, db: Database, user: WriteUser):
+        lock_owned_profile(db, user, profile_id)
+        group = get_group(db, profile_id, group_id)
+        key = str(transaction_id)
+        linked = db.get(ReimbursementTransaction, (profile_id, key))
+        if linked is not None:
+            if linked.role == "payment" and linked.reimbursement_id == group.id:
+                return
+            raise HTTPException(409, "This transaction already belongs to a reimbursement.")
+        data = group_data(db, group)
+        credit = db.scalar(select(Transaction).options(raiseload(Transaction.splits)).where(
+            Transaction.profile_id == profile_id, Transaction.id == key, Transaction.amount > 0,
+            Transaction.currency == group.currency, Transaction.pending.is_(False),
+        ))
+        if credit is None or not data["remaining"] or not data["purchases"] or credit.date < min(
+                purchase["date"] for purchase in data["purchases"]):
+            raise HTTPException(422, "Choose a posted incoming payment in the reimbursement currency.")
+        if db.scalar(select(RefundMatch.credit_id).where(RefundMatch.profile_id == profile_id,
+                                                        RefundMatch.credit_id == key, RefundMatch.state != "dismissed")):
+            raise HTTPException(409, "This payment is already linked to a refund.")
+        db.add(ReimbursementTransaction(profile_id=profile_id, reimbursement_id=group.id,
+                                        transaction_id=key, role="payment"))
+        db.commit()
+
+    @app.delete(prefix + "/{group_id}/payments/{transaction_id}", status_code=204)
+    def unlink_payment(profile_id: str, group_id: UUID, transaction_id: UUID, db: Database, user: WriteUser):
+        lock_owned_profile(db, user, profile_id)
+        group = get_group(db, profile_id, group_id)
+        link = db.get(ReimbursementTransaction, (profile_id, str(transaction_id)))
+        if link and link.reimbursement_id == group.id and link.role == "payment":
+            db.delete(link)
+            db.commit()
+
+    @app.delete(prefix + "/{group_id}", status_code=204)
+    def stop(profile_id: str, group_id: UUID, db: Database, user: WriteUser):
+        lock_owned_profile(db, user, profile_id)
+        db.delete(get_group(db, profile_id, group_id))
+        db.commit()

@@ -56,44 +56,36 @@ export default class Investments {
   readonly data = this.detail.data;
   readonly primary = computed(() => {
     const display = this.data()?.display;
-    return display?.currency === this.store.primaryCurrency() ? display : null;
+    return display?.currency === this.store.configuredCurrency() ? display : null;
   });
-  readonly histories = computed(() => {
+  readonly history = computed(() => {
     const display = this.primary();
-    const history = display?.history.length ? {[display.currency]: display.history} : this.data()?.history ?? {};
-    const days = this.range();
-    return Object.entries(history).sort(([a], [b]) => a.localeCompare(b)).flatMap(([currency, points]) => {
-      const latest = points.at(-1);
-      if (!latest) return [];
-      const cutoff = new Date(latest.date);
-      cutoff.setUTCDate(cutoff.getUTCDate() - days);
-      const inRange = points.filter(point => point.date >= cutoff.toISOString().slice(0, 10));
-      return [{currency, latest, points: inRange, change: latest.balance - inRange[0].balance}];
-    });
+    const latest = display?.history.at(-1);
+    if (!display || !latest) return null;
+    const cutoff = new Date(latest.date);
+    cutoff.setUTCDate(cutoff.getUTCDate() - this.range());
+    const points = display.history.filter(point => point.date >= cutoff.toISOString().slice(0, 10));
+    return {currency: display.currency, latest, points, change: latest.balance - points[0].balance};
   });
-  readonly hasUnconvertedHistory = computed(() => {
-    const target = this.store.primaryCurrency();
-    return target && this.histories().some(series => series.currency !== target);
-  });
-  /** Positive holdings per currency, merged by symbol: the six largest, then the rest as Other. */
+  readonly positiveHoldings = computed(() => (this.data()?.holdings ?? []).filter(row => Number(row.marketValue) > 0));
+  /** Positive holdings in the primary currency, grouped by currency and symbol across accounts. */
   readonly allocation = computed(() => {
-    const groups = new Map<string, Map<string, number>>();
-    for (const holding of this.data()?.holdings ?? []) {
-      const display = this.displayHolding(holding);
-      const value = Number(display.marketValue);
-      if (!(value > 0)) continue;
-      const symbols = groups.get(display.currency) ?? new Map<string, number>();
-      symbols.set(holding.symbol, (symbols.get(holding.symbol) ?? 0) + value);
-      groups.set(display.currency, symbols);
+    const currency = this.store.configuredCurrency();
+    const symbols = new Map<string, {label: string; value: number}>();
+    for (const holding of this.positiveHoldings()) {
+      const display = holding.display;
+      if (!display || display.currency !== currency || display.marketValue === null) return null;
+      const key = holding.symbol + '/' + (holding.marketUnit ?? holding.currency);
+      const value = (symbols.get(key)?.value ?? 0) + Number(display.marketValue);
+      symbols.set(key, {label: holding.symbol, value});
     }
-    return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([currency, symbols]) => {
-      const ranked = [...symbols].sort((a, b) => b[1] - a[1]);
-      const total = ranked.reduce((sum, [, value]) => sum + value, 0);
-      const rest = ranked.slice(6).reduce((sum, [, value]) => sum + value, 0);
-      const parts = [...ranked.slice(0, 6), ...(rest ? [['Other', rest] as [string, number]] : [])]
-        .map(([label, value], index) => ({label, share: value / total * 100, color: allocationColors[index]}));
-      return {currency, total, parts};
-    });
+    const ranked = [...symbols.values()].sort((a, b) => b.value - a.value);
+    const total = ranked.reduce((sum, row) => sum + row.value, 0);
+    if (!(total > 0)) return null;
+    const rest = ranked.slice(6).reduce((sum, row) => sum + row.value, 0);
+    const parts = [...ranked.slice(0, 6), ...(rest ? [{label: 'Other', value: rest}] : [])]
+      .map(({label, value}, index) => ({label, share: value / total * 100, color: allocationColors[index]}));
+    return {currency, total, parts};
   });
   readonly charts = [{label: '1M', days: 30}, {label: '3M', days: 90}, {label: '1Y', days: 365}];
   readonly date = dateLabel;
@@ -106,7 +98,7 @@ export default class Investments {
   constructor() {
     effect(() => {
       const profile = this.store.activeId();
-      this.store.primaryCurrency();
+      this.store.configuredCurrency();
       const owner = this.store.isOwner();
       this.store.bankStatus().find(item => item.environment === 'ibkr')?.lastImportAt;
       untracked(() => {
@@ -156,9 +148,9 @@ export default class Investments {
 
   /** A holding's share of the positive holdings in its own currency, as a percentage. */
   shareOf(holding: Holding): number | null {
-    const display = this.displayHolding(holding);
-    const total = this.allocation().find(group => group.currency === display.currency)?.total ?? 0;
-    const value = Number(display.marketValue);
+    const allocation = this.allocation();
+    const total = allocation?.total ?? 0;
+    const value = holding.display?.currency === allocation?.currency ? Number(holding.display?.marketValue) : 0;
     return value > 0 && total > 0 ? value / total * 100 : null;
   }
 

@@ -20,6 +20,7 @@ export class PreviewStore {
   readonly profileEntries = computed<ProfileEntry[]>(() => this.live ? this.api.session()?.profiles ?? [] :
     this.data().map(({ id, name }) => ({ id, name, owner: id === 'tony' })));
   readonly currencyDisplay = computed(() => this.api.session()?.currencyDisplay ?? null);
+  readonly configuredCurrency = computed(() => this.currencyDisplay()?.currency ?? 'USD');
   readonly primaryCurrency = computed(() => {
     const display = this.currencyDisplay();
     return display?.enabled ? display.currency : null;

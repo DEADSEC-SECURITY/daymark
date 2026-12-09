@@ -54,16 +54,17 @@ def converted_total(values, rates, base):
     return int(amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def combined_net_worth(db, profile_id, today, native_history, base, *, convert_single=False):
+def combined_net_worth(db, profile_id, today, native_history, base):
     assets, liabilities = defaultdict(int), defaultdict(int)
     currencies = set()
-    for currency, kind, balance in db.execute(select(Account.currency, Account.kind, Account.balance).where(
+    accounts = db.execute(select(Account.id, Account.currency, Account.kind, Account.balance).where(
         Account.profile_id == profile_id, Account.balance.is_not(None),
-    )):
+    )).all()
+    for _, currency, kind, balance in accounts:
         currencies.add(currency)
         group = liabilities if kind in {"credit", "loan"} else assets
         group[currency] += balance
-    if not currencies or (len(currencies) == 1 and (not convert_single or base in currencies)):
+    if not currencies or currencies == {base}:
         return None
 
     rate_currencies = currencies | {base}
@@ -74,6 +75,8 @@ def combined_net_worth(db, profile_id, today, native_history, base, *, convert_s
     rate_date, rates = current
     cash = converted_total(assets, rates, base)
     cards = converted_total(liabilities, rates, base)
+    account_balances = {key: converted_total({currency: balance}, rates, base)
+                        for key, currency, _, balance in accounts}
 
     changes = defaultdict(dict)
     for currency in currencies:
@@ -87,7 +90,7 @@ def combined_net_worth(db, profile_id, today, native_history, base, *, convert_s
             if reference:
                 points.append({"date": day, "balance": converted_total(balances, reference[1], base)})
     return {"currency": base, "cash": cash, "cards": cards, "netWorth": cash - cards,
-            "rateDate": rate_date, "history": points}
+            "rateDate": rate_date, "history": points, "accountBalances": account_balances}
 
 
 def mount_overview_routes(app, Database, ReadUser):
@@ -103,7 +106,7 @@ def mount_overview_routes(app, Database, ReadUser):
                       for event in events]
         result = {"history": native_history,
                   "combined": combined_net_worth(db, profile_id, today, native_history,
-                                                 user.primary_currency, convert_single=conversion is not None),
+                                                 user.primary_currency),
                   "events": events, "review": None}
         if profile.owner_id == user.id:
             conditions = (Transaction.profile_id == profile_id, needs_review_condition())

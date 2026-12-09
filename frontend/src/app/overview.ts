@@ -20,7 +20,7 @@ const liabilityColors = ['#a2632d', '#d6a273', '#e6c9ae'];
 
 interface Point { date: string; balance: number }
 interface Balance { currency: string; cash: number; cards: number; netWorth: number }
-interface CombinedNetWorth extends Balance { rateDate: string; history: Point[] }
+interface CombinedNetWorth extends Balance { rateDate: string; history: Point[]; accountBalances: Record<string, number> }
 interface OverviewData { history: Record<string, Point[]>; combined: CombinedNetWorth | null; events: (RecurringEvent & {displayValue?: DisplayValue | null})[];
   review: { count: number; rows: Omit<Transaction, 'icon'>[] } | null }
 
@@ -40,13 +40,13 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
           <header class="overview-worth-head">
             <div class="hero-metric metric">
               <h2 id="worth-title">Net worth</h2>
-              @if (headline(); as total) {
+              @if (worth(); as total) {
                 <ng-container [ngTemplateOutlet]="worthMetric" [ngTemplateOutletContext]="{$implicit: total}" />
                 @if (balances().length > 1) { <span class="secondary">All accounts · {{ total.balance.currency }}</span> }
               }
             </div>
             <div class="overview-controls">
-              @if (!waitingForRates() && worthViews().length) {
+              @if (worth()) {
                 <div class="segments" role="group" aria-label="Net worth history range">
                   @for (option of ranges; track option.value) {
                     <button type="button" [attr.aria-pressed]="range() === option.value" (click)="range.set(option.value)">{{ option.label }}</button>
@@ -55,24 +55,13 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
               }
             </div>
           </header>
-          @if (waitingForRates()) {
-            <p class="empty" role="status">Loading combined net worth…</p>
-          } @else if (worthViews().length) {
-            @if (allAccountsTotal(); as estimate) {
+          @if (worth(); as view) {
+            @let row = view.balance;
+            @if (combined(); as estimate) {
               <p class="secondary overview-fx">Estimated using <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"
                 target="_blank" rel="noopener noreferrer">ECB exchange rates</a> for {{ date(estimate.rateDate) }}.</p>
-            } @else if (!insights.loading() && (balances().length > 1 || (store.primaryCurrency() && hasUnconvertedBalance()))) {
-              <p class="secondary overview-fx">Combined net worth is unavailable. Showing original currencies.</p>
             }
-            @for (view of worthViews(); track view.balance.currency) {
-              @let row = view.balance;
-              <div class="worth-series" [class.worth-series-native]="worthViews().length > 1">
-                @if (worthViews().length > 1) {
-                  <div class="hero-metric metric">
-                    <h3>{{ row.currency }}</h3>
-                    <ng-container [ngTemplateOutlet]="worthMetric" [ngTemplateOutletContext]="{$implicit: view}" />
-                  </div>
-                }
+            <div class="worth-series">
                 @if (!store.live || view.points.length > 1) {
                   <daymark-net-worth-chart [label]="'Net worth in ' + row.currency" [netWorth]="row.netWorth" [range]="range() || 12"
                     [history]="store.live ? view.points : null" [currency]="row.currency" />
@@ -100,8 +89,10 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
                     </div>
                   }
                 </div>
-              </div>
-            }
+            </div>
+          } @else if (balances().length) {
+            @if (insights.loading()) { <p class="empty" role="status">Loading net worth…</p> }
+            @else { <p class="empty">Net worth in {{ store.configuredCurrency() }} needs an exchange rate for each account currency.</p> }
           } @else { <p class="empty">Balances will appear after the first bank sync.</p> }
         </section>
         <section class="panel overview-transactions" aria-labelledby="recent-title">
@@ -188,9 +179,6 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
   styles: `
     .overview-fx { margin-top: 8px; font-size: .88rem; }
     .overview-fx a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
-    .worth-series-native { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
-    .worth-series-native h3 { color: var(--muted); font-size: .87rem; }
-    .overview-worth .worth-series-native .hero-metric strong { font-size: clamp(1.25rem, 2vw, 1.75rem); }
   `,
 })
 export default class Overview {
@@ -208,38 +196,26 @@ export default class Overview {
     const currencies = [...new Set(accounts.map(account => account.currency ?? 'USD'))];
     return currencies.map(currency => ({currency, ...totals(accounts.filter(account => (account.currency ?? 'USD') === currency))}));
   });
-  readonly allAccountsTotal = computed(() => {
-    const display = this.store.currencyDisplay();
+  readonly combined = computed(() => {
     const combined = this.insights.data()?.combined;
-    return (display?.enabled || this.balances().length > 1) && combined?.currency === display?.currency ? combined : null;
+    return combined?.currency === this.store.configuredCurrency() ? combined : null;
   });
-  readonly combined = computed(() => this.store.primaryCurrency() ? this.allAccountsTotal() : null);
-  readonly waitingForRates = computed(() => this.store.primaryCurrency() && !this.combined() &&
-    (!this.insights.data() || this.insights.loading()) && !this.insights.error());
-  readonly hasUnconvertedBalance = computed(() => this.balances().some(row => row.currency !== this.store.primaryCurrency()));
   readonly rewardsCurrency = computed(() => this.combined()?.currency ?? this.balances().at(0)?.currency ?? 'USD');
   readonly showCardGuide = computed(() => this.store.isOwner() && this.store.profile().accounts.some(isCreditCard));
-  readonly worthViews = computed(() => {
+  readonly worth = computed(() => {
     const combined = this.combined();
-    const balances = combined ? [combined] : this.balances();
+    const balances = this.balances();
+    const balance = combined ?? (balances.length === 1 && balances[0].currency === this.store.configuredCurrency() ? balances[0] : null);
+    if (!balance) return null;
     const history = this.insights.data()?.history;
     const range = this.range();
     const start = new Date();
     start.setDate(1);
     start.setMonth(start.getMonth() - range + 1);
-    return balances.map(balance => {
-      const all = combined?.history ?? history?.[balance.currency] ?? [];
-      const points = range ? all.filter(point => point.date >= dateKey(start)) : all;
-      const change = points.length > 1 ? points.at(-1)!.balance - points[0].balance : 0;
-      return {balance, points, change, composition: this.composition(balance, !!combined)};
-    });
-  });
-  readonly headline = computed(() => {
-    if (this.waitingForRates()) return null;
-    const views = this.worthViews();
-    if (views.length === 1) return views[0];
-    const balance = this.allAccountsTotal();
-    return balance ? {balance, change: 0} : null;
+    const all = combined?.history ?? history?.[balance.currency] ?? [];
+    const points = range ? all.filter(point => point.date >= dateKey(start)) : all;
+    const change = points.length > 1 ? points.at(-1)!.balance - points[0].balance : 0;
+    return {balance, points, change, composition: this.composition(balance, combined?.accountBalances)};
   });
   private readonly today = dateKey();
   /** Card statements due in the next 30 days, merged into the recurring events by date. */
@@ -261,10 +237,11 @@ export default class Overview {
   });
   readonly accounts = computed(() => [...this.store.profile().accounts]
     .sort((a, b) => Number(this.owed(a)) - Number(this.owed(b)) || (b.balance ?? 0) - (a.balance ?? 0)).slice(0, 6));
-  /** Assets and liabilities for the selected currency, split by account type. Combined totals have no per-account split. */
-  private composition(row: Balance, combined: boolean) {
-    const accounts = combined ? [] : this.store.profile().accounts
-      .filter(account => account.balance !== null && (account.currency ?? 'USD') === row.currency);
+  private composition(row: Balance, converted?: Record<string, number>) {
+    const accounts = this.store.profile().accounts.flatMap(account => {
+      const balance = converted ? converted[account.id] : account.balance;
+      return balance == null ? [] : [{...account, balance}];
+    });
     return [
       {label: 'Assets', total: row.cash, parts: this.parts(accounts.filter(account => !this.owed(account)), assetColors)},
       {label: 'Liabilities', total: row.cards, parts: this.parts(accounts.filter(account => this.owed(account)), liabilityColors)},

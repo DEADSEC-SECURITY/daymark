@@ -8,10 +8,8 @@ h2 { font-size: clamp(1.05rem, 1.3vw, 1.2rem); }
 .investments-empty p { margin: 5px 0 12px; }
 .chart-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 16px; }
 .value-block { display: grid; gap: 6px; min-width: 0; }
-.chart-head h2, .value-block h3 { color: var(--muted); font-size: .87rem; font-weight: 600; letter-spacing: 0; }
+.chart-head h2 { color: var(--muted); font-size: .87rem; font-weight: 600; letter-spacing: 0; }
 .portfolio-history { margin-block-start: 14px; }
-.portfolio-history + .portfolio-history { border-block-start: 1px solid var(--line); padding-block-start: 14px; }
-.chart-fx { margin-block: 12px 0; font-size: .88rem; }
 .value-block strong { font-size: clamp(1.9rem, 3.35vw, 3rem); font-weight: 705; letter-spacing: -.04em; line-height: 1.08; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .value-block small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .value-block b { font-weight: 620; }
@@ -39,7 +37,6 @@ td small { display: block; color: var(--muted); }
 .gain-positive { color: var(--teal-dark); }
 .gain-negative { color: #9a382e; }
 .allocation { display: grid; gap: 10px; }
-.allocation + .allocation { padding-top: 12px; border-top: 1px solid var(--line); }
 .allocation p { margin: 0; font-size: .87rem; font-variant-numeric: tabular-nums; }
 .allocation-bar { display: flex; gap: 2px; block-size: 10px; overflow: hidden; border-radius: 999px; }
 .allocation-bar span { flex: 1 1 0; min-inline-size: 3px; }

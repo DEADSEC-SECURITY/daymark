@@ -390,6 +390,35 @@ class DebtPerson(Base):
     __table_args__ = (UniqueConstraint("profile_id", "normalized"), UniqueConstraint("profile_id", "user_id"))
 
 
+class Reimbursement(Base):
+    __tablename__ = "reimbursements"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    person_id: Mapped[str] = mapped_column(String(36))
+    currency: Mapped[str] = mapped_column(String(12))
+    expected: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "person_id"], ["debt_people.profile_id", "debt_people.id"],
+                             name="fk_reimbursements_person", ondelete="CASCADE"),
+        CheckConstraint("expected > 0", name="ck_reimbursements_expected"),
+    )
+
+
+class ReimbursementTransaction(Base):
+    __tablename__ = "reimbursement_transactions"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    transaction_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    reimbursement_id: Mapped[str] = mapped_column(String(36))
+    role: Mapped[str] = mapped_column(String(8))
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "transaction_id"], ["transactions.profile_id", "transactions.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["profile_id", "reimbursement_id"], ["reimbursements.profile_id", "reimbursements.id"], ondelete="CASCADE"),
+        CheckConstraint("role IN ('purchase', 'payment')", name="ck_reimbursement_transactions_role"),
+        Index("ix_reimbursement_transactions_group", "profile_id", "reimbursement_id"),
+    )
+
+
 class PersonalDebt(Base):
     __tablename__ = "personal_debts"
     profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)

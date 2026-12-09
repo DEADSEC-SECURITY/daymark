@@ -205,6 +205,10 @@ small { font-size: .85em; color: var(--muted); }
 .ledger-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 18px; }
 .ledger-totals { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: .87rem; font-variant-numeric: tabular-nums; }
 .ledger-totals strong { color: var(--ink); }
+.transaction-check { width: 36px; text-align: center; }
+.transaction-check input { width: 18px; height: 18px; }
+.reimbursement-selection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block: 10px 14px; }
+.reimbursement-detail-action { min-height: 38px; margin-block: 3px; }
 .transaction-detail { position: sticky; top: 20px; }
 .transaction-detail .panel-heading { margin-bottom: 16px; flex-wrap: nowrap; }
 .transaction-detail h2 { font-size: .87rem; font-weight: 600; letter-spacing: 0; color: var(--muted); }
