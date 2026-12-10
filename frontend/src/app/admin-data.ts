@@ -16,10 +16,29 @@ export interface AdminEmail {
   workerAvailable: boolean;
 }
 
+export interface VehicleFlags {
+  vinLookup: boolean;
+  plateLookup: boolean;
+  estimates: boolean;
+}
+
+interface AdminVehicles extends VehicleFlags {
+  settingsSource: 'daymark' | 'server';
+  keySource: KeySource;
+  calls30d: number;
+  lastUsedAt: string | null;
+}
+
 export interface AdminSettings {
   finnhubSource: KeySource;
   authentikAdminUrl: string;
   email: AdminEmail;
+  vehicles: AdminVehicles;
+  integrations: {
+    plaid: { environment: string; clientIdSource: KeySource; secretSource: KeySource };
+    email: { keySource: KeySource; senderEmail: string | null; senderSource: KeySource };
+    sso: { secretSource: KeySource; environmentOnly: boolean };
+  };
 }
 
 // Installation settings shared by the Admin sections. The Admin page provides one instance and loads it.

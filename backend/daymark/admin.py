@@ -12,9 +12,11 @@ from .db import InstanceSecret
 from .email_delivery import (
     SMTP_CONFIG, EmailUnavailable, SmtpConfig, email_sender, email_transport, save_smtp, saved_smtp, verify_smtp,
 )
-from .market_credentials import FINNHUB_KEY, finnhub_key, save_finnhub_key
+from .market_credentials import FINNHUB_KEY, finnhub_key, save_finnhub_key, save_instance_secret
 from .market_prices import MarketUnavailable, company_profile, market_quote
+from .runtime_integrations import BREVO_FIELDS, PLAID_FIELDS, integration_status
 from .security import is_admin_session
+from .vehicle_provider import CARAPI_KEY, FLAGS, VEHICLE_SETTINGS, vehicle_admin_status
 
 API = "/api/admin"
 TEST_SYMBOL = "AAPL"
@@ -31,6 +33,17 @@ async def bounded_json(request, limit, too_long, invalid):
         return json.loads(encoded)
     except ValueError:
         raise HTTPException(422, invalid) from None
+
+
+PROVIDER_FIELDS = {"plaid": dict(zip(("clientId", "secret"), PLAID_FIELDS)),
+                   "email": dict(zip(("apiKey", "senderEmail"), BREVO_FIELDS))}
+
+
+async def read_settings_payload(request, error):
+    payload = await bounded_json(request, 1024, "The settings payload is too long.", error)
+    if not isinstance(payload, dict):
+        raise HTTPException(422, error)
+    return payload
 
 
 def mount_admin(app, Database, ReadUser, WriteUser, settings):
@@ -58,7 +71,7 @@ def mount_admin(app, Database, ReadUser, WriteUser, settings):
             "source": transport.source if transport else None,
             "host": smtp.host if smtp else None, "port": smtp.port if smtp else None,
             "username": smtp.username if smtp else None,
-            "sender": smtp.sender if smtp else settings.brevo_sender_email if transport else None,
+            "sender": smtp.sender if smtp else transport.brevo_sender if transport else None,
             "security": smtp.security if smtp else None,
             "hasPassword": bool(smtp and smtp.password), "workerAvailable": bool(settings.broker_url),
         }
@@ -103,16 +116,82 @@ def mount_admin(app, Database, ReadUser, WriteUser, settings):
         issuer = urlsplit(settings.oidc_issuer)
         source = "daymark" if db.get(InstanceSecret, FINNHUB_KEY) else "server" if settings.finnhub_api_key else None
         return {"finnhubSource": source, "authentikAdminUrl": f"{issuer.scheme}://{issuer.netloc}/if/admin/",
-                "email": email_status(db)}
+                "email": email_status(db), "vehicles": vehicle_admin_status(db, settings),
+                "integrations": integration_status(db, settings)}
 
     @app.put(API + "/finnhub", status_code=204)
     async def set_finnhub(request: Request, db: Database, user: WriteUser):
         require_admin(request, db, user)
         payload = await bounded_json(request, 1024, "The Finnhub key is too long.", "Enter a valid Finnhub API key.")
+        if payload == {"useServerKey": True}:
+            stored = db.get(InstanceSecret, FINNHUB_KEY)
+            if stored is not None:
+                db.delete(stored)
+                db.commit()
+            return
         key = payload.get("apiKey") if isinstance(payload, dict) else None
         if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,160}", key.strip()):
             raise HTTPException(422, "Enter a valid Finnhub API key.")
         await run_in_threadpool(save_key, db, key.strip())
+
+    @app.put(API + "/vehicles")
+    async def configure_vehicles(request: Request, db: Database, user: WriteUser):
+        require_admin(request, db, user)
+        error = "Enter valid vehicle settings."
+        payload = await read_settings_payload(request, error)
+        flags = payload.get("flags")
+        reset_flags = payload.get("useServerSettings", False)
+        key = payload.get("apiKey")
+        reset_key = payload.get("useServerKey", False)
+        if (type(reset_flags) is not bool or type(reset_key) is not bool or (reset_flags and flags is not None)
+                or (reset_key and key is not None)
+                or (flags is not None and (not isinstance(flags, dict) or flags.keys() != FLAGS.keys()
+                                           or any(type(value) is not bool for value in flags.values())))):
+            raise HTTPException(422, error)
+        if key is not None and (not isinstance(key, str) or not re.fullmatch(r"[\x21-\x7e]{8,240}", key.strip())):
+            raise HTTPException(422, "Enter a valid CarAPI.dev key.")
+        for name, reset, value in ((VEHICLE_SETTINGS, reset_flags, json.dumps(flags) if flags is not None else None),
+                                   (CARAPI_KEY, reset_key, key.strip() if key else None)):
+            if reset:
+                stored = db.get(InstanceSecret, name)
+                if stored is not None:
+                    db.delete(stored)
+            elif value is not None:
+                save_instance_secret(db, settings, name, value)
+        try:
+            db.commit()
+        except IntegrityError:
+            raise HTTPException(409, "The vehicle settings changed. Try again.") from None
+        return vehicle_admin_status(db, settings)
+
+    @app.put(API + "/integrations/{provider}")
+    async def configure_integration(provider: str, request: Request, db: Database, user: WriteUser):
+        require_admin(request, db, user)
+        fields = PROVIDER_FIELDS.get(provider)
+        if fields is None:
+            raise HTTPException(404, "Integration not found.")
+        error = "Enter valid integration settings."
+        payload = await read_settings_payload(request, error)
+        reset = payload.pop("useServerSettings", False)
+        if type(reset) is not bool or (reset and payload) or payload.keys() - fields.keys():
+            raise HTTPException(422, error)
+        if provider == "plaid" and payload and payload.keys() != fields.keys():
+            raise HTTPException(422, "Enter both Plaid credentials together.")
+        for name, value in payload.items():
+            pattern = r"[^\s@]+@[^\s@]+\.[^\s@]+" if name == "senderEmail" else r"[\x21-\x7e]{8,240}"
+            if not isinstance(value, str) or len(value.strip()) > 254 or not re.fullmatch(pattern, value.strip()):
+                raise HTTPException(422, error)
+            save_instance_secret(db, settings, fields[name], value.strip())
+        if reset:
+            for field in fields.values():
+                stored = db.get(InstanceSecret, field)
+                if stored is not None:
+                    db.delete(stored)
+        try:
+            db.commit()
+        except IntegrityError:
+            raise HTTPException(409, "The integration settings changed. Try again.") from None
+        return integration_status(db, settings)
 
     @app.post(API + "/finnhub/test")
     def test_finnhub(request: Request, db: Database, user: WriteUser):

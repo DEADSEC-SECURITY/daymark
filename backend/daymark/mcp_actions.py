@@ -20,6 +20,8 @@ TOOL_SCOPE_KEY = "daymark.mcp_action"
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
 READ_ROUTES = (
+    ("list_vehicles", "GET", "/vehicles", "Read this profile's cars, saved values, valuation dates, and linked loan equity."),
+    ("get_vehicle", "GET", "/vehicles/{account_id}", "Read one car by account ID, including its saved value and date. Use get_balance_history for prior values."),
     ("search_transactions", "GET", "/transactions", "Search the ledger using account ID, category, text, dates, currency or flow. Omit filters for all accounts. Return rows and nextAfter; pass that cursor as after."),
     ("get_refund_status", "GET", "/transactions/{transaction_id}/refund", "Read tracked refund amounts, linked credits, and possible matches. For a linked credit, return its original purchase."),
     ("find_refund_credits", "GET", "/transactions/{transaction_id}/refund/credits", "Search existing posted credits to manually link them to a tracked purchase. Search by amount, merchant, statement text, or account name."),
@@ -55,6 +57,7 @@ PRIVATE_READ_ROUTES = (
 )
 
 WRITE_ROUTES = (
+    ("set_vehicle_value", "PUT", "/vehicles/{account_id}/value", "Record an owner-provided car value in account currency minor units for a specific date. This does not create a transaction."),
     ("rename_account", "PATCH", "/accounts/{account_id}", "Set or clear the account nickname."),
     ("create_manual_account", "POST", "/accounts/manual", "Create a manually tracked account."),
     ("add_manual_transaction", "POST", "/accounts/{account_id}/manual-entries", "Record activity on a manual account. This records an entry in Daymark."),
@@ -116,6 +119,7 @@ BINARY_TOOLS = {"get_receipt_photo", "get_debt_document"}
 class McpAccess:
     profile_id: str
     can_write: bool
+    credential_id: str | None = None
 
 
 @dataclass(frozen=True)

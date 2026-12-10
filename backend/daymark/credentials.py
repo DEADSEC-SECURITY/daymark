@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from .db import ApiCredential, McpCredential, now
+from .integration_usage import EMPTY_USAGE, usage_by_id
 from .security import digest, require_profile
 
 
@@ -24,16 +25,14 @@ def active(model):
     return model.revoked_at.is_(None), model.expires_at > now()
 
 
-def credential_profile(db, model, token, prefix):
+def credential_for_token(db, model, token, prefix):
     if not token or len(token) > 193 or not token.startswith(prefix):
         return None
-    return db.scalar(select(model.profile_id).where(model.digest == digest(token), *active(model)))
+    return db.scalar(select(model).where(model.digest == digest(token), *active(model)))
 
 
 def mcp_credential(db, token):
-    if not token.startswith(MCP_PREFIX) or len(token) > 193:
-        return None
-    return db.scalar(select(McpCredential).where(McpCredential.digest == digest(token), *active(McpCredential)))
+    return credential_for_token(db, McpCredential, token, MCP_PREFIX)
 
 
 def mount_credential_routes(app, Database, ReadUser, WriteUser):
@@ -63,11 +62,13 @@ def mount_credential_routes(app, Database, ReadUser, WriteUser):
         @app.get(path)
         def credentials(profile_id: str, db: Database, user: ReadUser):
             require_profile(db, user, profile_id, owner=True)
-            rows = db.scalars(select(model).where(model.profile_id == profile_id, *active(model))
-                              .order_by(model.expires_at.desc(), model.id))
+            rows = list(db.scalars(select(model).where(model.profile_id == profile_id, *active(model))
+                                   .order_by(model.expires_at.desc(), model.id)))
+            usage = usage_by_id(db, "mcp" if model is McpCredential else "api", [row.id for row in rows])
             return [{"id": row.id, "label": row.label,
                      "expiresAt": row.expires_at.astimezone(timezone.utc) if row.expires_at.tzinfo
                      else row.expires_at.replace(tzinfo=timezone.utc),
+                     **usage.get(row.id, EMPTY_USAGE),
                      **({"access": "read_write" if row.can_write else "read"} if model is McpCredential else {})}
                     for row in rows]
 

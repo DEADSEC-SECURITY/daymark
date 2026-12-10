@@ -424,7 +424,8 @@ async def test_rest_api_keys_are_read_only_scoped_and_distinct_from_mcp(runtime)
         assert (await client.get(accounts, headers={"Authorization": "Bearer " + token["token"]})).status_code == 401
         assert (await request_mcp(client, "tools/list", {}, key["key"])).status_code == 401
         assert (await request_mcp(client, "tools/list", {}, token["token"])).status_code == 200
-        assert (await client.get(keys)).json() == [{"id": key["id"], "label": "Script", "expiresAt": key["expiresAt"]}]
+        assert (await client.get(keys)).json() == [{"id": key["id"], "label": "Script", "expiresAt": key["expiresAt"],
+                                                  "calls30d": 0, "lastUsedAt": None}]
 
         use_identity(client, viewer)
         assert (await client.get(keys)).status_code == 403
@@ -2946,10 +2947,11 @@ async def test_admin_finnhub_key_is_protected_and_used_by_portfolio(runtime, mon
             assert key not in encrypted
             assert Fernet(settings.encryption_key.get_secret_value()).decrypt(encrypted.encode()).decode() == key
         status = await client.get("/api/admin/settings")
-        assert status.json() == {
-            "finnhubSource": "daymark", "authentikAdminUrl": "https://auth.example.test/if/admin/",
-            "email": {"source": None, "host": None, "port": None, "username": None, "sender": None,
-                      "security": None, "hasPassword": False, "workerAvailable": False},
+        assert status.json()["finnhubSource"] == "daymark"
+        assert status.json()["authentikAdminUrl"] == "https://auth.example.test/if/admin/"
+        assert status.json()["email"] == {
+            "source": None, "host": None, "port": None, "username": None, "sender": None,
+            "security": None, "hasPassword": False, "workerAvailable": False,
         }
         report = await client.post(endpoint + "/test", headers=admin[1])
         assert report.json()["quote"]["price"] == "185.25"
@@ -2958,6 +2960,172 @@ async def test_admin_finnhub_key_is_protected_and_used_by_portfolio(runtime, mon
         assert profile.json()["profile"]["companyName"] == "Example Company"
         login(runtime, "administrator", daymark_admin=False)
         assert (await client.get("/api/admin/settings")).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_runtime_provider_credentials_and_sso_verification(runtime, monkeypatch):
+    from fastapi import HTTPException
+    from fastapi.responses import RedirectResponse
+    from daymark.runtime_integrations import brevo_settings
+
+    settings, factory = runtime
+    admin = login(runtime, "runtime-admin", daymark_admin=True)
+
+    class FakeOauth:
+        def __init__(self, secret):
+            self.secret = secret
+
+        async def authorize_redirect(self, _request, _callback, **parameters):
+            return RedirectResponse(f"https://auth.example.test/authorize?state={parameters.get('state', 'ordinary')}")
+
+        async def authorize_access_token(self, _request):
+            if self.secret == "invalid-sso-secret":
+                raise HTTPException(401)
+            return {"id_token": "verified", "userinfo": {"iss": settings.oidc_issuer, "sub": "runtime-admin", "daymark_admin": True}}
+
+    monkeypatch.setattr(import_module("daymark.app"), "create_oauth", lambda _settings, secret=None: FakeOauth(secret))
+
+    def plaid_response(request):
+        body = json.loads(request.content)
+        assert body["client_id"] == "example-admin-plaid-client"
+        assert body["secret"] == "example-admin-plaid-secret"
+        return httpx.Response(200, json={"ok": True})
+
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, admin)
+        headers = admin[1]
+        response = await client.put("/api/admin/integrations/plaid", headers=headers, json={
+            "clientId": "example-admin-plaid-client", "secret": "example-admin-plaid-secret",
+        })
+        assert response.json()["plaid"]["secretSource"] == "daymark"
+        assert "example-admin-plaid" not in response.text
+        assert Plaid(settings, factory=factory, transport=httpx.MockTransport(plaid_response)).call("/example")["ok"]
+        response = await client.put("/api/admin/integrations/email", headers=headers, json={
+            "apiKey": "example-brevo-api-key", "senderEmail": "alerts@example.test",
+        })
+        assert response.json()["email"]["keySource"] == "daymark"
+        assert "example-brevo-api-key" not in response.text
+        with factory() as db:
+            assert brevo_settings(db, settings) == ("example-brevo-api-key", "alerts@example.test")
+        email_status = (await client.get("/api/admin/settings")).json()["email"]
+        assert email_status["source"] == "brevo" and email_status["sender"] == "alerts@example.test"
+        assert (await client.put("/api/admin/integrations/email", headers=headers, json={"useServerSettings": True})).json()["email"]["keySource"] is None
+
+        for secret, outcome, source in (("invalid-sso-secret", "failed", "server"),
+                                        ("verified-sso-secret", "verified", "daymark")):
+            staged = await client.post("/api/admin/sso/verify", headers=headers, json={"clientSecret": secret})
+            assert staged.status_code == 200 and secret not in staged.text
+            before = (await client.get("/api/admin/settings")).json()["integrations"]["sso"]
+            assert before["secretSource"] == "server"
+            state = parse_qs(urlsplit(staged.json()["url"]).query)["state"][0]
+            callback = await client.get("/api/auth/callback", params={"state": state}, follow_redirects=False)
+            assert callback.headers["location"] == f"/admin/users?sso={outcome}"
+            after = (await client.get("/api/admin/settings")).json()["integrations"]["sso"]
+            assert after["secretSource"] == source
+
+
+@pytest.mark.asyncio
+async def test_vehicle_settings_override_environment_and_estimates_stay_ephemeral(runtime, monkeypatch):
+    from daymark import vehicle_provider
+    from daymark.db import InstanceSecret
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={"carapi_api_key": SecretStr("example-server-key"), "vehicle_estimates": False})
+    admin = login(runtime, "vehicle-admin", daymark_admin=True)
+    owner = login(runtime, "vehicle-owner")
+    origin = "/api/profiles/" + owner[2] + "/vehicles"
+    flags = {"vinLookup": True, "plateLookup": True, "estimates": True}
+
+    def provider(url, params):
+        if "nhtsa.dot.gov" in url:
+            assert url.endswith("1FTFW3LDXRFB40317")
+            return {"Results": [{"Make": "Ford", "Model": "F-150", "ModelYear": "2024", "Trim": "XLT"}]}
+        assert params["token"] == "example-admin-key"
+        assert params["mileage"] == 160934
+        assert "vin" not in params and "plate" not in params
+        return {"currency": "USD", "valuationPrice": 24100}
+
+    monkeypatch.setattr(vehicle_provider, "provider_json", provider)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.put("/api/admin/vehicles", headers=owner[1], json={"flags": flags})).status_code == 403
+        assert (await client.get(origin + "/availability")).json()["estimates"] is False
+        use_identity(client, admin)
+        settings_url = "/api/admin/vehicles"
+        saved = await client.put(settings_url, headers=admin[1], json={"flags": flags, "apiKey": "example-admin-key"})
+        assert saved.json()["keySource"] == "daymark"
+        assert "example-admin-key" not in saved.text
+        with factory() as db:
+            assert "example-admin-key" not in db.get(InstanceSecret, "carapi_api_key").ciphertext
+        use_identity(client, owner)
+        assert (await client.get(origin + "/availability")).json() == flags
+        lookup = await client.post(origin + "/decode", headers=owner[1], json={"vin": "1FTFW3LDXRFB40317"})
+        assert lookup.json() == {"make": "Ford", "model": "F-150", "year": 2024, "trim": "XLT"}
+        estimate = await client.post(origin + "/estimate", headers=owner[1], json={
+            "country": "US", "make": "Ford", "model": "F-150", "year": 2024, "odometer": 100000, "odometer_unit": "mi",
+        })
+        assert estimate.json()["amount"] == 2_410_000
+        assert (await client.get(origin)).json() == []
+        use_identity(client, admin)
+        state = (await client.get("/api/admin/settings")).json()["vehicles"]
+        assert state["calls30d"] == 1 and state["lastUsedAt"]
+        reset = await client.put(settings_url, headers=admin[1], json={"useServerSettings": True, "useServerKey": True})
+        assert reset.json()["keySource"] == "server" and reset.json()["settingsSource"] == "server"
+        assert reset.json()["estimates"] is False
+
+
+@pytest.mark.asyncio
+async def test_vehicle_values_history_sale_and_credential_usage(runtime):
+    from daymark.db import IntegrationUsage
+
+    settings, factory = runtime
+    owner, stranger = [login(runtime, name) for name in ("car-owner", "another-car-owner")]
+    profile = "/api/profiles/" + owner[2]
+    initial = now().date() - timedelta(days=10)
+    second = initial + timedelta(days=3)
+    sale = second + timedelta(days=3)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        loan = (await client.post(profile + "/accounts/manual", headers=owner[1], json={
+            "request_id": str(uuid4()), "name": "Car loan", "kind": "loan", "currency": "USD",
+            "opening_balance": 500_000, "opening_date": initial.isoformat(),
+        })).json()
+        data = {"request_id": str(uuid4()), "name": "Family car", "country": "US", "currency": "USD",
+                "year": 2020, "make": "Ford", "model": "Escape", "loan_id": loan["id"],
+                "amount": 1_300_000, "date": initial.isoformat()}
+        response = await client.post(profile + "/vehicles", headers=owner[1], json=data)
+        assert response.status_code == 201, response.text
+        car = response.json()
+        assert car["equity"] == 800_000
+        replay = await client.post(profile + "/vehicles", headers=owner[1], json=data)
+        assert replay.json()["id"] == car["id"]
+        path = profile + "/vehicles/" + car["id"]
+        use_identity(client, stranger)
+        assert (await client.get(path)).status_code == 404
+        use_identity(client, owner)
+        result = await client.put(path + "/value", headers=owner[1], json={"amount": 1_250_000, "date": second.isoformat()})
+        assert result.json()["equity"] == 750_000
+        assert (await client.put(path + "/value", headers=owner[1], json={"amount": 1_310_000, "date": initial.isoformat()})).json()["amount"] == 1_250_000
+        assert (await client.put(path + "/sale", headers=owner[1], json={"date": sale.isoformat()})).json()["amount"] == 0
+        assert (await client.put(path + "/value", headers=owner[1], json={"date": sale.isoformat(), "amount": 100})).status_code == 409
+        with factory() as db:
+            history = db.scalars(select(BalanceSnapshot).where(BalanceSnapshot.account_id == car["id"]).order_by(BalanceSnapshot.date)).all()
+            assert [row.balance for row in history] == [1_310_000, 1_250_000, 0]
+            assert db.scalar(select(Transaction).where(Transaction.account_id == car["id"])) is None
+
+        key = (await client.post(profile + "/api-keys", headers=owner[1], json={"label": "Reporting"})).json()
+        token = (await client.post(profile + "/mcp-tokens", headers=owner[1], json={"label": "Hermes"})).json()
+        old = now() - timedelta(days=30)
+        with factory.begin() as db:
+            db.add(IntegrationUsage(source="api", credential_id=key["id"], day=old.date(), calls=25, last_at=old))
+        assert (await client.get("/api/v1/vehicles", headers={"Authorization": "Bearer " + key["key"]})).json()[0]["id"] == car["id"]
+        assert (await request_mcp(client, "tools/list", {}, token["token"])).status_code == 200
+        result = await request_mcp(client, "tools/call", {"name": "get_vehicle", "arguments": {"account_id": car["id"]}}, token["token"])
+        assert not result.json()["result"].get("isError"), result.text
+        api_activity = (await client.get(profile + "/api-keys")).json()[0]
+        mcp_activity = (await client.get(profile + "/mcp-tokens")).json()[0]
+        assert api_activity["calls30d"] == mcp_activity["calls30d"] == 1
+        assert api_activity["lastUsedAt"] and mcp_activity["lastUsedAt"]
 
 
 @pytest.mark.asyncio

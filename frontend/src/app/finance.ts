@@ -1,6 +1,6 @@
 import type { IconName } from './icon';
 
-export type AccountKind = 'checking' | 'savings' | 'credit' | 'loan' | 'investment' | 'other';
+export type AccountKind = 'checking' | 'savings' | 'credit' | 'loan' | 'investment' | 'other' | 'car';
 export type AccountSectionKind = AccountKind | 'crypto';
 export type CategorySource = 'rule' | 'manual' | 'provider' | 'unassigned' | 'refund';
 export type CategoryKind = 'income' | 'expense' | 'transfer';

@@ -90,10 +90,11 @@ export class Shell {
     this.showConnection.set(true);
   }
 
-  accountAdded(result: { provider: 'plaid' | 'ibkr' | 'manual'; accountId?: string }): void {
+  accountAdded(result: { provider: 'plaid' | 'ibkr' | 'manual' | 'car'; accountId?: string }): void {
     this.showConnection.set(false);
     const message = result.provider === 'ibkr' ? 'Interactive Brokers saved. The first sync was requested.'
       : result.provider === 'manual' ? 'Manual account added.'
+      : result.provider === 'car' ? 'Car added.'
       : this.reconnectTarget() ? 'Bank reconnected. A new sync was requested.'
       : this.store.live ? 'Bank connected. The first sync may take a few minutes.' : 'Sample accounts added.';
     this.message.set(message);

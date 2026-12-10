@@ -106,11 +106,22 @@ def assign_category(db, entry, body):
 
 def get_manual_account(db, profile_id, account_id):
     account = db.scalar(select(Account).join(BankItem, Account.item_id == BankItem.id).where(
-        Account.profile_id == profile_id, Account.id == account_id, BankItem.environment == MANUAL_SOURCE,
+        Account.profile_id == profile_id, Account.id == account_id, BankItem.environment == MANUAL_SOURCE, Account.kind != "car",
     ))
     if not account:
         raise HTTPException(404, "Manual account not found.")
     return account
+
+
+def manual_item(db, profile_id):
+    item = db.scalar(select(BankItem).where(BankItem.profile_id == profile_id, BankItem.environment == MANUAL_SOURCE))
+    if item is None:
+        # Reuse existing ledger ownership constraints without creating a Plaid connection.
+        item = BankItem(profile_id=profile_id, environment=MANUAL_SOURCE, provider_id=profile_id,
+                        institution="Manual", token_ciphertext="", status=MANUAL_SOURCE)
+        db.add(item)
+        db.flush()
+    return item
 
 
 def recorded_entry(db, account, transaction_id):
@@ -130,18 +141,12 @@ def mount_manual_accounts(app, Database, WriteUser):
         name = body.name.strip()
         if not name or not valid_date(body.opening_date):
             raise HTTPException(422, "Enter an account name and a valid opening date.")
-        item = db.scalar(select(BankItem).where(
-            BankItem.profile_id == profile_id, BankItem.environment == MANUAL_SOURCE,
-        ))
-        if item is None:
-            # Reuse existing ledger ownership constraints without creating a Plaid connection.
-            item = BankItem(profile_id=profile_id, environment=MANUAL_SOURCE, provider_id=profile_id,
-                            institution="Manual", token_ciphertext="", status=MANUAL_SOURCE)
-            db.add(item)
-            db.flush()
+        item = manual_item(db, profile_id)
         request_id = str(body.request_id)
         account = db.scalar(select(Account).where(Account.item_id == item.id, Account.provider_id == request_id))
         if account:
+            if account.kind == "car":
+                raise HTTPException(409, "This request already created a car.")
             return account_json(account, item)
         account = Account(profile_id=profile_id, item_id=item.id, provider_id=request_id, name=name,
                           kind="investment" if body.kind == "crypto" else body.kind,

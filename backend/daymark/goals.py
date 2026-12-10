@@ -27,7 +27,7 @@ def goal_rows(db, profile_id):
 def funding_accounts(db, profile_id):
     return {account.id: (account, institution) for account, institution in db.execute(
         select(Account, BankItem.institution).join(BankItem, Account.item_id == BankItem.id)
-        .where(Account.profile_id == profile_id, Account.kind.notin_(("credit", "loan")))
+        .where(Account.profile_id == profile_id, Account.kind.notin_(("credit", "loan", "car")))
     )}
 
 

@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     oidc_issuer: str
     oidc_client_id: str
     oidc_client_secret: SecretStr
+    sso_environment_only: bool = False
     plaid_environment: Literal["sandbox", "production"] = "sandbox"
     plaid_client_id: SecretStr | None = None
     plaid_secret: SecretStr | None = None
@@ -68,6 +69,10 @@ class Settings(BaseSettings):
     push_private_key: SecretStr | None = None
     push_contact_email: str | None = None
     finnhub_api_key: SecretStr | None = None
+    carapi_api_key: SecretStr | None = None
+    vehicle_vin_lookup: bool = True
+    vehicle_plate_lookup: bool = False
+    vehicle_estimates: bool = True
     receipt_s3_endpoint: str | None = None
     receipt_s3_bucket: str | None = None
     receipt_s3_access_key: SecretStr | None = None

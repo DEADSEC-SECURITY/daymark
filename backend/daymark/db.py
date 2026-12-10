@@ -98,6 +98,15 @@ class ApiCredential(ProfileCredentialFields, Base):
     __tablename__ = "api_credentials"
 
 
+class IntegrationUsage(Base):
+    __tablename__ = "integration_usage"
+    source: Mapped[str] = mapped_column(String(12), primary_key=True)
+    credential_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    day: Mapped[DateValue] = mapped_column(Date, primary_key=True, index=True)
+    calls: Mapped[int] = mapped_column(BigInteger)
+    last_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class BankItem(Base):
     __tablename__ = "bank_items"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -188,6 +197,26 @@ class BalanceSnapshot(Base):
     balance: Mapped[int] = mapped_column(BigInteger)
     currency: Mapped[str] = mapped_column(String(12))
     source: Mapped[str] = mapped_column(String(16))
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
+    )
+
+
+class Vehicle(Base):
+    __tablename__ = "vehicles"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    country: Mapped[str] = mapped_column(String(2))
+    year: Mapped[int]
+    make: Mapped[str] = mapped_column(String(60))
+    model: Mapped[str] = mapped_column(String(80))
+    trim: Mapped[str] = mapped_column(String(80))
+    odometer: Mapped[int | None]
+    odometer_unit: Mapped[str] = mapped_column(String(2))
+    condition: Mapped[str] = mapped_column(String(12))
+    fuel: Mapped[str | None] = mapped_column(String(12))
+    loan_id: Mapped[str | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
+    sold_on: Mapped[DateValue | None] = mapped_column(Date)
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
     )

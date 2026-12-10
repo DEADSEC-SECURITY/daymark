@@ -13,7 +13,7 @@ import { PageTitle } from './ui';
 import { categoryLabel, dateLabel, money, totals, type Account, type DisplayValue, type Transaction } from './finance';
 import { dateKey, dayLabel, WorkflowResource } from './workflow-tools';
 
-const kindLabels = {checking: 'Checking', savings: 'Savings', investment: 'Investments', other: 'Other',
+const kindLabels = {checking: 'Checking', savings: 'Savings', investment: 'Investments', other: 'Other', car: 'Vehicles',
   credit: 'Credit cards', loan: 'Loans'};
 const assetColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-7)'];
 const liabilityColors = ['#a2632d', '#d6a273', '#e6c9ae'];

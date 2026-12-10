@@ -5,21 +5,25 @@ import { ManualAccount } from './manual-account';
 import type { BankStatus } from './live-api';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
+import { VehicleEditor } from './vehicle-editor';
 
-type Provider = 'plaid' | 'ibkr' | 'manual';
+type Provider = 'plaid' | 'ibkr' | 'manual' | 'car';
 type ConnectionResult = { provider: Provider; accountId?: string };
 
 const providers: { id: Provider; name: string; description: string; icon: IconName }[] = [
   { id: 'plaid', name: 'Plaid', description: 'Banks, credit cards, and more', icon: 'accounts' },
   { id: 'ibkr', name: 'Interactive Brokers', description: 'Direct brokerage balance sync', icon: 'reports' },
   { id: 'manual', name: 'Manual account', description: 'Track balances and activity yourself', icon: 'wallet' },
+  { id: 'car', name: 'Car', description: 'Track vehicle value and equity', icon: 'car' },
 ];
 
 @Component({
   selector: 'daymark-connection-dialog',
-  imports: [Modal, Icon, IbkrSetup, ManualAccount],
+  imports: [Modal, Icon, IbkrSetup, ManualAccount, VehicleEditor],
   template: `
-    @if (mode() === 'manual') {
+    @if (mode() === 'car') {
+      <daymark-vehicle-editor (closed)="mode.set('choose')" (saved)="added.emit({provider: 'car', accountId: $event.id})" />
+    } @else if (mode() === 'manual') {
       <daymark-manual-account (closed)="mode.set('choose')" (created)="added.emit({provider: 'manual', accountId: $event})" />
     } @else {
     <daymark-modal [title]="title()" (dismissed)="dismiss()">
@@ -27,7 +31,7 @@ const providers: { id: Provider; name: string; description: string; icon: IconNa
         <p class="secondary">Choose how to add an account.</p>
         <div class="provider-options">
           @for (provider of choices; track provider.id) {
-            @if (provider.id !== 'manual' || store.live) {
+            @if ((provider.id !== 'manual' && provider.id !== 'car') || store.live) {
               <button class="provider-option" type="button" (click)="choose(provider.id)">
                 <span class="provider-icon"><svg [lucideIcon]="provider.icon"></svg></span>
                 <span class="provider-copy"><strong>{{ provider.name }}</strong><small>{{ provider.description }}</small></span>

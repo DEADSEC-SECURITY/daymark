@@ -17,12 +17,14 @@ import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
 import { workspaceWithin } from './viewport';
 import { dateKey } from './workflow-tools';
+import { VehicleAccount } from './vehicle-account';
 
 const accountSections = [
   { kind: 'checking', title: 'Bank accounts' },
   { kind: 'savings', title: 'Savings' },
   { kind: 'investment', title: 'Investments' },
   { kind: 'crypto', title: 'Crypto' },
+  { kind: 'car', title: 'Vehicles' },
   { kind: 'other', title: 'Other accounts' },
   { kind: 'credit', title: 'Credit cards' },
   { kind: 'loan', title: 'Loans & other credit' },
@@ -30,7 +32,7 @@ const accountSections = [
 
 @Component({
   selector: 'daymark-accounts',
-  imports: [BalanceHistory, CardRewardEditor, InvestmentActivity, ManualAmountEditor, ManualEntry, ManualHoldings, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon],
+  imports: [BalanceHistory, CardRewardEditor, InvestmentActivity, ManualAmountEditor, ManualEntry, ManualHoldings, Modal, NgTemplateOutlet, PageTitle, RouterLink, Icon, VehicleAccount],
   template: `
     <daymark-page-title title="Accounts" [context]="context()">
       @if (store.isOwner()) {
@@ -184,7 +186,11 @@ const accountSections = [
           </div>
           @if (!disconnecting() && lifecycleError()) { <p class="form-error" role="alert">{{ lifecycleError() }}</p> }
         }
-        @if (store.isOwner() && account.isManual) {
+        @if (account.kind === 'car') {
+          @for (car of [account]; track car.id) {
+            <daymark-vehicle-account [account]="car" (changed)="refreshBalances()" />
+          }
+        } @else if (store.isOwner() && account.isManual) {
           @for (manual of [account]; track manual.id) {
             <daymark-manual-entry [account]="manual" (saved)="refreshBalanceHistory()" />
           }
@@ -194,7 +200,7 @@ const accountSections = [
             <daymark-manual-holdings [account]="manual" (changed)="refreshBalanceHistory()" />
           }
         }
-        <div class="account-columns">
+        @if (account.kind !== 'car') { <div class="account-columns">
           <div class="account-column">
             @if (!account.isManual && account.hasInvestmentFeed && store.isOwner()) {
               @for (brokerage of [account]; track brokerage.id) {
@@ -228,7 +234,7 @@ const accountSections = [
           @if (store.isOwner() && isCreditCard(account)) {
             @for (card of [account]; track card.id) { <daymark-card-reward-editor class="account-column" [account]="card" /> }
           }
-        </div>
+        </div> }
         @if (store.live) { <daymark-balance-history [accountId]="account.id" /> }
       }
     </ng-template>
@@ -332,6 +338,10 @@ export default class Accounts {
 
   async amountSaved(): Promise<void> {
     this.amountEdit.set(null);
+    await this.refreshBalances();
+  }
+
+  async refreshBalances(): Promise<void> {
     await this.store.refresh();
     this.refreshBalanceHistory();
   }

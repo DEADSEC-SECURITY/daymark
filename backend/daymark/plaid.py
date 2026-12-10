@@ -2,6 +2,7 @@ import httpx
 from cryptography.fernet import Fernet
 
 from .config import Settings
+from .runtime_integrations import PLAID_FIELDS, provider_value, server_value
 
 
 class PlaidError(Exception):
@@ -11,10 +12,11 @@ class PlaidError(Exception):
 
 
 class Plaid:
-    def __init__(self, settings: Settings, *, transport=None):
+    def __init__(self, settings: Settings, *, transport=None, factory=None):
         self.settings = settings
         self.origin = f"https://{settings.plaid_environment}.plaid.com"
         self.transport = transport
+        self.factory = factory
         self.cipher = Fernet(settings.encryption_key.get_secret_value())
 
     def seal(self, value):
@@ -24,13 +26,17 @@ class Plaid:
         return self.cipher.decrypt(ciphertext.encode()).decode()
 
     def call(self, path, **data):
-        if not self.settings.plaid_client_id or not self.settings.plaid_secret:
+        if self.factory is None:
+            client_id, secret = (server_value(self.settings, key) for key in PLAID_FIELDS)
+        else:
+            with self.factory() as db:
+                client_id, secret = (provider_value(db, self.settings, key) for key in PLAID_FIELDS)
+        if not client_id or not secret:
             raise PlaidError("PLAID_NOT_CONFIGURED")
         try:
             with httpx.Client(base_url=self.origin, timeout=20, transport=self.transport, trust_env=False) as client:
                 response = client.post(path, json={
-                    **data, "client_id": self.settings.plaid_client_id.get_secret_value(),
-                    "secret": self.settings.plaid_secret.get_secret_value(),
+                    **data, "client_id": client_id, "secret": secret,
                 })
             body = response.json()
         except (httpx.RequestError, ValueError):
