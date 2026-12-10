@@ -40,8 +40,7 @@ def sync(item_id):
 def refresh_market_quotes():
     with factory() as db:
         key = finnhub_key(db, settings)
-    if key:
-        refresh_scheduled_quotes(factory, key)
+    refresh_scheduled_quotes(factory, key)
 
 
 @celery.task(name="daymark.deliver_notifications")
