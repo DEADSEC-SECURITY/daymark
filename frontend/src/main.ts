@@ -50,9 +50,14 @@ bootstrapApplication(Daymark, {
             { path: '', pathMatch: 'full', redirectTo: 'categories' },
           ] },
           { path: 'categories', pathMatch: 'full', redirectTo: 'settings/categories' },
-          { path: 'admin', title: 'Admin · Daymark', canActivate: [() =>
+          { path: 'admin', canActivate: [() =>
             inject(PreviewStore).api.session()?.admin === true || inject(Router).parseUrl('/overview'),
-          ], loadComponent: () => import('./app/admin-settings') },
+          ], loadComponent: () => import('./app/admin-settings'), children: [
+            { path: 'api-keys', title: 'API keys · Daymark admin', loadComponent: () => import('./app/admin-keys') },
+            { path: 'email', title: 'Email · Daymark admin', loadComponent: () => import('./app/admin-email') },
+            { path: 'users', title: 'Users · Daymark admin', loadComponent: () => import('./app/admin-users') },
+            { path: '', pathMatch: 'full', redirectTo: 'api-keys' },
+          ] },
           { path: 'sharing', title: 'Sharing · Daymark', loadComponent: () => import('./app/sharing') },
           { path: '', pathMatch: 'full', redirectTo: 'overview' },
           { path: '**', redirectTo: 'overview' },

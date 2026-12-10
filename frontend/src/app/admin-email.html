@@ -1,12 +1,11 @@
 @let current = email();
-<section class="panel settings-card admin-card" aria-labelledby="admin-email-title">
-  <header class="admin-head">
-    <span class="admin-symbol" aria-hidden="true"><svg lucideIcon="mail"></svg></span>
-    <div>
+<section class="panel settings-card admin-card admin-page" aria-labelledby="admin-email-title">
+  <header class="admin-intro">
+    <div class="admin-title">
       <h2 id="admin-email-title">Email</h2>
-      <p class="secondary">Daymark emails the weekly digest and time-sensitive alerts to people who turn them on in Settings.</p>
+      <span class="pill" [class.done]="!!current.source" [class.notice]="!current.source">{{ current.source ? 'Connected' : 'Not set up' }}</span>
     </div>
-    <span class="pill" [class.done]="!!current.source" [class.notice]="!current.source">{{ current.source ? 'Connected' : 'Not set up' }}</span>
+    <p class="secondary">Daymark emails the weekly digest and time-sensitive alerts to people who turn them on in Settings.</p>
   </header>
   <dl class="admin-facts">
     <div>

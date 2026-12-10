@@ -1,0 +1,64 @@
+@let item = service();
+@let manage = item.manage;
+<div class="key-row">
+  <span class="admin-symbol" aria-hidden="true"><svg [lucideIcon]="item.icon"></svg></span>
+  <div class="key-text">
+    <div class="admin-title">
+      <h3>{{ item.name }}</h3>
+      <span class="pill" [class.done]="status().ok" [class.notice]="!status().ok">{{ status().label }}</span>
+    </div>
+    <p class="secondary"><strong>{{ item.use }}</strong> · {{ item.about }}</p>
+    <p class="secondary">{{ origin().lead }}
+      @if (origin().tail; as tail) {
+        @for (name of item.env; track name) {<code>{{ name }}</code>{{ $last ? '' : $index === $count - 2 ? ' and ' : ', ' }}}
+        {{ tail }}
+      }
+    </p>
+  </div>
+  @if (manage && !editing()) {
+    <div class="admin-actions key-actions">
+      @if (item.source) {
+        <button class="button" type="button" [disabled]="pending() !== null" (click)="test()">
+          {{ pending() === 'test' ? 'Testing…' : 'Test connection' }}
+        </button>
+        <button #open class="text-action" type="button" [disabled]="pending() !== null"
+          [attr.aria-label]="'Replace ' + item.name + ' key'" (click)="edit(true)">Replace key</button>
+      } @else {
+        <button #open class="button primary" type="button" [attr.aria-label]="'Add ' + item.name + ' key'" (click)="edit(true)">Add key</button>
+      }
+    </div>
+  }
+</div>
+@if (manage && editing()) {
+  <form class="admin-key key-detail" data-defer-pwa-update (submit)="$event.preventDefault(); save(key)">
+    <label class="workflow-field">{{ item.source ? 'Replacement ' + item.name + ' key' : item.name + ' API key' }}
+      <input #key type="password" required maxlength="512" autocomplete="new-password" spellcheck="false"
+        [disabled]="pending() !== null">
+      <small>{{ manage.saveHint }}</small>
+    </label>
+    <div class="admin-actions">
+      <button class="button primary" type="submit" [disabled]="pending() !== null">{{ pending() === 'save' ? 'Checking key…' : 'Save key' }}</button>
+      <button class="button" type="button" [disabled]="pending() !== null" (click)="edit(false)">Cancel</button>
+      @if (manage.signupUrl) {
+        <a class="text-action" [href]="manage.signupUrl" target="_blank" rel="noopener noreferrer">{{ manage.signupLabel }}<svg lucideIcon="arrow-right" aria-hidden="true"></svg></a>
+      }
+    </div>
+  </form>
+}
+@if (checks(); as results) {
+  <dl class="admin-facts key-detail">
+    @for (check of results; track check.label) {
+      <div [class.failed]="!check.ok">
+        <dt>{{ check.label }}</dt>
+        <dd>
+          <strong>{{ check.value }}</strong>
+          @if (check.note) { <small>{{ check.note }}</small> }
+        </dd>
+        <svg class="admin-mark" [lucideIcon]="check.ok ? 'check' : 'x'" aria-hidden="true"></svg>
+      </div>
+    }
+  </dl>
+}
+<p class="sr-only" role="status">{{ checks() ? item.name + ' connection test finished.' : '' }}</p>
+@if (error()) { <p class="form-error key-detail" role="alert">{{ error() }}</p> }
+@if (notice()) { <p class="status-note key-detail" role="status">{{ notice() }}</p> }
