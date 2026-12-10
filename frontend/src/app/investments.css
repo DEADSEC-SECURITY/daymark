@@ -34,7 +34,7 @@ td small { display: block; color: var(--muted); }
 .gain-values { display: flex; flex-wrap: wrap; gap: 4px 16px; font-variant-numeric: tabular-nums; }
 .gain-values strong { font-size: clamp(1.25rem, 1.8vw, 1.5rem); font-weight: 710; letter-spacing: -.03em; }
 .gain-values small { font-size: .6em; letter-spacing: 0; }
-.gain-positive { color: var(--teal-dark); }
+.gain-positive { color: var(--gain); }
 .gain-negative { color: light-dark(#9a382e, #f4a292); }
 .allocation { display: grid; gap: 10px; }
 .allocation p { margin: 0; font-size: .87rem; font-variant-numeric: tabular-nums; }

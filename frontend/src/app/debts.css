@@ -24,7 +24,7 @@
 .debt-people .icon-button, .debt-activity .icon-button { flex: none; min-inline-size: 44px; min-block-size: 44px; color: var(--muted); }
 .debt-people .icon-button svg, .debt-activity .icon-button svg { width: 17px; height: 17px; }
 .debt-detail { display: grid; gap: 16px; }
-.debt-detail-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px 16px; border-radius: 10px; background: light-dark(#f3f8f4, #28382f); }
+.debt-detail-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px 16px; border-radius: 10px; background: light-dark(#f3f8f4, #2a2725); }
 .debt-outstanding { display: grid; gap: 2px; min-width: 0; font-variant-numeric: tabular-nums; }
 .debt-outstanding > span { color: var(--muted); font-size: .85rem; }
 .debt-outstanding strong { font-size: clamp(1.5rem, 2.6vw, 1.8rem); font-weight: 710; letter-spacing: -.035em; line-height: 1.15; overflow-wrap: anywhere; }

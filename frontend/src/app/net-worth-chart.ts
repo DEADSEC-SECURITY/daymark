@@ -24,8 +24,8 @@ const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency:
           [attr.aria-label]="label() + ' ends at ' + money(history()?.at(-1)?.balance ?? netWorth(), false, currency())">
           <defs>
             <linearGradient [attr.id]="fillId" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#489775" stop-opacity=".26" />
-              <stop offset="1" stop-color="#489775" stop-opacity=".035" />
+              <stop offset="0" class="chart-fill" stop-opacity=".26" />
+              <stop offset="1" class="chart-fill" stop-opacity=".035" />
             </linearGradient>
           </defs>
           @for (tick of plot().ticks; track tick.value) {
