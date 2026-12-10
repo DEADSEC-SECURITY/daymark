@@ -1,0 +1,187 @@
+{
+  "country": "US",
+  "year": 2025,
+  "currency": "USD",
+  "title": "Federal income tax",
+  "sources": [
+    {
+      "label": "IRS Rev. Proc. 2024-40 (brackets and capital gains)",
+      "url": "https://www.irs.gov/pub/irs-drop/rp-24-40.pdf"
+    },
+    {
+      "label": "IRS Publication 17 for 2025 (standard deduction)",
+      "url": "https://www.irs.gov/publications/p17"
+    },
+    {
+      "label": "IRS Topic 559 (net investment income tax)",
+      "url": "https://www.irs.gov/taxtopics/tc559"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "status",
+      "label": "Filing status",
+      "default": "single",
+      "options": [
+        {
+          "value": "single",
+          "label": "Single"
+        },
+        {
+          "value": "joint",
+          "label": "Married filing jointly"
+        },
+        {
+          "value": "head",
+          "label": "Head of household"
+        }
+      ]
+    },
+    {
+      "id": "other_income",
+      "label": "Other income before tax",
+      "default": 0,
+      "help": "Wages, pensions and other income for the year, before tax and deductions. Paychecks in Daymark are after withholding, so take this from your payslips. Leave it at 0 to see the tax on investment income alone."
+    }
+  ],
+  "amounts": {
+    "deduction": {
+      "by": "status",
+      "values": {
+        "single": 15750,
+        "joint": 31500,
+        "head": 23625
+      }
+    }
+  },
+  "tables": {
+    "ordinary": {
+      "by": "status",
+      "values": {
+        "single": [
+          [11925, 0.1],
+          [48475, 0.12],
+          [103350, 0.22],
+          [197300, 0.24],
+          [250525, 0.32],
+          [626350, 0.35],
+          [null, 0.37]
+        ],
+        "joint": [
+          [23850, 0.1],
+          [96950, 0.12],
+          [206700, 0.22],
+          [394600, 0.24],
+          [501050, 0.32],
+          [751600, 0.35],
+          [null, 0.37]
+        ],
+        "head": [
+          [17000, 0.1],
+          [64850, 0.12],
+          [103350, 0.22],
+          [197300, 0.24],
+          [250500, 0.32],
+          [626350, 0.35],
+          [null, 0.37]
+        ]
+      }
+    },
+    "preferential": {
+      "by": "status",
+      "values": {
+        "single": [
+          [48350, 0],
+          [533400, 0.15],
+          [null, 0.2]
+        ],
+        "joint": [
+          [96700, 0],
+          [600050, 0.15],
+          [null, 0.2]
+        ],
+        "head": [
+          [64750, 0],
+          [566700, 0.15],
+          [null, 0.2]
+        ]
+      }
+    },
+    "investment_surtax": {
+      "by": "status",
+      "values": {
+        "single": [
+          [200000, 0],
+          [null, 0.038]
+        ],
+        "joint": [
+          [250000, 0],
+          [null, 0.038]
+        ],
+        "head": [
+          [200000, 0],
+          [null, 0.038]
+        ]
+      }
+    }
+  },
+  "compare": "range",
+  "longTerm": {"moreThanYears": 1},
+  "scenarios": [
+    {
+      "id": "low",
+      "label": "If dividends are qualified",
+      "labelUnknown": "If dividends are qualified and gains without a purchase date are long-term",
+      "unknownTerm": {"gains": "long", "losses": "short"},
+      "steps": [
+        {
+          "label": "Interest, rental income and short-term gains at ordinary rates",
+          "table": "ordinary",
+          "under": ["input:other_income", "-amount:deduction"],
+          "on": ["interest", "rental", "gains_short"]
+        },
+        {
+          "label": "Dividends and long-term gains at long-term rates",
+          "table": "preferential",
+          "under": ["input:other_income", "-amount:deduction", "interest", "rental", "gains_short"],
+          "on": ["dividends", "gains_long"]
+        },
+        {
+          "label": "Net investment income tax at 3.8%",
+          "table": "investment_surtax",
+          "hideWhenZero": true,
+          "under": ["input:other_income"],
+          "on": ["interest", "rental", "dividends", "gains_long", "gains_short"]
+        }
+      ]
+    },
+    {
+      "id": "high",
+      "label": "If dividends are ordinary",
+      "labelUnknown": "If dividends are ordinary and gains without a purchase date are short-term",
+      "unknownTerm": {"gains": "short", "losses": "long"},
+      "steps": [
+        {
+          "label": "Interest, rental income, dividends and short-term gains at ordinary rates",
+          "table": "ordinary",
+          "under": ["input:other_income", "-amount:deduction"],
+          "on": ["interest", "rental", "dividends", "gains_short"]
+        },
+        {
+          "label": "Long-term gains at long-term rates",
+          "table": "preferential",
+          "under": ["input:other_income", "-amount:deduction", "interest", "rental", "dividends", "gains_short"],
+          "on": ["gains_long"]
+        },
+        {
+          "label": "Net investment income tax at 3.8%",
+          "table": "investment_surtax",
+          "hideWhenZero": true,
+          "under": ["input:other_income"],
+          "on": ["interest", "rental", "dividends", "gains_long", "gains_short"]
+        }
+      ]
+    }
+  ],
+  "notes": ["Daymark does not know which dividends are qualified, so it shows both ends.", "A sale is long-term when what was sold was held for more than one year. The purchase date comes from your broker's closed lots, or from matching each sale to your oldest purchases on record. A sale with no purchase date on record counts both ways: its gain as long-term at the low end and short-term at the high end, and its loss the other way round. Buying back a short sale is treated as a sale without a date.", "A net loss on one side reduces the gain on the other. A net loss overall counts as zero, and losses carried over from earlier years are not applied.", "Worked out as for a US resident who takes the standard deduction. Itemized deductions, credits, state and local tax, and tax paid to other countries are not applied.", "Rental income is taken before expenses. Wash sales are applied only where your broker's closed lots carry them."]
+}

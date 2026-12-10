@@ -1,0 +1,405 @@
+<daymark-page-title title="Taxes" context="Income and realized investment results for each country you report to">
+  @if (store.isOwner() && place(); as current) {
+    <div class="page-controls">
+      <label class="tax-year">
+        <span id="tax-year-label">Tax year</span>
+        <daymark-select>
+          <select #pick aria-labelledby="tax-year-label" (change)="picked.set(+pick.value)">
+            @for (value of years(); track value) { <option [value]="value" [selected]="value === year()">{{ yearLabel(value, current.yearStart) }}</option> }
+          </select>
+        </daymark-select>
+      </label>
+      @if (store.live) { <a class="button" [href]="exportLink(current)" download>Download CSV</a> }
+    </div>
+  }
+</daymark-page-title>
+
+@if (!store.isOwner()) {
+  <section class="panel tax-empty">
+    <h2>Tax totals</h2>
+    <p class="secondary">Tax totals are available to the profile owner.</p>
+  </section>
+} @else if (summary.error()) {
+  <section class="panel tax-empty" role="alert">
+    <p>{{ summary.error() }}</p>
+    <button class="button" type="button" (click)="summary.load()">Retry</button>
+  </section>
+} @else if (data(); as report) {
+  @if (place(); as current) {
+    @let code = current.currency;
+    <div class="tax-switch">
+      <div class="segments tax-places" role="group" aria-label="Tax place">
+        @for (item of report.places; track item.id) {
+          <button type="button" [attr.aria-pressed]="item.id === current.id" (click)="placeId.set(item.id)">{{ country(item.country) }}</button>
+        }
+      </div>
+      @if (store.live && report.places.length < 6) {
+        <a class="button tax-add" routerLink="/settings/taxes" [queryParams]="{add: 1}">
+          <svg lucideIcon="plus"></svg>Add a place</a>
+      }
+    </div>
+    <p class="secondary tax-period">{{ period(current) }} · Amounts in {{ code }} ·
+      {{ current.scope === 'worldwide' ? 'Counts everything you own and earn' : 'Counts only accounts held in ' + country(current.country) }} ·
+      <a class="text-action" routerLink="/settings/taxes">Change what counts</a></p>
+
+    <dl class="stat-tiles" [attr.aria-busy]="summary.loading()">
+      <div><dt>Income</dt><dd>{{ money(current.income.total, false, code) }}</dd></div>
+      <div><dt>Realized gains</dt><dd>{{ money(current.gains.gains, false, code) }}</dd></div>
+      <div><dt>Realized losses</dt><dd>{{ money(current.gains.losses, false, code) }}</dd></div>
+      <div>
+        <dt>Net realized result</dt>
+        <dd [class.inflow]="current.gains.net > 0" [class.loss]="current.gains.net < 0">{{ money(current.gains.net, true, code) }}</dd>
+        @if (current.gains.estimated) { <dd class="note">Estimate</dd> }
+      </div>
+    </dl>
+
+    <div class="tax-page" [attr.aria-busy]="summary.loading()">
+      <div class="tax-main">
+        <section class="panel tax-panel" aria-labelledby="tax-income-title">
+          <div class="tax-head">
+            <h2 id="tax-income-title">Income</h2>
+            <strong>{{ money(current.income.total, false, code) }}</strong>
+          </div>
+          @if (current.income.types.length) {
+            <div class="table-frame">
+              <table class="data-table" aria-label="Income by type and category">
+                <thead>
+                  <tr>
+                    <th scope="col">Category</th>
+                    <th scope="col" class="table-number">Transactions</th>
+                    <th scope="col" class="table-number">Total</th>
+                  </tr>
+                </thead>
+                @for (group of current.income.types; track group.type) {
+                  <tbody>
+                    <tr class="tax-group">
+                      <th scope="rowgroup" colspan="2">{{ labels[group.type] }}</th>
+                      <td class="table-number">{{ money(group.total, false, code) }}</td>
+                    </tr>
+                    @for (category of group.categories; track category.id) {
+                      <tr class="tax-line">
+                        <th scope="row">
+                          @if (store.live) {
+                            <button type="button" class="tax-link"
+                              (click)="open({title: category.name, section: 'income', category: category.id, included: true})">{{ category.name }}</button>
+                          } @else { {{ category.name }} }
+                        </th>
+                        <td class="table-number">{{ category.count }}</td>
+                        <td class="table-number">{{ money(category.total, false, code) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                }
+              </table>
+            </div>
+          } @else {
+            <p class="secondary">No income in the accounts this place counts.</p>
+          }
+          @if (current.income.leftOut) {
+            <p class="secondary tax-foot">{{ plural(current.income.leftOut, 'income transaction is', 'income transactions are') }} not counted here.
+              @if (store.live) {
+                <button type="button" class="text-action"
+                  (click)="open({title: 'Income not counted in ' + country(current.country), section: 'income', included: false})">Review</button>
+              }
+            </p>
+          }
+        </section>
+
+        <section class="panel tax-panel" aria-labelledby="tax-gains-title">
+          <div class="tax-head">
+            <h2 id="tax-gains-title">Realized gains and losses @if (current.gains.estimated) { <span class="pill notice">Estimate</span> }</h2>
+            <strong [class.inflow]="current.gains.net > 0" [class.loss]="current.gains.net < 0">{{ money(current.gains.net, true, code) }}</strong>
+          </div>
+          @if (current.gains.accounts.length) {
+            <div class="table-frame">
+              <table class="data-table data-table-stacked" role="table" aria-label="Realized gains and losses by account">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">Account</th>
+                    <th role="columnheader" scope="col" class="table-number">Closing trades</th>
+                    <th role="columnheader" scope="col" class="table-number">Gains</th>
+                    <th role="columnheader" scope="col" class="table-number">Losses</th>
+                    <th role="columnheader" scope="col" class="table-number">Net</th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  @for (account of current.gains.accounts; track account.id) {
+                    <tr role="row">
+                      <th role="rowheader" scope="row">
+                        @if (store.live) {
+                          <button type="button" class="tax-link"
+                            (click)="open({title: account.name, section: 'gains', account: account.id, included: true})">{{ account.name }}</button>
+                        } @else { {{ account.name }} }
+                      </th>
+                      <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Closing trades</span>{{ account.trades }}</td>
+                      <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Gains</span>{{ money(account.gains, false, code) }}</td>
+                      <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Losses</span>{{ money(account.losses, false, code) }}</td>
+                      <td role="cell" class="table-number"><span class="table-mobile-label" aria-hidden="true">Net</span>
+                        <strong [class.inflow]="account.net > 0" [class.loss]="account.net < 0">{{ money(account.net, true, code) }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="secondary">No closing trades in the accounts this place counts.</p>
+          }
+          @if (current.gains.terms; as terms) {
+            @if (current.gains.trades) {
+              <dl class="tax-terms">
+                <div><dt>Long-term</dt><dd>{{ money(terms.long, true, code) }}</dd></div>
+                <div><dt>Short-term</dt><dd>{{ money(terms.short, true, code) }}</dd></div>
+                @if (terms.unknownTrades) {
+                  <div><dt>No purchase date</dt>
+                    <dd>{{ money(terms.unknownGains + terms.unknownLosses, true, code) }}
+                      <span class="secondary"> · {{ plural(terms.unknownTrades, 'sale', 'sales') }}</span></dd></div>
+                }
+              </dl>
+              <p class="secondary tax-foot">Long-term means held for more than {{ plural(terms.moreThanYears, 'year', 'years') }}. Purchase dates come from your broker’s closed lots. Without them, Daymark matches each sale to your oldest purchases on record.</p>
+              @if (terms.unknownTrades) {
+                <p class="status-note tax-undated" role="status">Daymark has no purchase on record for {{ plural(terms.unknownTrades, 'sale', 'sales') }}, so the estimate counts {{ terms.unknownTrades === 1 ? 'it' : 'them' }} both ways. To date your sales, add <b>Closed Lots</b> to the Trades section of your Interactive Brokers Flex Query.</p>
+              }
+            }
+          }
+          <p class="secondary tax-foot">Uses the result your broker reports for each closing trade, converted to {{ code }} at that day’s ECB rate. Proceeds and cost basis are not shown yet.</p>
+          @if (current.gains.estimated) {
+            <p class="secondary tax-foot">Estimate: some trades are in another currency. A tax return usually converts the purchase and the sale at their own dates, which can give a different result.</p>
+          }
+        </section>
+
+        @let estimate = current.estimate;
+        <section class="panel tax-panel" aria-labelledby="tax-estimate-title">
+          <div class="tax-head">
+            <h2 id="tax-estimate-title">Estimated tax on investment income</h2>
+            @if (estimate.available && estimate.covered.total) { <strong>{{ estimateTotal(estimate, code) }}</strong> }
+          </div>
+          @if (estimate.available) {
+            <p class="secondary tax-lead">{{ estimate.title }} at {{ estimate.ratesYear }} rates on
+              {{ money(estimate.covered.total, false, code) }} of {{ covers(estimate) }}. Tax on employment income is not estimated.</p>
+            @if (estimate.ratesYear !== year()) {
+              <p class="status-note" role="status">Daymark does not have {{ yearLabel(year(), current.yearStart) }} rates for {{ country(current.country) }} yet, so this uses the {{ estimate.ratesYear }} rates.</p>
+            }
+            <div class="tax-answers">
+              <dl>
+                @for (field of estimate.inputs; track field.id) {
+                  @if (field.used) {
+                    <div><dt>{{ field.label }}</dt>
+                      <dd>{{ answer(field, code) }}@if (!field.answered) { <span class="secondary"> · {{ field.options ? 'assumed' : 'not set' }}</span> }</dd></div>
+                  }
+                }
+              </dl>
+              @if (store.live) { <button type="button" class="button" (click)="openAnswers()">Change</button> }
+            </div>
+            @if (store.live) {
+              @if (missing(estimate); as field) { <p class="status-note" role="status">{{ field.label }} is not set, so this income is taxed from the lowest rate up. Add yours to see the tax at your own rate.</p> }
+            }
+            @if (estimate.covered.total) {
+              <div class="table-frame">
+                <table class="data-table" aria-label="How the estimate is worked out">
+                  <thead>
+                    <tr>
+                      <th scope="col">How it is taxed</th>
+                      <th scope="col" class="table-number">Income</th>
+                      <th scope="col" class="table-number">Tax</th>
+                    </tr>
+                  </thead>
+                  @let shown = ways(estimate);
+                  @for (way of shown; track way.id) {
+                    <tbody>
+                      <tr class="tax-group">
+                        <th scope="rowgroup" colspan="2">{{ shown.length < estimate.scenarios.length ? estimate.title : way.label }}
+                          @if (saving(estimate) && way.id === estimate.best) { <span class="pill done">Lowest</span> }</th>
+                        <td class="table-number">{{ money(way.total, false, code) }}</td>
+                      </tr>
+                      @for (line of way.lines; track line.label) {
+                        <tr class="tax-line">
+                          <th scope="row">{{ line.label }}</th>
+                          <td class="table-number">{{ money(line.base, false, code) }}</td>
+                          <td class="table-number">{{ money(line.tax, false, code) }}</td>
+                        </tr>
+                      } @empty {
+                        <tr class="tax-line"><th scope="row" colspan="3" class="secondary">No tax at these rates.</th></tr>
+                      }
+                    </tbody>
+                  }
+                </table>
+              </div>
+              @if (saving(estimate); as gap) {
+                <p class="tax-foot">@if (gap.amount) {
+                  {{ gap.best.label }} comes to {{ money(gap.amount, false, code) }} less than {{ gap.next.label }}.
+                } @else { Both ways come to the same tax. }</p>
+              }
+            } @else {
+              <p class="secondary">No investment income is counted here for this tax year, so there is nothing to estimate.</p>
+            }
+            <details class="tax-notes">
+              <summary>What this estimate leaves out</summary>
+              <ul>
+                @for (note of estimate.notes; track note) { <li>{{ note }}</li> }
+                @if (hasChecks(current)) { <li>Anything listed under “Check before you file” is not in these amounts.</li> }
+              </ul>
+              <p class="secondary">Where the rates come from</p>
+              <ul class="tax-sources">
+                @for (source of estimate.sources; track source.url) {
+                  <li><a [href]="source.url" target="_blank" rel="noopener noreferrer">{{ source.label }}</a></li>
+                }
+              </ul>
+            </details>
+          } @else if (estimate.reason === 'currency') {
+            <p class="secondary">The rates for {{ country(current.country) }} are in {{ estimate.currency }}, and this place reports in {{ code }}.
+              Report in {{ estimate.currency }} to see an estimate. <a class="text-action" routerLink="/settings/taxes">Change the currency</a></p>
+          } @else if (estimate.reason === 'year') {
+            <p class="secondary">Daymark’s rates for {{ country(current.country) }} start with {{ estimate.firstYear }}, so there is no estimate for this tax year.</p>
+          } @else {
+            <p class="secondary">Daymark has no tax rates for {{ country(current.country) }} yet, so it shows totals only.
+              Each country’s rates are one small file per tax year. Daymark’s README explains how to add yours.</p>
+          }
+        </section>
+      </div>
+
+      <div class="tax-side">
+        <section class="panel tax-panel" aria-labelledby="tax-check-title">
+          <h2 id="tax-check-title">Check before you file</h2>
+          <ul class="tax-checks">
+            @let gaps = current.gaps;
+            @if (gaps.uncategorized.count) {
+              <li>
+                <div><strong>{{ plural(gaps.uncategorized.count, 'deposit has', 'deposits have') }} no category</strong>
+                  <small>{{ money(gaps.uncategorized.total, false, code) }} is not in the income total. Give each deposit a category to count it.</small></div>
+                @if (store.live) {
+                  <button type="button" class="text-action" (click)="open({title: 'Deposits without a category', section: 'uncategorized', included: true})">Review</button>
+                }
+              </li>
+            }
+            @for (account of gaps.unassignedAccounts; track account.id) {
+              <li>
+                <div><strong>{{ account.name }} has no country</strong>
+                  <small>{{ country(current.country) }} counts only accounts held there, so this account is left out.</small></div>
+                <a class="text-action" routerLink="/settings/taxes">Set country</a>
+              </li>
+            }
+            @if (gaps.missingRates) {
+              <li><div><strong>{{ plural(gaps.missingRates, 'amount has', 'amounts have') }} no exchange rate</strong>
+                <small>Left out of the totals. Daymark needs an ECB rate from the week before each date.</small></div></li>
+            }
+            @if (gaps.unreportedSales) {
+              <li><div><strong>{{ plural(gaps.unreportedSales, 'sale has', 'sales have') }} no result from the broker</strong>
+                <small>Left out of the realized totals.</small></div></li>
+            }
+            @for (item of gaps.tradesThrough; track item.id) {
+              <li><div><strong>{{ item.name }}: trades through {{ date(item.through, true) }}</strong>
+                <small>Later sales are not in these totals yet.</small></div></li>
+            }
+            @if (!hasChecks(current)) { <li class="empty">Nothing needs your attention for this tax year.</li> }
+          </ul>
+        </section>
+
+        <section class="panel tax-panel">
+          <h2>What these totals are</h2>
+          <p class="secondary tax-foot">Daymark adds up amounts and, where it has a country’s rates, estimates the tax on investment income. It does not apply treaty relief or credits for tax paid in another country, and it does not fill in a return. Check the figures with your tax adviser before you file.</p>
+        </section>
+      </div>
+    </div>
+
+    @if (detail(); as view) {
+      <daymark-modal [title]="view.title" [context]="country(current.country) + ' · ' + period(current)" [wide]="true"
+        (dismissed)="!items.saving() && detail.set(null)">
+        <div class="tax-lines">
+        @if (items.error()) { <p class="form-error" role="alert">{{ items.error() }}</p> }
+        @if (items.status()) { <p class="status-note" role="status">{{ items.status() }}</p> }
+        @if (items.data(); as list) {
+          @if (list.truncated) {
+            <p class="status-note" role="status">Showing the first 500 lines.@if (view.included && view.section !== 'uncategorized') { The CSV has all of them. }</p>
+          }
+          <div class="table-frame">
+            <table class="data-table data-table-stacked" role="table" [attr.aria-label]="view.title">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">{{ view.section === 'gains' ? 'Trade' : 'Transaction' }}</th>
+                  <th role="columnheader" scope="col" class="table-number">Amount</th>
+                  @if (view.section !== 'gains') { <th role="columnheader" scope="col" class="table-actions"><span class="sr-only">Action</span></th> }
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                @for (row of list.items; track $index) {
+                  @let signed = view.section === 'gains';
+                  <tr role="row">
+                    <th role="rowheader" scope="row">
+                      <span class="account-name"><strong>{{ row.label || 'No description' }}</strong>
+                        <small class="secondary">{{ date(row.date, true) }} · {{ row.account }}@if (row.detail) { · {{ row.detail }} }</small>
+                        @if (view.section === 'gains') { <small class="secondary">{{ bought(row) }}</small> }
+                        @if (reason(row, current); as why) { <small class="secondary">{{ why }}</small> }
+                      </span>
+                    </th>
+                    <td role="cell" class="table-number">
+                      <span class="table-mobile-label" aria-hidden="true">Amount</span>
+                      @if (row.amount !== null) {
+                        <strong [class.loss]="signed && row.amount < 0" [class.inflow]="signed && row.amount > 0">{{ money(row.amount, signed, list.currency) }}</strong>
+                      } @else { <span class="pill notice">No exchange rate</span> }
+                      @if (row.currency !== list.currency) { <small class="secondary">{{ money(row.original, signed, row.currency) }}</small> }
+                    </td>
+                    @if (view.section === 'income') {
+                      <td role="cell" class="table-actions">
+                        @if (row.decidedBy === 'transaction') {
+                          <button type="button" class="text-action" [disabled]="items.saving()" (click)="choose(row, null)">Undo<span class="sr-only"> your choice for {{ row.label }}</span></button>
+                        } @else if (row.included) {
+                          <button type="button" class="text-action" [disabled]="items.saving()" (click)="choose(row, false)">Leave out<span class="sr-only"> {{ row.label }}</span></button>
+                        } @else {
+                          <button type="button" class="text-action" [disabled]="items.saving()" (click)="choose(row, true)">Count<span class="sr-only"> {{ row.label }}</span></button>
+                        }
+                      </td>
+                    } @else if (view.section === 'uncategorized') {
+                      <td role="cell" class="table-actions">
+                        <a class="text-action" routerLink="/transactions" [queryParams]="{selected: row.id, month: row.date.slice(0, 7)}">Categorize<span class="sr-only"> {{ row.label }}</span></a>
+                      </td>
+                    }
+                  </tr>
+                } @empty {
+                  <tr role="row"><td role="cell" class="table-state secondary" colspan="3">Nothing to show.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else if (items.loading()) {
+          <p class="secondary" role="status">Loading…</p>
+        }
+        </div>
+      </daymark-modal>
+    }
+
+    @if (answering() && current.estimate.available) {
+      @let estimate = current.estimate;
+      <daymark-modal title="Your details for the estimate" [context]="country(current.country) + ' · ' + estimate.title"
+        (dismissed)="!answerSaving() && answering.set(false)">
+        <form #answers class="workflow-form" (submit)="$event.preventDefault(); saveAnswers(answers, current, estimate)">
+          @for (field of estimate.inputs; track field.id) {
+            <label class="workflow-field">{{ field.label }}@if (!field.options) { ({{ code }}) }
+              @if (field.options; as options) {
+                <daymark-select><select [attr.name]="field.id">
+                  @for (option of options; track option.value) { <option [value]="option.value" [selected]="option.value === field.value">{{ option.label }}</option> }
+                </select></daymark-select>
+              } @else {
+                <input [attr.name]="field.id" inputmode="decimal" maxlength="12" placeholder="0.00" autocomplete="off" [value]="amountText(field)">
+              }
+              @if (field.help) { <small class="secondary">{{ field.help }}</small> }
+            </label>
+          }
+          <p class="secondary tax-foot">Daymark uses these answers for every tax year of this place.</p>
+          @if (answerError()) { <p class="form-error" role="alert">{{ answerError() }}</p> }
+          <div class="modal-actions">
+            <button class="button" type="button" [disabled]="answerSaving()" (click)="answering.set(false)">Cancel</button>
+            <button class="button primary" type="submit" [disabled]="answerSaving()">Save</button>
+          </div>
+        </form>
+      </daymark-modal>
+    }
+  } @else {
+    <section class="panel tax-empty">
+      <h2>Add the countries you report to</h2>
+      <p class="secondary">Daymark totals your income and realized investment results for each one, in its own currency and tax year.</p>
+      <a class="button primary" routerLink="/settings/taxes" [queryParams]="{add: 1}">Set up tax places</a>
+    </section>
+  }
+} @else {
+  <p class="secondary" role="status">Loading tax totals…</p>
+}

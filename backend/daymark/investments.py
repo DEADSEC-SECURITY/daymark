@@ -1,5 +1,6 @@
 """Persist optional position summaries and executions from IBKR’s activity report."""
 
+import re
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -52,16 +53,42 @@ def positions(rows):
     return sorted(result.values(), key=lambda position: (position["symbol"], position["id"]))
 
 
+def report_day(text):
+    """The date in a report's date or date-and-time value, such as `20260105;093000`."""
+    return date.fromisoformat(re.split("[;T, ]", (text or "").strip(), maxsplit=1)[0])
+
+
+def closed_lots(rows, details):
+    """The purchases a sale closed, oldest first, or None when the rows do not account for the whole sale."""
+    try:
+        # A wash sale carries its holding period over, so that date wins over the day the lot was opened.
+        lots = [{"opened": report_day(row.get("holdingPeriodDateTime") or row.get("openDateTime")).isoformat(),
+                 "quantity": number(row, "quantity", required=True).lstrip("-"),
+                 "realizedPnl": number(row, "fifoPnlRealized", "realizedPnl")} for row in rows
+                if (row.get("symbol") or details["symbol"]).strip()[:80] == details["symbol"]]
+    except ValueError:
+        return None
+    if len(lots) > 500 or sum(Decimal(lot["quantity"]) for lot in lots) != abs(Decimal(details["quantity"])):
+        return None
+    return sorted(lots, key=lambda lot: lot["opened"])
+
+
 def executions(rows, statement_day):
-    result = {}
+    result, lot_rows, latest = {}, {}, None
     for row in rows:
-        if row.get("levelOfDetail", "").upper() not in ("", "EXECUTION", "EXECUTIONS"):
+        level = row.get("levelOfDetail", "").upper()
+        if row.tag == "Lot" or level in ("LOT", "CLOSED_LOT", "CLOSED_LOTS"):
+            # A Closed Lots row follows the execution that closed it.
+            if latest is not None:
+                lot_rows[latest].append(row)
+            continue
+        if level not in ("", "EXECUTION", "EXECUTIONS"):
             continue
         key = row.get("tradeID") or row.get("ibExecID") or row.get("transactionID")
         side = row.get("buySell", "").upper()
         if not key or len(key) > 128 or side not in {"BUY", "SELL"}:
             raise ValueError("Missing trade ID or side")
-        day = date.fromisoformat((row.get("tradeDate") or row.get("dateTime") or "").split(";", 1)[0].split("T", 1)[0])
+        day = report_day(row.get("tradeDate") or row.get("dateTime"))
         if day > statement_day:
             raise ValueError("Trade is after the report")
         details = {"id": key, **instrument(row), "side": side,
@@ -72,8 +99,14 @@ def executions(rows, statement_day):
         if key in result and result[key] != trade:
             raise ValueError("Conflicting trade executions")
         result[key] = trade
+        latest, lot_rows[key] = key, []
     if rows and not result:
         raise ValueError("Trades requires Executions detail")
+    for key, found in lot_rows.items():
+        # Lots are optional detail. Rows that do not add up are dropped, and the trade is kept.
+        lots = closed_lots(found, result[key][1]) if found else None
+        if lots:
+            result[key][1]["lots"] = lots
     return result
 
 
@@ -86,7 +119,8 @@ def sections(document, accounts):
             if node is None:
                 continue
             rows_by_account = defaultdict(list)
-            for row in node.findall(tag):
+            # Closed lots are `Lot` rows beside the trades, and their order ties each one to its trade.
+            for row in ([row for row in node if row.tag in ("Trade", "Lot")] if section == "Trades" else node.findall(tag)):
                 account = row.get("accountId") or parent_account
                 if account in accounts:
                     rows_by_account[account].append(row)
@@ -108,6 +142,10 @@ def save_trades(db, account, trades):
         for key in batch:
             day, details = trades[key]
             row = existing.get(key)
+            kept = row.details.get("lots") if row is not None else None
+            if kept and "lots" not in details and row.details.get("quantity") == details["quantity"]:
+                # A later report without Closed Lots does not forget the purchase dates already read.
+                details = {**details, "lots": kept}
             if row is None:
                 db.add(InvestmentTrade(profile_id=account.profile_id, account_id=account.id,
                                        provider_id=key, date=day, details=details))

@@ -1,0 +1,113 @@
+{
+  "country": "PT",
+  "year": 2026,
+  "currency": "EUR",
+  "title": "IRS",
+  "sources": [
+    {
+      "label": "Código do IRS, artigo 68.º (Decreto-Lei n.º 212/2026)",
+      "url": "https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs68.aspx"
+    },
+    {
+      "label": "Código do IRS, artigo 68.º-A (taxa adicional de solidariedade)",
+      "url": "https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs68a.aspx"
+    },
+    {
+      "label": "Código do IRS, artigo 72.º (taxas especiais)",
+      "url": "https://info.portaldasfinancas.gov.pt/pt/informacao_fiscal/codigos_tributarios/cirs_rep/Pages/irs72.aspx"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "residence",
+      "label": "Tax residence",
+      "defaultByScope": {
+        "worldwide": "resident",
+        "source": "nonresident"
+      },
+      "options": [
+        {
+          "value": "resident",
+          "label": "Resident in Portugal"
+        },
+        {
+          "value": "nonresident",
+          "label": "Not resident in Portugal"
+        }
+      ]
+    },
+    {
+      "id": "other_income",
+      "label": "Other taxable income",
+      "default": 0,
+      "help": "For residents: taxable income from work or pensions for the year, after the specific deduction (rendimento coletável). Englobamento adds your investment income on top of it."
+    }
+  ],
+  "amounts": {},
+  "tables": {
+    "capital": [
+      [null, 0.28]
+    ],
+    "rental": [
+      [null, 0.25]
+    ],
+    "general": [
+      [8342, 0.122],
+      [12587, 0.152],
+      [17838, 0.207],
+      [23089, 0.236],
+      [29397, 0.306],
+      [43090, 0.346],
+      [46566, 0.431],
+      [86634, 0.446],
+      [null, 0.48]
+    ],
+    "solidarity": [
+      [80000, 0],
+      [250000, 0.025],
+      [null, 0.05]
+    ]
+  },
+  "compare": "choice",
+  "scenarios": [
+    {
+      "id": "flat",
+      "label": "Flat rates (taxas especiais)",
+      "steps": [
+        {
+          "label": "Interest, dividends and gains at 28%",
+          "table": "capital",
+          "on": ["interest", "dividends", "gains"]
+        },
+        {
+          "label": "Rental income at 25%",
+          "table": "rental",
+          "on": ["rental"]
+        }
+      ]
+    },
+    {
+      "id": "aggregate",
+      "label": "Englobamento (general rates)",
+      "when": {
+        "residence": "resident"
+      },
+      "steps": [
+        {
+          "label": "Added on top of your other income at the general rates",
+          "table": "general",
+          "under": ["input:other_income"],
+          "on": ["interest", "dividends", "gains", "rental"]
+        },
+        {
+          "label": "Solidarity surcharge",
+          "table": "solidarity",
+          "hideWhenZero": true,
+          "under": ["input:other_income"],
+          "on": ["interest", "dividends", "gains", "rental"]
+        }
+      ]
+    }
+  ],
+  "notes": ["Residents can choose englobamento separately for capital income, rental income and gains. Daymark compares all at flat rates with all aggregated.", "Non-residents are taxed at the flat rates. Residents of the EU or EEA can ask for the general rates instead.", "Worked out for one taxpayer. Joint taxation, deductions from the tax, the 50% relief on Portuguese and EU dividends under englobamento, and tax paid to other countries are not applied.", "Rent from a home lease is taxed at 25%, less for long leases, and other rent at 28%. Rental income is taken before expenses. A net loss on sales counts as zero.", "Gains on assets held under 365 days must be aggregated once taxable income reaches the top bracket. Daymark does not apply this rule."]
+}

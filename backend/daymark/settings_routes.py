@@ -4,9 +4,9 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from .db import Account, Category, Rule, Transaction, TransactionSplit, now
+from .db import Account, Category, Rule, TaxRule, Transaction, TransactionSplit, now
 from .ledger import category_json, classify, find_category, normalize, profile_rules, provider_categories, rule_json, rule_matches, transaction_json
 from .security import require_profile
 
@@ -130,6 +130,8 @@ def mount_settings_routes(app, Database, ReadUser, WriteUser):
                 rule.category_id = replacement
             else:
                 db.delete(rule)
+        # A tax choice made for this category ends with it. The moved transactions follow their new category.
+        db.execute(delete(TaxRule).where(TaxRule.subject == "category", TaxRule.subject_id == row.id))
         row.archived_at = now()
         db.commit()
 

@@ -26,8 +26,10 @@ import { PreviewStore } from './preview-store';
       <ul>
         <li><b>Open Positions</b> · Choose <b>Summary</b>. Include Account ID, Currency, Symbol, Description, Conid,
           Quantity, Mark Price, Position Value, Cost Basis Money, FIFO Unrealized PNL, Side, and Level of Detail.</li>
-        <li><b>Trades</b> · Choose <b>Executions</b>. Include Account ID, Currency, Symbol, Description, Trade ID,
-          Trade Date, Buy/Sell, Quantity, Trade Price, Net Cash, Realized PNL, and Level of Detail.</li>
+        <li><b>Trades</b> · Choose <b>Executions</b> and <b>Closed Lots</b>. Include Account ID, Currency, Symbol,
+          Description, Trade ID, Trade Date, Buy/Sell, Quantity, Trade Price, Net Cash, Realized PNL, Open Date Time,
+          Holding Period Date Time, and Level of Detail. Closed lots tell Daymark when each sale’s shares were bought,
+          which <b>Taxes</b> uses to tell long-term sales from short-term ones.</li>
       </ul>
       <p>Choose <b>Last 30 Calendar Days</b> for recent trade history. Save the report, then select <b>Sync now</b> under
         <b>Accounts → Connections</b>. Your existing Query ID and token still work.</p>

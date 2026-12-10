@@ -18,44 +18,60 @@ interface PushSettings {publicKey: string | null; active: boolean}
   selector: 'daymark-notification-settings',
   imports: [FormSwitch, RouterLink],
   template: `
+    @if (!store.live) { <p class="status-note" role="status">Notifications are available in a connected Daymark installation.</p> }
     @if (resource.error()) { <p class="form-error" role="alert">{{ resource.error() }}</p> }
     @if (resource.status()) { <p class="status-note" role="status">{{ resource.status() }}</p> }
     @if (resource.loading()) { <p class="secondary" role="status">Loading notifications…</p> }
     @if (resource.data(); as data) {
-      <section class="panel settings-card">
-        <header class="panel-heading"><h2>Email preferences</h2></header>
-        <p class="secondary">{{ data.emailAvailable
-          ? 'Daymark sends reminders to the verified email on your sign-in account.'
-          : 'Email delivery needs a verified sign-in address and a configured mail service.' }}</p>
-        <div class="switch-row"><span id="weekly-digest">Weekly digest</span>
-          <button daymarkSwitch [checked]="data.digest" [disabled]="resource.saving() || (!data.emailAvailable && !data.digest)"
-            aria-labelledby="weekly-digest" (click)="save(!data.digest, data.alerts)"></button></div>
-        <div class="switch-row"><span id="email-alerts">Time-sensitive alerts</span>
-          <button daymarkSwitch [checked]="data.alerts" [disabled]="resource.saving() || (!data.emailAvailable && !data.alerts)"
-            aria-labelledby="email-alerts" (click)="save(data.digest, !data.alerts)"></button></div>
-      </section>
-      @if (browserPush.isEnabled && pushSettings()?.publicKey) {
-        <section class="panel settings-card">
-          <header class="panel-heading"><h2>Browser notifications</h2></header>
-          <p class="secondary">Show Daymark reminders on this device.</p>
-          <div class="switch-row"><span id="browser-alerts">Notify this device</span>
-            <button daymarkSwitch [checked]="!!pushSettings()?.active" [disabled]="changingPush()"
-              aria-labelledby="browser-alerts" (click)="togglePush()"></button></div>
-          @if (pushError()) { <p class="form-error" role="alert">{{ pushError() }}</p> }
+      <div class="settings-stack settings-narrow">
+        <section class="panel settings-card" aria-labelledby="notify-email">
+          <header class="panel-heading settings-heading">
+            <div><h2 id="notify-email">Email</h2>
+              <p class="secondary">{{ data.emailAvailable
+                ? 'Daymark sends these to the verified email on your sign-in account.'
+                : 'Email needs a verified sign-in address and a configured mail service.' }}</p></div>
+          </header>
+          <div class="settings-row settings-toggle">
+            <span><strong id="weekly-digest">Weekly digest</strong>
+              <small>Once a week, a count of everything in your reminders.</small></span>
+            <button daymarkSwitch [checked]="data.digest" [disabled]="resource.saving() || (!data.emailAvailable && !data.digest)"
+              aria-labelledby="weekly-digest" (click)="save(!data.digest, data.alerts)"></button>
+          </div>
+          <div class="settings-row settings-toggle">
+            <span><strong id="email-alerts">Time-sensitive alerts</strong>
+              <small>When something new needs your attention within a week.</small></span>
+            <button daymarkSwitch [checked]="data.alerts" [disabled]="resource.saving() || (!data.emailAvailable && !data.alerts)"
+              aria-labelledby="email-alerts" (click)="save(data.digest, !data.alerts)"></button>
+          </div>
         </section>
-      }
-      <section class="panel settings-card">
-        <header class="panel-heading"><h2>Reminders</h2></header>
-        <ul class="recurring-series">
-          @for (row of data.items; track row.id) {
-            <li>
-              <span class="account-name"><strong>{{ row.title }}</strong>
-                <small>{{ row.label }}@if (row.due) { · {{ day(row.due) }} }</small></span>
-              <a class="text-action" [routerLink]="row.path">View</a>
-            </li>
-          } @empty { <li class="empty">You’re all caught up.</li> }
-        </ul>
-      </section>
+        @if (browserPush.isEnabled && pushSettings()?.publicKey) {
+          <section class="panel settings-card" aria-labelledby="notify-browser">
+            <header class="panel-heading settings-heading"><h2 id="notify-browser">This device</h2></header>
+            <div class="settings-row settings-toggle">
+              <span><strong id="browser-alerts">Browser notifications</strong>
+                <small>Show Daymark reminders on this device.</small></span>
+              <button daymarkSwitch [checked]="!!pushSettings()?.active" [disabled]="changingPush()"
+                aria-labelledby="browser-alerts" (click)="togglePush()"></button>
+            </div>
+            @if (pushError()) { <p class="form-error" role="alert">{{ pushError() }}</p> }
+          </section>
+        }
+        <section class="panel settings-card" aria-labelledby="notify-reminders">
+          <header class="panel-heading settings-heading">
+            <div><h2 id="notify-reminders">Reminders</h2>
+              <p class="secondary">What Daymark would tell you about today.</p></div>
+          </header>
+          <ul class="recurring-series">
+            @for (row of data.items; track row.id) {
+              <li>
+                <span class="account-name"><strong>{{ row.title }}</strong>
+                  <small>{{ row.label }}@if (row.due) { · {{ day(row.due) }} }</small></span>
+                <a class="text-action" [routerLink]="row.path">View</a>
+              </li>
+            } @empty { <li class="empty">You’re all caught up.</li> }
+          </ul>
+        </section>
+      </div>
     }
   `,
 })
