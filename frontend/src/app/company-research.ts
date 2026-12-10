@@ -76,7 +76,7 @@ export default class CompanyResearch {
   readonly account = computed(() => this.query().get('account'));
   readonly valid = computed(() => /^[A-Z0-9][A-Z0-9.\-]{0,23}$/.test(this.symbol()) && /^[A-Z]{3}$/.test(this.currency()));
   readonly research = new WorkflowResource<Research>(this.store, () =>
-    '/investments/company?' + new URLSearchParams({symbol: this.symbol(), currency: this.currency()}));
+    '/investments/research?' + new URLSearchParams({symbol: this.symbol(), currency: this.currency()}));
   readonly data = this.research.data;
   readonly profile = computed(() => this.data()?.profile);
   readonly positions = computed(() => this.data()?.positions ?? []);

@@ -10,7 +10,7 @@ from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, InvestmentSna
 from .fx import CurrencyConversion
 from .manual_holdings import is_manual_investment
 from .market_credentials import finnhub_key
-from .market_prices import SYMBOL
+from .market_prices import SYMBOL, company_profile
 from .market_research import FRESH_FOR, company_cache, research_instrument, search_cache, serialize_company, utc
 from .security import require_profile
 
@@ -191,6 +191,16 @@ def mount_portfolio(app, Database, ReadUser, settings):
     @app.get("/api/profiles/{profile_id}/investments/company")
     def company(profile_id: str, db: Database, user: ReadUser,
                 symbol: str = Query(min_length=1, max_length=24), currency: str = Query(pattern=r"^[A-Z]{3}$")):
+        require_profile(db, user, profile_id, owner=True)
+        api_key = finnhub_key(db, settings)
+        if not api_key:
+            return {"status": "unconfigured", "profile": None}
+        result = company_profile(symbol, currency, api_key) if re.fullmatch(SYMBOL, symbol) else None
+        return {"status": "available" if result else "unavailable", "profile": result}
+
+    @app.get("/api/profiles/{profile_id}/investments/research")
+    def research(profile_id: str, db: Database, user: ReadUser,
+                 symbol: str = Query(min_length=1, max_length=24), currency: str = Query(pattern=r"^[A-Z]{3}$")):
         require_profile(db, user, profile_id, owner=True)
         if not re.fullmatch(SYMBOL, symbol):
             return {"status": "unavailable", "profile": None, "positions": []}

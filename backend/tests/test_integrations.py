@@ -2982,16 +2982,13 @@ async def test_admin_finnhub_key_is_protected_and_used_by_portfolio(runtime, mon
 
     def finnhub(endpoint, api_key, **query):
         assert api_key == key
-        assert query["symbol"] == "AAPL"
-        if endpoint == "stock/metric":
-            return {"metric": {}}
+        assert query == {"symbol": "AAPL"}
         if endpoint == "quote":
             return {"c": 185.25, "t": 1785430211}
         assert endpoint == "stock/profile2"
         return {"ticker": "AAPL", "currency": "USD", "name": "Example Company"}
 
     monkeypatch.setattr(market_prices, "finnhub", finnhub)
-    monkeypatch.setattr(market_prices, "finnhub_rows", lambda *_args, **_kwargs: [])
     async with api_client(create_app(settings, factory=factory), settings.origin) as client:
         endpoint = "/api/admin/finnhub"
         assert (await client.get("/api/admin/settings")).status_code == 401
@@ -4075,7 +4072,7 @@ async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
                                                 {"id": "manual", "symbol": "CUSTOM", "currency": "EUR",
                                                  "pricing": "manual", "assetType": "equity"}]))
         params = {"symbol": "CVX", "currency": "USD"}
-        held = (await client.get(owner_investments + "/company", params=params)).json()
+        held = (await client.get(owner_investments + "/research", params=params)).json()
         assert held["status"] == "pending" and held["positions"][0]["quantity"] == "3"
         assert not calls
 
@@ -4084,7 +4081,7 @@ async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
             for _ in range(2):
                 market_research.company_cache(db, "CVX", "USD", "fixture-key", nightly=clock.date())
         assert len(calls) == 6
-        held = (await client.get(owner_investments + "/company", params=params)).json()
+        held = (await client.get(owner_investments + "/research", params=params)).json()
         assert held["profile"]["companyName"] == "CVX Company" and held["metrics"] == {"peTTM": 20}
         assert held["earnings"][0]["actual"] == 1.25 and held["news"] == []
         assert len(calls) == 6
@@ -4095,26 +4092,26 @@ async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
         assert [endpoint for endpoint, _ in calls].count("search") == 1
 
         params["symbol"] = "JNJ"
-        fresh = (await client.get(owner_investments + "/company", params=params)).json()
+        fresh = (await client.get(owner_investments + "/research", params=params)).json()
         assert fresh["status"] == "available" and fresh["positions"] == []
         assert len(calls) == 13
         use_identity(client, other)
-        assert (await client.get(owner_investments + "/company", params=params)).status_code in (403, 404)
-        assert (await client.get(other_investments + "/company", params=params)).json() == fresh
+        assert (await client.get(owner_investments + "/research", params=params)).status_code in (403, 404)
+        assert (await client.get(other_investments + "/research", params=params)).json() == fresh
         assert len(calls) == 13
 
         clock += timedelta(hours=23, minutes=59)
-        assert (await client.get(other_investments + "/company", params=params)).json() == fresh
+        assert (await client.get(other_investments + "/research", params=params)).json() == fresh
         assert len(calls) == 13
         clock += timedelta(minutes=1)
         fault = True
         for _ in range(2):
-            stale = (await client.get(other_investments + "/company", params=params)).json()
+            stale = (await client.get(other_investments + "/research", params=params)).json()
             assert stale["stale"] and stale["profile"] == fresh["profile"]
         assert len(calls) == 14
 
         clock += market_research.RETRY_AFTER
         fault = False
-        renewed = (await client.get(other_investments + "/company", params=params)).json()
+        renewed = (await client.get(other_investments + "/research", params=params)).json()
         assert not renewed["stale"] and renewed["updatedAt"] != fresh["updatedAt"]
         assert len(renewed["prices"]) == 2
