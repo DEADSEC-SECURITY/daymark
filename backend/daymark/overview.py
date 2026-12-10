@@ -56,12 +56,14 @@ def converted_total(values, rates, base):
 
 def combined_net_worth(db, profile_id, today, native_history, base):
     assets, liabilities = defaultdict(int), defaultdict(int)
-    currencies = set()
+    currencies, non_vehicle_currencies = set(), set()
     accounts = db.execute(select(Account.id, Account.currency, Account.kind, Account.balance).where(
         Account.profile_id == profile_id, Account.balance.is_not(None),
     )).all()
     for _, currency, kind, balance in accounts:
         currencies.add(currency)
+        if kind != "car":
+            non_vehicle_currencies.add(currency)
         group = liabilities if kind in {"credit", "loan"} else assets
         group[currency] += balance
     if not currencies or currencies == {base}:
@@ -85,8 +87,9 @@ def combined_net_worth(db, profile_id, today, native_history, base):
     balances, points = {}, []
     for day, daily in sorted(changes.items()):
         balances.update(daily)
-        if currencies <= balances.keys():
-            reference = table.reference(day, rate_currencies)
+        # A newly tracked car in its own currency starts contributing on its first valuation date.
+        if non_vehicle_currencies <= balances.keys():
+            reference = table.reference(day, balances.keys() | {base})
             if reference:
                 points.append({"date": day, "balance": converted_total(balances, reference[1], base)})
     return {"currency": base, "cash": cash, "cards": cards, "netWorth": cash - cards,

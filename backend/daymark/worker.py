@@ -1,9 +1,12 @@
+from datetime import timedelta
+
 from celery import Celery
 from sqlalchemy import delete, select
 
 from .config import get_settings
-from .db import BankItem, BrowserSession, LinkSession, now, session_factory
+from .db import BankItem, BrowserSession, IntegrationUsage, LinkSession, now, session_factory
 from .ibkr import IBKR_SOURCE, sync_connection
+from .integration_usage import RETENTION_DAYS
 from .manual_holdings import refresh_scheduled_quotes
 from .market_credentials import finnhub_key
 from .notifications import deliver_notifications
@@ -13,7 +16,7 @@ from .receipt_storage import ReceiptStorage, clean_receipt_objects
 
 settings = get_settings()
 factory = session_factory(settings.database_url)
-plaid = Plaid(settings)
+plaid = Plaid(settings, factory=factory)
 receipt_storage = ReceiptStorage.from_settings(settings)
 celery = Celery("daymark", broker=settings.broker_url.get_secret_value() if settings.broker_url else None)
 celery.conf.update(
@@ -56,6 +59,7 @@ def sweep():
         ).order_by(BankItem.next_sync_at).limit(200)))
         db.execute(delete(BrowserSession).where(BrowserSession.expires_at <= now()))
         db.execute(delete(LinkSession).where(LinkSession.expires_at <= now()))
+        db.execute(delete(IntegrationUsage).where(IntegrationUsage.day < now().date() - timedelta(days=RETENTION_DAYS)))
     for item_id in ids:
         sync.delay(item_id)
     if receipt_storage is not None:

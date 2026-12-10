@@ -169,7 +169,8 @@ def existing_import_keys(db, profile_id, keys):
 
 def preview_import(db, profile_id, body):
     rows, details = parse_rows(body)
-    accounts = {account.id: account for account in db.scalars(select(Account).where(Account.profile_id == profile_id))}
+    accounts = {account.id: account for account in db.scalars(select(Account).where(
+        Account.profile_id == profile_id, Account.kind != "car"))}
     if any(account_id not in accounts for account_id in body.accounts.values()):
         raise HTTPException(422, "Choose an account from this profile.")
     source_accounts = sorted({row.source_account for row in rows}, key=str.casefold)

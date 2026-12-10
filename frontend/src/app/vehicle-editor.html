@@ -1,0 +1,78 @@
+<daymark-modal [title]="vehicle() ? 'Edit vehicle details' : 'Add a car'" (dismissed)="!busy() && closed.emit()">
+  <form #form class="form-stack" data-defer-pwa-update (change)="estimate.set(null)" (submit)="$event.preventDefault(); save(form)">
+    @if (!vehicle()) {
+      <label>Car name <input name="name" autocomplete="off" maxlength="120" placeholder="e.g. Family car" required autofocus></label>
+    }
+    <label>Resale market
+      <daymark-select><select [value]="country()" (change)="country.set(market.value)" #market>
+        <option value="US">United States</option><option value="PT">Portugal</option>
+      </select></daymark-select>
+    </label>
+    @if (country() === 'US' && options().vinLookup) {
+      <div class="vehicle-lookup">
+        <div class="lookup-line">
+          <label>VIN <input #vin autocomplete="off" maxlength="17" placeholder="17 characters"></label>
+          <button type="button" class="button" [disabled]="busy()" (click)="lookup(form, 'decode', vin)">Look up VIN</button>
+        </div>
+        <small class="secondary">Sends the VIN to NHTSA to fill in the vehicle details.</small>
+        @if (options().plateLookup) {
+          <div class="lookup-line">
+            <label>U.S. plate <input #plate autocomplete="off" maxlength="20"></label>
+            <label>State <input #state autocomplete="off" maxlength="2" placeholder="e.g. NY"></label>
+            <button type="button" class="button" [disabled]="busy()" (click)="lookup(form, 'plate', plate, state)">Look up plate</button>
+          </div>
+          <small class="secondary">Sends the plate and state to CarAPI.dev, then uses NHTSA to identify the car.</small>
+        }
+      </div>
+    }
+    @if (lookupNote()) { <p class="status-note" role="status">{{ lookupNote() }}</p> }
+    <div class="manual-fields">
+      <label>Year <input name="year" type="number" min="1900" [max]="maxYear" [value]="vehicle()?.year ?? ''" required></label>
+      <label>Make <input name="make" [value]="vehicle()?.make ?? ''" maxlength="60" required></label>
+      <label>Model <input name="model" [value]="vehicle()?.model ?? ''" maxlength="80" required></label>
+      <label>Trim <input name="trim" [value]="vehicle()?.trim ?? ''" maxlength="80"></label>
+      <label>Odometer <input name="odometer" type="number" min="0" max="1000000" [value]="vehicle()?.odometer ?? ''"></label>
+      <label>Odometer unit <daymark-select><select name="odometer_unit" [value]="vehicle()?.odometerUnit ?? (country() === 'PT' ? 'km' : 'mi')">
+        <option value="mi">Miles</option><option value="km">Kilometers</option>
+      </select></daymark-select></label>
+      <label>Fuel <daymark-select><select name="fuel" [value]="vehicle()?.fuel ?? ''">
+        <option value="">Unknown</option><option value="petrol">Gasoline / petrol</option><option value="diesel">Diesel</option>
+        <option value="hybrid">Hybrid</option><option value="electric">Electric</option><option value="lpg">LPG</option>
+        <option value="cng">CNG</option><option value="hydrogen">Hydrogen</option>
+      </select></daymark-select></label>
+      <label>Condition <daymark-select><select name="condition" [value]="vehicle()?.condition ?? ''">
+        <option value="">Unknown</option><option value="excellent">Excellent</option><option value="good">Good</option>
+        <option value="fair">Fair</option><option value="poor">Poor</option>
+      </select></daymark-select></label>
+    </div>
+    @if (loans().length) {
+      <label>Linked auto loan <daymark-select><select name="loan_id" [value]="vehicle()?.loanId ?? ''">
+        <option value="">None</option>
+        @for (loan of loans(); track loan.id) { <option [value]="loan.id">{{ loan.name }}</option> }
+      </select></daymark-select></label>
+    }
+    @if (options().estimates) {
+      <div><button type="button" class="button" [disabled]="busy()" (click)="preview(form)">Preview market estimate</button></div>
+      @if (estimate(); as live) {
+        <div class="preview-summary" role="status">
+          <strong>{{ money(live.amount, false, live.currency) }}</strong>
+          <p class="secondary">{{ live.source }} estimate · {{ live.date }}. Uses the details supported by the provider, including mileage when entered.</p>
+        </div>
+      }
+    }
+    @if (!vehicle()) {
+      <div class="manual-fields">
+        <label>Tracked value <input name="value" inputmode="decimal" placeholder="0.00" required></label>
+        <label>Currency <daymark-select><select name="currency" [value]="currencyForMarket()">
+          @for (option of currencies; track option.code) { <option [value]="option.code">{{ option.label }}</option> }
+        </select></daymark-select></label>
+        <label>Valuation date <input name="date" type="date" [value]="today" [max]="today" min="1900-01-01" required></label>
+      </div>
+    }
+    @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
+    <div class="modal-actions">
+      <button type="button" class="button" [disabled]="busy()" (click)="closed.emit()">Cancel</button>
+      <button type="submit" class="button primary" [disabled]="busy()">{{ vehicle() ? 'Save details' : 'Add car' }}</button>
+    </div>
+  </form>
+</daymark-modal>

@@ -1,6 +1,7 @@
 import { Component, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
-import { AdminData, KeySource } from './admin-data';
+import { AdminData, KeySource, VehicleFlags } from './admin-data';
 import { dateLabel, formatPrice } from './finance';
+import { FormSwitch } from './form-switch';
 import { Icon, IconName } from './icon';
 import { LiveApi } from './live-api';
 import { errorText } from './workflow-tools';
@@ -21,15 +22,19 @@ export interface KeyService {
   missing: string;
   // Overrides the Connected / Not set up pill.
   status?: {label: string; ok: boolean};
-  // Keys saved from this page: `PUT endpoint {apiKey}` checks and stores one, `POST endpoint/test` checks the one in use.
-  // Leave out for a service that is only configured on the server.
   manage?: {
     endpoint: string;
     saveHint: string;
     saved: string;
     signupUrl?: string;
     signupLabel?: string;
-    checks(result: unknown): KeyCheck[];
+    keyLabel?: string;
+    secretField?: string;
+    extra?: {name: string; label: string; type: 'text' | 'email'; value?: string | null};
+    optionalSecret?: boolean;
+    canReset?: boolean;
+    resetField?: 'useServerKey' | 'useServerSettings';
+    checks?(result: unknown): KeyCheck[];
   };
 }
 
@@ -54,7 +59,7 @@ function finnhubChecks(result: unknown): KeyCheck[] {
 
 @Component({
   selector: 'li[daymarkAdminKey]',
-  imports: [Icon],
+  imports: [Icon, FormSwitch],
   templateUrl: './admin-keys.html',
   styleUrl: './admin-settings.css',
 })
@@ -65,10 +70,18 @@ export class AdminKeyRow {
   private readonly opener = viewChild<ElementRef<HTMLButtonElement>>('open');
   readonly service = input.required<KeyService>({alias: 'daymarkAdminKey'});
   readonly editing = signal(false);
-  readonly pending = signal<'save' | 'test' | null>(null);
+  readonly pending = signal<'save' | 'test' | 'reset' | 'vehicles' | null>(null);
   readonly checks = signal<KeyCheck[] | null>(null);
   readonly error = signal('');
   readonly notice = signal('');
+  readonly vehicles = computed(() => this.service().id === 'carapi' ? this.data.settings()?.vehicles : undefined);
+  readonly vehicleDraft = signal<VehicleFlags | null>(null);
+  readonly vehicleOptions: ReadonlyArray<{flag: keyof VehicleFlags; label: string}> = [
+    {flag: 'vinLookup', label: 'NHTSA VIN lookup'},
+    {flag: 'plateLookup', label: 'U.S. plate lookup'},
+    {flag: 'estimates', label: 'Live valuation previews'},
+  ];
+  readonly dateLabel = dateLabel;
 
   readonly status = computed(() => {
     const service = this.service();
@@ -108,18 +121,22 @@ export class AdminKeyRow {
     this.error.set('');
     this.notice.set('');
     this.checks.set(null);
+    if (open) this.vehicleDraft.set(null);
     this.editing.set(open);
   }
 
-  async save(field: HTMLInputElement): Promise<void> {
+  async save(field: HTMLInputElement, form: HTMLFormElement): Promise<void> {
     const manage = this.service().manage;
     const apiKey = field.value.trim();
-    if (!manage || this.pending() || !apiKey) return;
+    if (!manage || this.pending() || (!apiKey && !manage.optionalSecret)) return;
+    const payload: Record<string, string> = {};
+    if (apiKey) payload[manage.secretField ?? 'apiKey'] = apiKey;
+    if (manage.extra) {
+      payload[manage.extra.name] = String(new FormData(form).get(manage.extra.name) ?? '').trim();
+    }
     this.start('save');
     try {
-      await this.api.request('PUT', manage.endpoint, {apiKey});
-      // Reload first, so the row already shows the saved key when the form closes.
-      await this.data.load();
+      await this.update(manage.endpoint, payload);
       this.editing.set(false);
       this.notice.set(manage.saved);
     } catch (error) {
@@ -134,7 +151,7 @@ export class AdminKeyRow {
 
   async test(): Promise<void> {
     const manage = this.service().manage;
-    if (!manage || this.pending()) return;
+    if (!manage?.checks || this.pending()) return;
     this.start('test');
     try {
       this.checks.set(manage.checks(await this.api.request('POST', manage.endpoint + '/test')));
@@ -145,7 +162,55 @@ export class AdminKeyRow {
     }
   }
 
-  private start(action: 'save' | 'test'): void {
+  async reset(): Promise<void> {
+    const manage = this.service().manage;
+    if (!manage?.canReset || this.pending()) return;
+    this.start('reset');
+    try {
+      await this.update(manage.endpoint, {[manage.resetField ?? 'useServerKey']: true});
+      this.editing.set(false);
+      this.notice.set('Using the server configuration.');
+    } catch (error) {
+      this.error.set(errorText(error));
+    } finally {
+      this.pending.set(null);
+    }
+  }
+
+  editVehicles(): void {
+    const settings = this.vehicles();
+    if (!settings) return;
+    this.edit(false);
+    const {vinLookup, plateLookup, estimates} = settings;
+    this.vehicleDraft.set({vinLookup, plateLookup, estimates});
+  }
+
+  toggleVehicle(flag: keyof VehicleFlags): void {
+    this.vehicleDraft.update(draft => draft && {...draft, [flag]: !draft[flag]});
+  }
+
+  async saveVehicles(useServer: boolean): Promise<void> {
+    const flags = this.vehicleDraft();
+    if (!flags || this.pending()) return;
+    this.start('vehicles');
+    try {
+      await this.update('/api/admin/vehicles', useServer ? {useServerSettings: true} : {flags});
+      this.vehicleDraft.set(null);
+      this.notice.set(useServer ? 'Using server vehicle settings.' : 'Vehicle settings saved.');
+    } catch (error) {
+      this.error.set(errorText(error));
+    } finally {
+      this.pending.set(null);
+    }
+  }
+
+  private async update(endpoint: string, payload: object): Promise<void> {
+    await this.api.request('PUT', endpoint, payload);
+    await this.data.load();
+    if (this.service().id === 'plaid') await this.api.initialize();
+  }
+
+  private start(action: 'save' | 'test' | 'reset' | 'vehicles'): void {
     this.pending.set(action);
     this.notice.set('');
     this.error.set('');
@@ -178,8 +243,10 @@ export default class AdminKeysPage {
   readonly services = computed<KeyService[]>(() => {
     const settings = this.data.settings();
     const session = this.session();
-    const plaidConfigured = session?.plaidConfigured === true;
-    const plaidProduction = session?.plaidEnvironment === 'production';
+    const plaid = settings?.integrations?.plaid;
+    const brevo = settings?.integrations?.email;
+    const plaidConfigured = plaid ? !!(plaid.clientIdSource && plaid.secretSource) : session?.plaidConfigured === true;
+    const plaidProduction = (plaid?.environment ?? session?.plaidEnvironment) === 'production';
     return [
       {
         id: 'finnhub', name: 'Finnhub', use: 'Market data', icon: 'trending-up',
@@ -192,16 +259,52 @@ export default class AdminKeysPage {
           saveHint: 'Daymark checks the key with a live AAPL quote before saving it.',
           saved: 'Key saved. Finnhub returned a live quote.',
           signupUrl: 'https://finnhub.io/register', signupLabel: 'Get a free key',
+          canReset: settings?.finnhubSource === 'daymark',
           checks: finnhubChecks,
         },
       },
       {
         id: 'plaid', name: 'Plaid', use: 'Bank connections', icon: 'accounts',
         about: plaidProduction ? 'Links real institutions.' : 'Links Plaid’s test banks with synthetic balances and transactions.',
-        source: plaidConfigured ? 'server' : null,
+        source: plaidConfigured ? plaid?.secretSource ?? 'server' : null,
         env: ['DAYMARK_PLAID_CLIENT_ID', 'DAYMARK_PLAID_SECRET'],
         missing: 'People can’t link a bank until the keys are set.',
         status: !plaidConfigured ? undefined : {label: plaidProduction ? 'Production' : 'Sandbox', ok: plaidProduction},
+        manage: {
+          endpoint: '/api/admin/integrations/plaid', keyLabel: 'Plaid secret', secretField: 'secret',
+          extra: {name: 'clientId', label: 'Plaid client ID', type: 'text'},
+          saveHint: 'Use the credentials for the Plaid environment shown here. Existing connections need credentials from the same Plaid team.',
+          saved: 'Plaid credentials saved.', canReset: plaid?.secretSource === 'daymark',
+          resetField: 'useServerSettings',
+        },
+      },
+      {
+        id: 'brevo', name: 'Brevo', use: 'Email fallback', icon: 'mail',
+        about: 'Sends Daymark email when no SMTP server is configured.',
+        source: brevo?.keySource ?? null,
+        env: ['DAYMARK_BREVO_API_KEY', 'DAYMARK_BREVO_SENDER_EMAIL'],
+        missing: 'Add a Brevo key and a verified sender address to enable this fallback.',
+        status: brevo?.keySource && !brevo.senderEmail ? {label: 'Sender needed', ok: false} : undefined,
+        manage: {
+          endpoint: '/api/admin/integrations/email',
+          extra: {name: 'senderEmail', label: 'Verified sender email', type: 'email', value: brevo?.senderEmail},
+          saveHint: brevo?.keySource ? 'Leave blank to keep the current Brevo key.' : 'Use an API key from Brevo.',
+          optionalSecret: !!brevo?.keySource,
+          saved: 'Brevo settings saved.', canReset: brevo?.keySource === 'daymark' || brevo?.senderSource === 'daymark',
+          resetField: 'useServerSettings',
+        },
+      },
+      {
+        id: 'carapi', name: 'CarAPI.dev', use: 'Vehicle data', icon: 'car',
+        about: 'Looks up U.S. plates and provides resale valuation previews.',
+        source: settings?.vehicles?.keySource ?? null,
+        env: ['DAYMARK_CARAPI_API_KEY'],
+        missing: 'Manual valuations and enabled NHTSA VIN lookup are available without a CarAPI.dev key.',
+        manage: {
+          endpoint: '/api/admin/vehicles',
+          saveHint: 'A CarAPI.dev key is required for plate lookup and live valuation previews.',
+          saved: 'CarAPI.dev key saved.', canReset: settings?.vehicles?.keySource === 'daymark',
+        },
       },
     ];
   });

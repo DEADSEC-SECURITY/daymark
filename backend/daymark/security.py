@@ -6,6 +6,7 @@ from datetime import timedelta
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client import OAuth
 from fastapi import HTTPException, Request
+from httpx import HTTPError
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
@@ -77,11 +78,11 @@ def lock_owned_profile(db, user, profile_id, *, allow_editor=False):
         db.execute(update(Profile).where(Profile.id == profile_id).values(name=Profile.name))
 
 
-def create_oauth(settings):
+def create_oauth(settings, client_secret=None):
     oauth = OAuth()
     oauth.register(
         name="authentik", client_id=settings.oidc_client_id,
-        client_secret=settings.oidc_client_secret.get_secret_value(),
+        client_secret=client_secret if client_secret is not None else settings.oidc_client_secret.get_secret_value(),
         server_metadata_url=settings.oidc_issuer.rstrip("/") + "/.well-known/openid-configuration",
         client_kwargs={"scope": "openid profile email", "code_challenge_method": "S256"},
     )
@@ -129,7 +130,7 @@ def create_session(db, settings, claims):
 async def oidc_claims(oauth, request):
     try:
         token = await oauth.authorize_access_token(request)
-    except (OAuthError, ValueError, KeyError):
+    except (OAuthError, HTTPError, ValueError, KeyError):
         raise HTTPException(401, "Authentik could not complete sign-in") from None
     claims = token.get("userinfo")
     if not token.get("id_token") or not claims:

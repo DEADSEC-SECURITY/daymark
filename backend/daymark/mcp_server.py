@@ -7,17 +7,20 @@ from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from . import integration_reads as reads
 from .db import Category, Rule, Transaction, Warranty, now
+from .integration_usage import record_usage
 from .ledger import category_json, rule_json, transaction_json
 from .mcp_actions import ProfileActions, READ_ONLY
 from .reimbursements import list_reimbursements
 
 
 class DaymarkMCP(FastMCP):
-    def __init__(self, actions, **kwargs):
+    def __init__(self, actions, factory, **kwargs):
         self.actions = actions
+        self.factory = factory
         super().__init__("Daymark", **kwargs)
 
     def access(self):
@@ -30,14 +33,21 @@ class DaymarkMCP(FastMCP):
                         if access.can_write or not self.actions.actions[name].write_access]
 
     async def call_tool(self, name, arguments):
+        access = self.access()
+        if access.credential_id:
+            await run_in_threadpool(self.track_call, access.credential_id)
         if name in self.actions.actions:
-            return await self.actions.run(name, arguments, self.access())
+            return await self.actions.run(name, arguments, access)
         return await super().call_tool(name, arguments)
+
+    def track_call(self, credential_id):
+        with self.factory() as db:
+            record_usage(db, "mcp", credential_id)
 
 
 def create_mcp(app, factory, origin, public_origin=None):
     origins = [origin, public_origin] if public_origin else [origin]
-    server = DaymarkMCP(ProfileActions(app, origin),
+    server = DaymarkMCP(ProfileActions(app, origin), factory,
                         instructions="Work with the profile assigned to this credential. Monetary amounts use integer minor units. Use search tools to get Daymark IDs before calling a tool that requires them.",
                         stateless_http=True, json_response=True, streamable_http_path="/mcp",
                         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True,

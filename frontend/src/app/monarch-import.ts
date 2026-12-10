@@ -58,7 +58,9 @@ interface ImportResult { imported: number; skipped: number }
                           (change)="mapAccount(source, target.value)">
                         <option value="">Choose a Daymark account</option>
                         @for (account of store.profile().accounts; track account.id) {
-                          <option [value]="account.id">{{ account.name }}@if (account.mask) { · ••{{ account.mask }} } · {{ account.institution }}</option>
+                          @if (account.kind !== 'car') {
+                            <option [value]="account.id">{{ account.name }}@if (account.mask) { · ••{{ account.mask }} } · {{ account.institution }}</option>
+                          }
                         }
                       </select>
                     </daymark-select>

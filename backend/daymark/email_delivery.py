@@ -1,7 +1,7 @@
 """Choose and use Daymark's outgoing email transport: saved SMTP, server SMTP, then Brevo."""
 
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 import json
@@ -15,6 +15,7 @@ import httpx
 from .config import smtp_problem
 from .db import InstanceSecret
 from .market_credentials import cipher
+from .runtime_integrations import brevo_settings
 
 SMTP_CONFIG = "smtp_config"
 TIMEOUT = 10
@@ -43,6 +44,8 @@ class SmtpConfig:
 class Transport:
     source: str  # "daymark" (saved in Admin), "server" (environment), or "brevo"
     smtp: SmtpConfig | None = None
+    brevo_key: str | None = field(default=None, repr=False)
+    brevo_sender: str | None = None
 
     @property
     def name(self):
@@ -88,8 +91,9 @@ def email_transport(db, settings):
         return Transport("daymark", config)
     if config := server_smtp(settings):
         return Transport("server", config)
-    if settings.brevo_api_key and settings.brevo_sender_email:
-        return Transport("brevo")
+    key, sender = brevo_settings(db, settings)
+    if key and sender:
+        return Transport("brevo", brevo_key=key, brevo_sender=sender)
     return None
 
 
@@ -141,12 +145,12 @@ def send_smtp(config, to, subject, text):
         raise EmailUnavailable from None
 
 
-def send_brevo(http, settings, to, subject, text, key=None):
+def send_brevo(http, transport, to, subject, text, key=None):
     try:
         http.post("https://api.brevo.com/v3/smtp/email", headers={
-            "api-key": settings.brevo_api_key.get_secret_value(),
+            "api-key": transport.brevo_key,
         }, json={
-            "sender": {"name": "Daymark", "email": settings.brevo_sender_email},
+            "sender": {"name": "Daymark", "email": transport.brevo_sender},
             "to": [{"email": to}], "subject": subject, "textContent": text,
             **({"headers": {"IdempotencyKey": key}} if key else {}),
         }).raise_for_status()
@@ -161,4 +165,4 @@ def email_sender(settings, transport):
         yield lambda to, subject, text, key=None: send_smtp(transport.smtp, to, subject, text)
     else:
         with httpx.Client(timeout=TIMEOUT, trust_env=False) as http:
-            yield lambda to, subject, text, key=None: send_brevo(http, settings, to, subject, text, key)
+            yield lambda to, subject, text, key=None: send_brevo(http, transport, to, subject, text, key)

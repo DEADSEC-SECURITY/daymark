@@ -89,7 +89,7 @@ export class ManualAccount {
 }
 
 const currencyNames = new Intl.DisplayNames('en', {type: 'currency'});
-const manualCurrencies = Intl.supportedValuesOf('currency').map(code => ({
+export const manualCurrencies = Intl.supportedValuesOf('currency').map(code => ({
   code, label: `${code} · ${currencyNames.of(code)}`,
 }));
 

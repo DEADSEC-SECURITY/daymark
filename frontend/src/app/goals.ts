@@ -44,7 +44,7 @@ export default class Goals {
   readonly date = (value: string) => dayLabel(value, {month: 'short', day: 'numeric', year: 'numeric'});
   readonly month = (value: string) => dayLabel(value, {month: 'short', year: 'numeric'});
   readonly shortMonth = (value: string) => dayLabel(value, {month: 'short'});
-  private readonly assets = computed(() => this.store.profile().accounts.filter(account => !['credit', 'loan'].includes(account.kind)));
+  private readonly assets = computed(() => this.store.profile().accounts.filter(account => !['credit', 'loan', 'car'].includes(account.kind)));
   readonly currencies = computed(() => [...new Set([this.currency(), ...this.assets()
     .map(account => account.currency ?? 'USD').filter(code => /^[A-Z]{3}$/.test(code))])].sort());
   readonly accountChoices = computed(() => {

@@ -8,7 +8,7 @@ import { Modal } from './ui';
 import { errorText } from './workflow-tools';
 
 type CredentialAccess = 'read' | 'read_write';
-interface Credential { id: string; label: string; expiresAt: string; access?: CredentialAccess }
+interface Credential { id: string; label: string; expiresAt: string; access?: CredentialAccess; calls30d?: number; lastUsedAt?: string | null }
 interface IssuedCredential { id: string; key?: string; token?: string; expiresAt: string }
 
 const integrations = {
@@ -75,6 +75,9 @@ class CopyField {
         <header>
           <h2 id="integration-credentials">{{ config.plural }}</h2>
           <p class="secondary">Each one works for this profile only. Revoke it to cut off whatever uses it.</p>
+          @if (store.live) {
+            <button class="text-action" type="button" (click)="refreshActivity()" [disabled]="loading() || busy()">Refresh activity</button>
+          }
         </header>
         @if (store.live) {
           <form class="integration-form" [attr.data-defer-pwa-update]="busy() ? '' : null" (submit)="create($event, label)">
@@ -115,6 +118,9 @@ class CopyField {
                   <span class="account-name">
                     <strong>{{ credential.label }}</strong>
                     <small [class.expiring]="expiresSoon(credential) !== null">@if (!isApi) { {{ credential.access === 'read_write' ? 'Read and write' : 'Read only' }} · }Expires {{ credential.expiresAt | date:'mediumDate' }}@if (expiresSoon(credential); as days) { · in {{ days }} {{ days === 1 ? 'day' : 'days' }} }</small>
+                    <small>{{ credential.calls30d ?? 0 }} {{ isApi ? 'API requests' : 'tool calls' }} in 30 days
+                      @if (credential.lastUsedAt) { · Last used {{ credential.lastUsedAt | date:'medium' }} }
+                      @else { · No recorded activity }</small>
                   </span>
                   @if (issued()?.id === credential.id) { <span class="pill done">New</span> }
                   <button class="text-action danger-action" type="button" [attr.aria-label]="'Revoke ' + credential.label"
@@ -207,6 +213,13 @@ export default class IntegrationSettings {
       if (this.issued()?.id === id) this.oneTime.set(null);
       this.status.set(this.config.name + ' revoked.');
     });
+  }
+
+  async refreshActivity(): Promise<void> {
+    const profile = this.store.activeId();
+    if (!profile || !this.store.isOwner() || this.loading() || this.busy()) return;
+    this.error.set('');
+    await this.load(profile, this.session);
   }
 
   private async change(action: (profile: string, session: number) => Promise<void>): Promise<void> {

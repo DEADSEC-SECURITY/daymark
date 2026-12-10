@@ -15,35 +15,81 @@
       }
     </p>
   </div>
-  @if (manage && !editing()) {
+  @if (manage && !editing() && !vehicleDraft()) {
     <div class="admin-actions key-actions">
       @if (item.source) {
-        <button class="button" type="button" [disabled]="pending() !== null" (click)="test()">
-          {{ pending() === 'test' ? 'Testing…' : 'Test connection' }}
-        </button>
+        @if (manage.checks) {
+          <button class="button" type="button" [disabled]="pending() !== null" (click)="test()">
+            {{ pending() === 'test' ? 'Testing…' : 'Test connection' }}
+          </button>
+        }
         <button #open class="text-action" type="button" [disabled]="pending() !== null"
-          [attr.aria-label]="'Replace ' + item.name + ' key'" (click)="edit(true)">Replace key</button>
+          [attr.aria-label]="manage.extra ? 'Edit ' + item.name + ' credentials' : 'Replace ' + item.name + ' key'"
+          (click)="edit(true)">{{ manage.extra ? 'Edit credentials' : 'Replace key' }}</button>
       } @else {
-        <button #open class="button primary" type="button" [attr.aria-label]="'Add ' + item.name + ' key'" (click)="edit(true)">Add key</button>
+        <button #open class="button primary" type="button"
+          [attr.aria-label]="manage.extra ? 'Set up ' + item.name : 'Add ' + item.name + ' key'"
+          (click)="edit(true)">{{ manage.extra ? 'Set up' : 'Add key' }}</button>
+      }
+      @if (vehicles()) {
+        <button class="text-action" type="button" [disabled]="pending() !== null" (click)="editVehicles()">Vehicle settings</button>
       }
     </div>
   }
 </div>
 @if (manage && editing()) {
-  <form class="admin-key key-detail" data-defer-pwa-update (submit)="$event.preventDefault(); save(key)">
-    <label class="workflow-field">{{ item.source ? 'Replacement ' + item.name + ' key' : item.name + ' API key' }}
-      <input #key type="password" required maxlength="512" autocomplete="new-password" spellcheck="false"
-        [disabled]="pending() !== null">
+  <form #keyForm class="admin-key key-detail" data-defer-pwa-update (submit)="$event.preventDefault(); save(key, keyForm)">
+    @if (manage.extra; as extra) {
+      <label class="workflow-field">{{ extra.label }}
+        <input [type]="extra.type" [name]="extra.name" [value]="extra.value ?? ''" required maxlength="254"
+          autocomplete="off" spellcheck="false" [disabled]="pending() !== null">
+      </label>
+    }
+    <label class="workflow-field">{{ manage.keyLabel ?? (item.source ? 'Replacement ' + item.name + ' key' : item.name + ' API key') }}
+      <input #key type="password" [required]="!manage.optionalSecret" maxlength="512" autocomplete="new-password"
+        spellcheck="false" [disabled]="pending() !== null">
       <small>{{ manage.saveHint }}</small>
     </label>
     <div class="admin-actions">
-      <button class="button primary" type="submit" [disabled]="pending() !== null">{{ pending() === 'save' ? 'Checking key…' : 'Save key' }}</button>
+      <button class="button primary" type="submit" [disabled]="pending() !== null">
+        {{ pending() === 'save' ? 'Saving…' : manage.extra ? 'Save credentials' : 'Save key' }}
+      </button>
       <button class="button" type="button" [disabled]="pending() !== null" (click)="edit(false)">Cancel</button>
+      @if (manage.canReset) {
+        <button class="text-action" type="button" [disabled]="pending() !== null" (click)="reset()">
+          {{ manage.resetField === 'useServerSettings' ? 'Use server settings' : 'Use server key' }}
+        </button>
+      }
       @if (manage.signupUrl) {
         <a class="text-action" [href]="manage.signupUrl" target="_blank" rel="noopener noreferrer">{{ manage.signupLabel }}<svg lucideIcon="arrow-right" aria-hidden="true"></svg></a>
       }
     </div>
   </form>
+}
+@if (vehicles(); as options) {
+  <p class="secondary admin-note key-detail">
+    {{ options.calls30d }} {{ options.calls30d === 1 ? 'request' : 'requests' }} in the last 30 days
+    @if (options.lastUsedAt; as lastUsed) { · Last used {{ dateLabel(lastUsed.slice(0, 10), true) }} }
+  </p>
+  @if (vehicleDraft(); as flags) {
+    <fieldset class="admin-key key-detail workflow-fieldset" data-defer-pwa-update>
+      <legend>Vehicle lookups</legend>
+      @for (option of vehicleOptions; track option.flag) {
+        <div class="switch-row">
+          <span>{{ option.label }}</span>
+          <button daymarkSwitch [checked]="flags[option.flag]" [attr.aria-label]="option.label"
+            [disabled]="pending() !== null" (click)="toggleVehicle(option.flag)"></button>
+        </div>
+      }
+      <div class="admin-actions">
+        <button class="button primary" type="button" [disabled]="pending() !== null" (click)="saveVehicles(false)">Save vehicle settings</button>
+        <button class="button" type="button" [disabled]="pending() !== null" (click)="vehicleDraft.set(null)">Cancel</button>
+        @if (options.settingsSource === 'daymark') {
+          <button class="text-action" type="button" [disabled]="pending() !== null" (click)="saveVehicles(true)">Use server settings</button>
+        }
+      </div>
+    </fieldset>
+  }
 }
 @if (checks(); as results) {
   <dl class="admin-facts key-detail">

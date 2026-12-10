@@ -9,13 +9,14 @@ from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
+from httpx import HTTPError
 from kombu.exceptions import OperationalError as BrokerError
 from pydantic import BaseModel, Field
 from sqlalchemy import Text, and_, cast, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
-from .admin import mount_admin
+from .admin import mount_admin, read_settings_payload
 from .account_sharing import mount_account_sharing
 from .config import Settings, get_settings
 from .credentials import MCP_PREFIX, mcp_credential, mount_credential_routes
@@ -24,11 +25,13 @@ from .fx import REFERENCE_CURRENCIES, CurrencyConversion, currency_preferences, 
 from .integration_api import mount_integration_api
 from .integration_reads import item_json
 from .receipt_storage import ReceiptStorage, ReceiptStorageError, logger as receipt_logger
-from .db import MANUAL_SOURCE, Account, BankItem, BrowserSession, Category, LinkSession, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
+from .runtime_integrations import PLAID_FIELDS, SSO_SECRET, provider_value
+from .db import MANUAL_SOURCE, Account, BankItem, BrowserSession, Category, InstanceSecret, LinkSession, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
 from .ibkr import IBKR_SOURCE, sync_connection
 from .ledger import account_json, category_json, find_category, remember, rule_json, time_value, transaction_json
 from .mcp_actions import TOOL_SCOPE_KEY, DelegatedAction, McpAccess
 from .mcp_server import create_mcp
+from .market_credentials import read_instance_secret, save_instance_secret
 from .plaid import Plaid, PlaidError
 from .rate_limit import IntegrationRateLimit
 from .reporting_ledger import effective_category, effective_ledger, first_report_tag, income_part, report_tag_filter, valid_split_ids
@@ -78,7 +81,7 @@ class LinkRequest(BaseModel):
 def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oauth=None, receipt_storage=None):
     settings = settings or get_settings()
     factory = factory or session_factory(settings.database_url)
-    plaid = plaid or Plaid(settings)
+    plaid = plaid or Plaid(settings, factory=factory)
     oauth = oauth or create_oauth(settings)
     if receipt_storage is None:
         receipt_storage = ReceiptStorage.from_settings(settings)
@@ -127,12 +130,14 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
 
     ReadUser = Annotated[User, Depends(read_user)]
     WriteUser = Annotated[User, Depends(write_user)]
+
     integration_limit = IntegrationRateLimit()
 
     @app.middleware("http")
     async def privacy(request, call_next):
         path = request.url.path.rstrip("/")
-        if path in {"/mcp", "/api/v1"} or path.startswith("/api/v1/"):
+        if (path in {"/mcp", "/api/v1"} or path.startswith("/api/v1/")
+                or (path.startswith("/api/profiles/") and path.endswith(("/vehicles/decode", "/vehicles/plate", "/vehicles/estimate")))):
             retry = integration_limit.check(request.client.host if request.client else "",
                                             request.headers.get("Authorization", ""))
             if retry:
@@ -147,7 +152,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 def authorized():
                     with factory() as db:
                         credential = mcp_credential(db, bearer[7:])
-                        return McpAccess(credential.profile_id, credential.can_write) if credential else None
+                        return McpAccess(credential.profile_id, credential.can_write, credential.id) if credential else None
                 access = await run_in_threadpool(authorized)
             if not access:
                 return JSONResponse({"detail": "A valid Daymark credential is required"}, status_code=401,
@@ -176,16 +181,92 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         db.execute(text("select 1"))
         return {"status": "ok"}
 
+    def active_oauth(db):
+        secret = None if settings.sso_environment_only else read_instance_secret(db, settings, SSO_SECRET)
+        return create_oauth(settings, secret) if secret is not None else oauth
+
     @app.get("/api/auth/login")
-    async def login(request: Request):
+    async def login(request: Request, db: Database):
         origin = settings.request_origin(request.headers.get("Host", ""))
-        return await oauth.authorize_redirect(
+        return await active_oauth(db).authorize_redirect(
             request, origin + "/api/auth/callback", nonce=secrets.token_urlsafe(24),
         )
 
+    @app.post("/api/admin/sso/verify")
+    async def begin_sso_verification(request: Request, db: Database, user: WriteUser):
+        if not is_admin_session(request, db, user):
+            raise HTTPException(403, "Sign in with a Daymark administrator account to continue.")
+        if settings.sso_environment_only:
+            raise HTTPException(409, "SSO credentials are locked to the server environment.")
+        message = "Enter a valid Authentik client secret."
+        body = await read_settings_payload(request, message)
+        use_server = body == {"useServerSecret": True}
+        candidate = settings.oidc_client_secret.get_secret_value() if use_server else body.get("clientSecret")
+        if not isinstance(candidate, str) or not re.fullmatch(r"[\x21-\x7e]{8,500}", candidate):
+            raise HTTPException(422, message)
+        state = secrets.token_urlsafe(24)
+        origin = settings.request_origin(request.headers.get("Host", ""))
+        try:
+            response = await create_oauth(settings, candidate).authorize_redirect(
+                request, origin + "/api/auth/callback", state=state, nonce=secrets.token_urlsafe(24), prompt="login",
+            )
+        except HTTPError:
+            raise HTTPException(502, "Authentik could not start verification.") from None
+        pending_name = "oidc_pending:" + user.id
+        active = db.get(InstanceSecret, SSO_SECRET)
+        save_instance_secret(db, settings, pending_name, json.dumps({
+            "secret": candidate, "state": state, "useServer": use_server,
+            "base": digest(active.ciphertext) if active else None, "expires": now().timestamp() + 600,
+        }))
+        db.commit()
+        request.session["daymark_sso_verify"] = {"state": state, "user": user.id}
+        return {"url": response.headers["Location"]}
+
+    async def verify_sso(request, db, marker):
+        request.session.pop("daymark_sso_verify", None)
+        name = "oidc_pending:" + marker["user"]
+        raw = read_instance_secret(db, settings, name)
+        if raw is None or settings.sso_environment_only:
+            return RedirectResponse("/admin/users?sso=failed", status_code=303)
+        pending = json.loads(raw)
+        try:
+            if pending["state"] != marker["state"] or pending.get("expires", 0) < now().timestamp():
+                raise HTTPException(409)
+            user = signed_in(request, db)
+            if user.id != marker["user"] or not is_admin_session(request, db, user):
+                raise HTTPException(403)
+            claims = await oidc_claims(create_oauth(settings, pending["secret"]), request)
+            if (claims.get("iss") != settings.oidc_issuer or claims.get("sub") != user.subject
+                    or claims.get("daymark_admin") is not True):
+                raise HTTPException(403)
+            # Read the pending version again under lock after Authentik returns.
+            staged = db.get(InstanceSecret, name, with_for_update=True, populate_existing=True)
+            active = db.get(InstanceSecret, SSO_SECRET, with_for_update=True, populate_existing=True)
+            if (staged is None or read_instance_secret(db, settings, name) != raw
+                    or pending["base"] != (digest(active.ciphertext) if active else None)):
+                raise HTTPException(409)
+            if pending["useServer"]:
+                if active:
+                    db.delete(active)
+            else:
+                save_instance_secret(db, settings, SSO_SECRET, pending["secret"])
+            db.delete(staged)
+            db.commit()
+        except (HTTPException, IntegrityError):
+            db.rollback()
+            staged = db.get(InstanceSecret, name, with_for_update=True)
+            if staged is not None and pending["state"] == marker["state"] and read_instance_secret(db, settings, name) == raw:
+                db.delete(staged)
+                db.commit()
+            return RedirectResponse("/admin/users?sso=failed", status_code=303)
+        return RedirectResponse("/admin/users?sso=verified", status_code=303)
+
     @app.get("/api/auth/callback")
     async def callback(request: Request, db: Database):
-        claims = await oidc_claims(oauth, request)
+        marker = request.session.get("daymark_sso_verify")
+        if marker and request.query_params.get("state") == marker["state"]:
+            return await verify_sso(request, db, marker)
+        claims = await oidc_claims(active_oauth(db), request)
         token = create_session(db, settings, claims)
         db.commit()
         response = RedirectResponse("/overview", status_code=303)
@@ -206,7 +287,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                               "canEdit": profile.owner_id == user.id or bool(can_edit)} for profile, can_edit in profiles],
                 "csrfToken": csrf_token(settings, request.cookies[COOKIE_NAME]),
                 "plaidEnvironment": settings.plaid_environment,
-                "plaidConfigured": bool(settings.plaid_client_id and settings.plaid_secret)}
+                "plaidConfigured": all(provider_value(db, settings, key) for key in PLAID_FIELDS)}
 
     @app.put("/api/preferences/currency")
     def set_currency_preferences(body: CurrencyPreferences, db: Database, user: WriteUser):
@@ -619,6 +700,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .goals import mount_goals_routes
     from .investments import mount_investments
     from .manual_accounts import mount_manual_accounts
+    from .vehicles import mount_vehicles
     from .manual_holdings import mount_manual_holdings
     from .overview import mount_overview_routes
     from .portfolio import mount_portfolio
@@ -642,6 +724,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_goals_routes(app, Database, ReadUser, WriteUser)
     mount_investments(app, Database, ReadUser)
     mount_manual_accounts(app, Database, WriteUser)
+    mount_vehicles(app, Database, ReadUser, WriteUser, settings)
     mount_manual_holdings(app, Database, ReadUser, WriteUser, settings)
     mount_overview_routes(app, Database, ReadUser)
     mount_portfolio(app, Database, ReadUser, settings)

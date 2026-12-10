@@ -8,17 +8,24 @@ FINNHUB_KEY = "finnhub_api_key"
 
 
 def finnhub_key(db, settings):
-    stored = db.get(InstanceSecret, FINNHUB_KEY)
-    if stored is not None:
-        return cipher(settings).decrypt(stored.ciphertext.encode()).decode()
-    return settings.finnhub_api_key.get_secret_value() if settings.finnhub_api_key else None
+    stored = read_instance_secret(db, settings, FINNHUB_KEY)
+    return stored if stored is not None else settings.finnhub_api_key.get_secret_value() if settings.finnhub_api_key else None
 
 
 def save_finnhub_key(db, settings, key):
-    ciphertext = cipher(settings).encrypt(key.encode()).decode()
-    stored = db.get(InstanceSecret, FINNHUB_KEY)
+    save_instance_secret(db, settings, FINNHUB_KEY, key)
+
+
+def read_instance_secret(db, settings, name):
+    stored = db.get(InstanceSecret, name)
+    return cipher(settings).decrypt(stored.ciphertext.encode()).decode() if stored is not None else None
+
+
+def save_instance_secret(db, settings, name, value):
+    ciphertext = cipher(settings).encrypt(value.encode()).decode()
+    stored = db.get(InstanceSecret, name)
     if stored is None:
-        db.add(InstanceSecret(name=FINNHUB_KEY, ciphertext=ciphertext))
+        db.add(InstanceSecret(name=name, ciphertext=ciphertext))
     else:
         stored.ciphertext = ciphertext
 

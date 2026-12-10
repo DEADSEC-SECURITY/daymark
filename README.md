@@ -149,6 +149,27 @@ The Investments page includes manual and connected accounts in its portfolio sel
 
 Get a [Finnhub API key](https://finnhub.io/register) and save it from **Admin → API keys** or set `DAYMARK_FINNHUB_API_KEY` in `backend/.env` (or the server environment for the API and Celery). Finnhub powers company profiles, U.S. stock and ETF lookup, and quotes for USD and EUR manual investment accounts. U.S. quotes in EUR accounts are converted using the ECB reference rate for the quote date or the most recent rate before it. Custom assets, direct commodities, and assets outside that quote coverage can use manual values. Existing holdings keep their last recorded quotes when coverage or a refresh is unavailable. Use **Refresh quotes** in Accounts or run the Celery worker and scheduler to refresh eligible holdings every four hours.
 
+### Vehicles
+
+Use **Accounts → Add account → Car** to record a vehicle and a dated value in its original currency. The vehicle appears in net worth and has its own valuation history. Link an existing loan to see equity when both use the same currency.
+
+Configure lookups in **Admin → API keys → CarAPI.dev** or set these variables in `backend/.env` or the server environment. Restart the API after editing environment variables. Changes saved in Admin take effect immediately and override the corresponding server defaults. **Use server settings** and **Use server key** restore environment precedence independently.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DAYMARK_VEHICLE_VIN_LOOKUP` | `true` | Allow free NHTSA VIN autofill for U.S.-market cars. |
+| `DAYMARK_CARAPI_API_KEY` | empty | Enable authenticated CarAPI.dev requests when the corresponding option is enabled. |
+| `DAYMARK_VEHICLE_PLATE_LOOKUP` | `false` | Allow CarAPI.dev U.S. plate lookup with a registration state. VIN autofill must also be enabled. |
+| `DAYMARK_VEHICLE_ESTIMATES` | `true` | Allow on-demand CarAPI.dev previews for U.S. and Portuguese resale markets when a key is configured. |
+
+CarAPI.dev previews are shown live. Saved valuations are entered by the profile owner. Admin shows CarAPI.dev requests recorded by this installation, which may differ from the provider's account-wide usage. **Settings → API** and **Settings → MCP** show each credential’s last use and activity across the current and previous 29 UTC days. MCP activity counts tool calls. Daymark counts activity from the time this version starts running.
+
+### Managing integration credentials in Admin
+
+**Admin → API keys** can update Plaid credentials for the deployed environment, the Brevo API key and verified sender address, Finnhub, and vehicle settings. The API and worker read these overrides from encrypted storage. The server settings controls restore the corresponding environment variables. Configure SMTP under **Admin → Email**. Daymark uses Brevo when SMTP is unconfigured. Scheduled email requires the Celery worker and scheduler.
+
+Under **Admin → Users**, an administrator can rotate the Authentik client secret for the configured OAuth application. Daymark activates the candidate only after an Authentik round trip verifies the same administrator. To revert to the server secret, choose **Verify server secret**. Set `DAYMARK_SSO_ENVIRONMENT_ONLY=true` and restart the API to force the deployment secret during recovery. The issuer and client ID, database and broker URLs, encryption key, and session secret remain deployment settings.
+
 Go to **Accounts → Add account → Manual account** and enter the opening balance before the first transaction you plan to record. Manual accounts work without Plaid credentials. Open the account and select **Record transaction** to log an expense, income, a deposit, or a withdrawal. Deposits and withdrawals are treated as transfers. Expenses and income appear in cash flow and reports. Each entry updates the account balance and its history from the transaction date onward.
 
 ## Track a refund
