@@ -8,14 +8,17 @@ import { PreviewStore } from './preview-store';
 import { preparePhoto } from './transaction-notes';
 import { Modal, PageTitle } from './ui';
 import {
-  coverageShare, receiptUrl, termLabel, timeLeft, warrantyFileUrl, warrantyState,
+  claimStep, claimSteps, coverageShare, receiptUrl, termLabel, timeLeft, warrantyFileUrl, warrantyState,
   type Warranty, type WarrantyDocument, type WarrantyState,
 } from './warranty-data';
 import { WarrantyEditor } from './warranty-editor';
 import { dateKey, errorText, WorkflowResource } from './workflow-tools';
 
-type Filter = 'all' | WarrantyState;
-interface Row extends Warranty { state: WarrantyState; left: string; share: number; files: number }
+type Filter = 'all' | WarrantyState | 'claims';
+type ClaimStep = ReturnType<typeof claimStep>;
+interface Row extends Warranty { state: WarrantyState; left: string; share: number; files: number; claim: ClaimStep }
+
+const claimDay = new Intl.DateTimeFormat('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
 
 const maxDocuments = 10;
 const maxPdfSize = 5 * 1024 * 1024;
@@ -41,22 +44,30 @@ export default class Warranties {
   readonly fileToRemove = signal('');
   readonly attaching = signal(false);
   readonly detailError = signal('');
-  readonly copied = signal(false);
+  /** The fact that was just copied, such as "Serial number". */
+  readonly copied = signal('');
   readonly filters: {id: Filter; label: string}[] = [
     {id: 'all', label: 'All'}, {id: 'active', label: 'Active'}, {id: 'ending', label: 'Ending soon'}, {id: 'expired', label: 'Expired'},
+    {id: 'claims', label: 'Open claims'},
   ];
+  /** A later claim step the owner opened to choose from, before anything is saved. */
+  readonly claimView = signal<number | null>(null);
+  /** A claim's path, left to right. Each step holds the statuses that belong to it. */
+  readonly claimPath = [{step: 1, label: 'Reported'}, {step: 2, label: 'Waiting for'}, {step: 3, label: 'Outcome'}]
+    .map(column => ({...column, options: claimSteps.filter(option => option.step === column.step)}));
   readonly stateLabels: Record<string, string> = {active: 'Active', ending: 'Ending soon', expired: 'Expired'};
   readonly date = (value: string) => dateLabel(value, true);
   readonly money = money;
 
   readonly rows = computed<Row[]>(() => (this.resource.data() ?? []).map(row => ({
     ...row, state: warrantyState(row, this.today), left: timeLeft(row, this.today), share: coverageShare(row, this.today),
-    files: row.documents.length + (row.transaction?.photos.length ?? 0),
+    files: row.documents.length + (row.transaction?.photos.length ?? 0), claim: claimStep(row.claimStatus),
   })));
   readonly counts = computed(() => {
     const rows = this.rows();
     const expired = rows.filter(row => row.state === 'expired').length;
-    return {all: rows.length, active: rows.length - expired, ending: rows.filter(row => row.state === 'ending').length, expired};
+    return {all: rows.length, active: rows.length - expired, ending: rows.filter(row => row.state === 'ending').length, expired,
+      claims: rows.filter(row => row.claim.stage === 'open').length};
   });
   readonly next = computed(() => this.rows().filter(row => row.state === 'ending')
     .sort((a, b) => a.expiresOn!.localeCompare(b.expiresOn!))[0] ?? null);
@@ -74,8 +85,10 @@ export default class Warranties {
     const filter = this.filter();
     return this.rows().filter(row => {
       // "Active" includes warranties that are ending soon: they are still in force.
-      if (filter === 'active' ? row.state === 'expired' : filter !== 'all' && row.state !== filter) return false;
-      const text = [row.name, row.retailer, row.serialNumber, row.description].join(' ').toLowerCase();
+      const shown = filter === 'all' || (filter === 'active' ? row.state !== 'expired'
+        : filter === 'claims' ? row.claim.stage === 'open' : row.state === filter);
+      if (!shown) return false;
+      const text = [row.name, row.retailer, row.modelNumber, row.serialNumber, row.description].join(' ').toLowerCase();
       return words.every(word => text.includes(word));
     });
   });
@@ -100,6 +113,7 @@ export default class Warranties {
       const id = this.params().get('warranty') ?? '';
       untracked(() => {
         this.selected.set(id);
+        this.claimView.set(null);
         this.confirmRemove.set(false);
         this.fileToRemove.set('');
         this.detailError.set('');
@@ -141,14 +155,51 @@ export default class Warranties {
     return receiptUrl(this.store.activeId(), row.transaction!.id, photo);
   }
 
-  async copySerial(value: string): Promise<void> {
+  async copy(fact: string, value: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(value);
-      this.copied.set(true);
-      setTimeout(() => this.copied.set(false), 2000);
+      this.copied.set(fact);
+      setTimeout(() => this.copied.set(''), 2000);
     } catch {
-      this.detailError.set('Could not copy the serial number.');
+      this.detailError.set('Could not copy the ' + fact.toLowerCase() + '.');
     }
+  }
+
+  claimChanged(value: string): string {
+    return claimDay.format(new Date(value));
+  }
+
+  /** The step whose choices are showing: the one being looked at, or else the one the claim is on. */
+  viewedStep(row: Row): number {
+    return this.claimView() ?? row.claim.step;
+  }
+
+  pickStep(row: Row, step: number): void {
+    if (step === 1) {
+      // "Reported" has a single status, so choosing the step sets it.
+      this.claimView.set(null);
+      void this.setClaim(row, 'filed');
+    } else {
+      this.claimView.set(step === row.claim.step ? null : step);
+    }
+  }
+
+  claimNote(row: Row): string {
+    const viewed = this.viewedStep(row);
+    if (viewed !== row.claim.step) return viewed === 2 ? 'What are you waiting for?' : 'How did it end?';
+    const next = row.claim.step === 1 ? ' Select the next step when it moves on.' : '';
+    const changed = row.claimUpdatedAt ? ' Changed ' + this.claimChanged(row.claimUpdatedAt) + '.' : '';
+    return row.claim.hint + next + changed;
+  }
+
+  async setClaim(row: Warranty, status: string): Promise<void> {
+    if (row.claimStatus === status) {
+      this.claimView.set(null);
+      return;
+    }
+    this.detailError.set('');
+    if (await this.resource.save('PUT', '/warranties/' + row.id + '/claim', {status}, '')) this.claimView.set(null);
+    else this.detailError.set(this.resource.error() || 'Could not change the claim status.');
   }
 
   edit(row: Warranty): void {

@@ -536,6 +536,7 @@ class Warranty(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     description: Mapped[str] = mapped_column(Text)
+    model_number: Mapped[str] = mapped_column(String(80), default="", server_default="")
     serial_number: Mapped[str] = mapped_column(String(80))
     retailer: Mapped[str] = mapped_column(String(120))
     purchased_on: Mapped[DateValue] = mapped_column(Date)
@@ -544,6 +545,9 @@ class Warranty(Base):
     term_length: Mapped[int | None]
     term_unit: Mapped[str | None] = mapped_column(String(5))
     expires_on: Mapped[DateValue | None] = mapped_column(Date)
+    # Where a claim on this warranty stands. "none" means no claim has been made.
+    claim_status: Mapped[str] = mapped_column(String(24), default="none", server_default="none")
+    claim_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # A removed transaction leaves the warranty in place, only unlinked.
     transaction_id: Mapped[str | None] = mapped_column(
         ForeignKey("transactions.id", name="fk_warranties_transaction", ondelete="SET NULL"), index=True)
@@ -555,6 +559,9 @@ class Warranty(Base):
         CheckConstraint("(term_length IS NULL) = (term_unit IS NULL)", name="ck_warranties_term"),
         CheckConstraint("term_unit IN ('day', 'month', 'year')", name="ck_warranties_term_unit"),
         CheckConstraint("(price IS NULL) = (currency IS NULL)", name="ck_warranties_price"),
+        CheckConstraint(
+            "claim_status IN ('none', 'filed', 'awaiting_return', 'awaiting_refund', 'awaiting_replacement', "
+            "'rejected', 'refunded', 'replaced')", name="ck_warranties_claim_status"),
     )
 
 

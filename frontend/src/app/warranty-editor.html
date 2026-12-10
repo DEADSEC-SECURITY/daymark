@@ -32,8 +32,11 @@
             [attr.autofocus]="warranty() ? null : ''">
         </label>
         <label class="workflow-field"><span>Description <small>· Optional</small></span>
-          <textarea rows="3" maxlength="2000" placeholder="Model, colour, where it lives" [value]="description()"
+          <textarea rows="3" maxlength="2000" placeholder="Colour, size, where it lives" [value]="description()"
             (input)="description.set(value($event))"></textarea>
+        </label>
+        <label class="workflow-field"><span>Model number <small>· Optional</small></span>
+          <input maxlength="80" autocomplete="off" spellcheck="false" [value]="model()" (input)="model.set(value($event))">
         </label>
         <label class="workflow-field"><span>Serial number <small>· Optional</small></span>
           <input maxlength="80" autocomplete="off" spellcheck="false" [value]="serial()" (input)="serial.set(value($event))">

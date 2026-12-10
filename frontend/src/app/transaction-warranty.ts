@@ -4,7 +4,7 @@ import { dateLabel, type Transaction } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import {
-  timeLeft, warrantyFileUrl, warrantyState, type Warranty, type WarrantyState, type WarrantyTransaction,
+  claimStep, timeLeft, warrantyFileUrl, warrantyState, type Warranty, type WarrantyState, type WarrantyTransaction,
 } from './warranty-data';
 import { WarrantyEditor } from './warranty-editor';
 import { dateKey, WorkflowResource } from './workflow-tools';
@@ -22,7 +22,11 @@ import { dateKey, WorkflowResource } from './workflow-tools';
               @if (entry.photo) { <img [src]="photo(entry)" alt="" loading="lazy"> } @else { <svg lucideIcon="package"></svg> }
             </span>
             <span class="account-name"><strong>{{ entry.name }}</strong><small>{{ coverage(entry) }}</small></span>
-            <span class="pill" [class.notice]="state(entry) === 'ending'" [class.done]="state(entry) === 'active'">{{ labels[state(entry)] }}</span>
+            @if (claim(entry); as step) {
+              <span class="pill" [class.notice]="step.stage === 'open'" [class.done]="step.stage === 'settled'">{{ step.label }}</span>
+            } @else {
+              <span class="pill" [class.notice]="state(entry) === 'ending'" [class.done]="state(entry) === 'active'">{{ labels[state(entry)] }}</span>
+            }
             <svg lucideIcon="chevron-right" aria-hidden="true"></svg>
           </a>
         }
@@ -76,6 +80,12 @@ export class TransactionWarranty {
 
   state(entry: Warranty): WarrantyState {
     return warrantyState(entry, this.today);
+  }
+
+  /** The claim on this warranty, when there is one. */
+  claim(entry: Warranty) {
+    const step = claimStep(entry.claimStatus);
+    return step.stage === 'none' ? null : step;
   }
 
   coverage(entry: Warranty): string {
