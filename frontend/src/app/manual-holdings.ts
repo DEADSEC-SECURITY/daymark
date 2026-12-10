@@ -13,10 +13,11 @@ type AssetType = 'equity' | 'commodity' | 'custom' | 'coin' | TrackedKind;
 type Pricing = 'market' | 'manual' | 'metal';
 type Metal = 'gold' | 'silver';
 
-interface CoinMatch { slug: string; name: string; metal: Metal; fineOunces: string }
+interface CoinMatch { slug: string; name: string; metal: Metal; fineOunces: string; source?: 'royal-mint' | 'bullion-price-check'; sourceUrl?: string; }
 interface CoinDetails {
   metal: Metal; fineOunces: string; weight?: string; unit?: 'g' | 'ozt'; purity?: string;
   slug?: string; name?: string; spotAsOf: string;
+  source?: CoinMatch['source']; sourceUrl?: string;
 }
 interface DealerOffers {
   currency: string;
@@ -170,6 +171,7 @@ export class ManualHoldings {
     this.selectedCoin.set(position?.coin?.slug ? {
       slug: position.coin.slug, name: position.coin.name ?? position.description,
       metal: position.coin.metal, fineOunces: position.coin.fineOunces,
+      source: position.coin.source, sourceUrl: position.coin.sourceUrl,
     } : null);
     this.choice.set(position?.pricing === 'market' && this.canPriceDraft() ? {
       symbol: position.symbol, name: position.description, currency: position.marketUnit ?? position.currency, kind: 'equity', exchange: '',

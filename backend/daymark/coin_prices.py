@@ -1,4 +1,4 @@
-"""Coin catalog and dealer offers from Bullion Price Check, EUR spot from Gold API."""
+"""Coin specifications, Bullion Price Check dealer offers, and Gold API EUR spot."""
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -81,17 +81,51 @@ def coin_catalog():
     return cached_catalog(int(monotonic() // 3600))
 
 
+def coin_spec(slug):
+    if slug in ROYAL_MINT_COINS:
+        return ROYAL_MINT_COINS[slug]
+    match = coin_catalog().get(slug)
+    return {**match, "source": "bullion-price-check"} if match else None
+
+
 def find_coins(query):
-    terms = re.findall(r"[a-z0-9]+", query.casefold())
+    query = re.sub(r"\bgeorge (?:the )?(?:5|five|fifth)\b", "george v", query.casefold())
+    terms = [term for term in re.findall(r"[a-z0-9]+", query) if term not in {"coin", "coins"}]
     if not terms:
         return []
-    return [coin for coin in coin_catalog().values()
-            if all(term in (coin["name"] + " " + coin["metal"]).casefold() for term in terms)][:15]
+
+    def matches(coin):
+        name = (coin["name"] + " " + coin["metal"]).casefold()
+        words = re.findall(r"[a-z0-9]+", name)
+        return all(term in words if len(term) == 1 else term in name for term in terms)
+
+    presets = [coin for coin in ROYAL_MINT_COINS.values() if matches(coin)]
+    try:
+        dealer_catalog = coin_catalog()
+    except CoinPricesUnavailable:
+        if presets:
+            return presets
+        raise
+    dealer_matches = [coin for slug, coin in dealer_catalog.items() if slug not in ROYAL_MINT_COINS and matches(coin)]
+    return (presets + dealer_matches)[:15]
 
 
 def fine_ounces(weight, unit, purity):
     ounces = weight / GRAMS_PER_TROY_OUNCE if unit == "g" else weight
     return ounces * purity / 100
+
+
+# Nominal weights and 22-carat alloy from the linked Royal Mint specifications.
+ROYAL_MINT_COINS = {
+    slug: {"slug": slug, "name": name, "metal": "gold", "source": "royal-mint",
+           "sourceUrl": source, "fineOunces": str(fine_ounces(Decimal(grams), "g", Decimal(22) / 24 * 100))}
+    for slug, name, grams, source in (
+        ("daymark-george-v-full-sovereign", "George V Full Sovereign", "7.98",
+         "https://www.royalmint.com/shop/coin-sets/The-George-V-First-and-Last-Sovereign-Set/"),
+        ("daymark-george-v-half-sovereign", "George V Half-Sovereign", "3.99",
+         "https://www.royalmint.com/sovereign/all/George-V-Half-Sovereign/"),
+    )
+}
 
 
 @lru_cache(maxsize=8)

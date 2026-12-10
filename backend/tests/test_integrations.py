@@ -3244,6 +3244,27 @@ async def test_tracked_assets_keep_estimates_separate_and_refresh_crypto(runtime
         assert (await client.get(wallet)).json()["holdingsValue"] == 60000
 
 
+def test_george_v_presets_are_searchable_and_valuable_without_the_dealer_catalog(monkeypatch):
+    from decimal import Decimal
+    from daymark import coin_prices, manual_holdings
+
+    def offline():
+        raise coin_prices.CoinPricesUnavailable
+
+    monkeypatch.setattr(coin_prices, "coin_catalog", offline)
+    matches = coin_prices.find_coins("George five gold coins")
+    assert [coin["name"] for coin in matches] == ["George V Full Sovereign", "George V Half-Sovereign"]
+    assert coin_prices.find_coins("George V half") == matches[1:]
+    assert Decimal(matches[0]["fineOunces"]).quantize(Decimal("0.00001")) == Decimal("0.23518")
+    assert Decimal(matches[1]["fineOunces"]).quantize(Decimal("0.00001")) == Decimal("0.11759")
+    selection = manual_holdings.CoinInput(catalog_slug=matches[0]["slug"])
+    saved = manual_holdings.coin_details(selection, {})
+    assert saved["source"] == "royal-mint"
+    assert manual_holdings.coin_details(selection, saved) == saved
+    valued = manual_holdings.value_coin({"coin": saved, "quantity": "2", "costBasis": None}, (Decimal(2000), now()))
+    assert valued["marketValue"] == "940.73"
+
+
 @pytest.mark.asyncio
 async def test_coin_holdings_track_eur_metal_value_and_separate_dealer_offers(runtime, monkeypatch):
     from decimal import Decimal
@@ -3319,6 +3340,14 @@ async def test_coin_holdings_track_eur_metal_value_and_separate_dealer_offers(ru
         assert (await client.get(path)).json()["holdingsValue"] == 132500
         with factory() as db:
             assert db.get(Account, account_id).balance == 142500
+        prices["gold"] = Decimal("2000")
+        presets = (await client.get(path + "/coins", params={"query": "George V"})).json()
+        sovereign = await client.put(path + "/" + str(uuid4()), headers=owner[1], json={
+            "asset_type": "coin", "quantity": "2", "coin": {"catalog_slug": presets[0]["slug"]},
+        })
+        assert sovereign.status_code == 200, sovereign.text
+        assert sovereign.json()["coin"]["source"] == "royal-mint"
+        assert (await client.get(sovereign.request.url.path + "/dealer-offers")).status_code == 404
     coin_prices.cached_catalog.cache_clear()
     coin_prices.cached_dealer_offers.cache_clear()
 
