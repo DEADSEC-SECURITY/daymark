@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyRules, categoryMatches, formatDecimal, formatPrice, matchingRule, money, rememberMerchant, totals } from './finance.ts';
+import { applyRules, assetParts, categoryMatches, formatDecimal, formatPrice, matchingRule, money, rememberMerchant, totals } from './finance.ts';
 import { bestCards, isCreditCard } from './card-rewards.ts';
 import { donutSlices, sankey, treemap } from './report-chart-data.ts';
 
@@ -9,6 +9,25 @@ const rules = [
   { id: 'a', categoryId: 'coffee', phrase: 'café coffee', priority: 10 },
   { id: 'c', categoryId: 'transfer', phrase: 'card payment', priority: 20 },
 ].map((rule) => ({ ...rule, match: 'phrase', enabled: true, fromCorrection: false }));
+
+test('asset breakdown separates physical items and vehicles without double-counting investments', () => {
+  const accounts = [
+    { id: 'mixed', kind: 'investment', balance: 34000 },
+    { id: 'stash', kind: 'investment', balance: 16000 },
+    { id: 'car', kind: 'car', balance: 7000 },
+    { id: 'checking', kind: 'checking', balance: 2500 },
+    { id: 'credit', kind: 'credit', balance: 1100 },
+  ];
+  const parts = assetParts(accounts, {
+    mixed: { physical: 18400, vehicles: 4000 },
+    stash: { physical: 16000, vehicles: 0 },
+  });
+  assert.deepEqual(parts, [['Physical assets', 34400], ['Investments', 11600], ['Vehicles', 11000], ['Checking', 2500]]);
+  assert.equal(parts.reduce((sum, [, amount]) => sum + amount, 0), totals(accounts).cash);
+  assert.deepEqual(assetParts([{ id: 'mixed', kind: 'investment', balance: 2000 }], {
+    mixed: { physical: 3000, vehicles: 0 },
+  }), [['Physical assets', 3000], ['Investments', -1000]]);
+});
 
 test('reward recommendations compare cash and valued points using the most specific rate', () => {
   const categories = [{ id: 'groceries', parentId: 'food' }, { id: 'restaurants', parentId: 'food' }, { id: 'misc', parentId: null }];

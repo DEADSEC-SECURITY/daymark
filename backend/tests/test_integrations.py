@@ -2072,6 +2072,7 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
             "currency": "USD", "cash": 68140, "cards": -7000, "netWorth": 75140, "rateDate": latest.isoformat(),
             "accountBalances": {account_ids["checking"]: 40000, account_ids["card"]: -7000,
                                 account_ids["personal"]: 16940, account_ids["research"]: 11200},
+            "assetSplits": {},
             "history": [
                 {"date": second.isoformat(), "balance": 49000},
                 {"date": third.isoformat(), "balance": 59000},
@@ -2087,6 +2088,56 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
         fallback = (await client.get(url)).json()
         assert fallback["combined"] is None
         assert fallback["history"] == data["history"]
+
+
+@pytest.mark.asyncio
+async def test_overview_splits_physical_holdings_and_vehicles_from_investments(runtime, monkeypatch):
+    from decimal import Decimal
+    from daymark import fx, overview
+    from daymark.db import InvestmentSnapshot
+
+    settings, factory = runtime
+    owner = login(runtime, "asset-owner")
+    today = now().date()
+    rates = fx.ReferenceRates({today: {"EUR": Decimal(1), "USD": Decimal("1.25")}})
+    monkeypatch.setattr(overview, "reference_rates", lambda _: rates)
+    profile = f"/api/profiles/{owner[2]}"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        account = await client.post(profile + "/accounts/manual", headers=owner[1], json={
+            "request_id": str(uuid4()), "name": "Mixed holdings", "kind": "investment", "currency": "USD",
+            "opening_date": today.isoformat(), "opening_balance": 40000,
+        })
+        assert account.status_code == 201, account.text
+        account_id = account.json()["id"]
+        with factory.begin() as db:
+            holdings = [
+                {"assetType": "coin", "currency": "EUR", "marketValue": "100.00", "accountValue": {"amount": 12500}},
+                {"assetType": "watch", "marketValue": "20"},
+                {"assetType": "trading_card", "marketValue": "10"},
+                {"assetType": "real_estate", "marketValue": "50"},
+                {"assetType": "motorcycle", "marketValue": "30"},
+                {"assetType": "rv", "marketValue": "20"},
+                {"assetType": "equity", "marketValue": "125"},
+            ]
+            db.add(InvestmentSnapshot(profile_id=owner[2], account_id=account_id, holdings=[
+                {**row, "id": str(uuid4()), "symbol": row["assetType"]} for row in holdings
+            ]))
+        holding = await client.put(profile + f"/accounts/{account_id}/manual-holdings/{uuid4()}", headers=owner[1],
+                                   json={"name": "Artwork", "asset_type": "physical", "quantity": "1", "unit_price": "25"})
+        assert holding.status_code == 200, holding.text
+        assert holding.json()["assetType"] == "physical"
+        data = (await client.get(profile + "/overview-insights")).json()
+        assert data["assetSplits"] == {account_id: {"physical": 23000, "vehicles": 5000}}
+        assert data["combined"]["assetSplits"] == {account_id: {"physical": 18400, "vehicles": 4000}}
+        assert data["combined"]["accountBalances"] == {account_id: 34000}
+        assert data["combined"]["netWorth"] == 34000
+        assert (await client.put("/api/preferences/currency", headers=owner[1], json={
+            "currency": "USD", "enabled": True,
+        })).status_code == 200
+        same_currency = (await client.get(profile + "/overview-insights")).json()
+        assert same_currency["combined"] is None
+        assert same_currency["assetSplits"] == data["assetSplits"]
 
 
 @pytest.mark.asyncio
