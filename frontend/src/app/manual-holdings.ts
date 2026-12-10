@@ -1,4 +1,5 @@
 import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { dateLabel, formatDecimal, money, type Account } from './finance';
 import { Icon } from './icon';
 import { FormSelect } from './form-select';
@@ -74,7 +75,7 @@ interface Draft { id: string; position?: Position }
 
 @Component({
   selector: 'daymark-manual-holdings',
-  imports: [Icon, Modal, FormSelect, FormSwitch],
+  imports: [Icon, Modal, FormSelect, FormSwitch, RouterLink],
   templateUrl: './manual-holdings.html',
   styleUrl: './manual-holdings.css',
 })
@@ -92,6 +93,8 @@ export class ManualHoldings {
   readonly assetKind = signal<ManualAssetKind>('custom');
   readonly trackedAssets = TRACKED_ASSETS;
   readonly assetKinds = Object.keys(TRACKED_ASSETS) as TrackedKind[];
+  readonly inPhysicalInventory = (position: Position) => position.pricing === 'metal' ||
+    ['coin', 'trading_card', 'watch', 'real_estate', 'physical'].includes(position.assetType);
   readonly selectedAsset = computed(() => {
     const kind = this.assetKind();
     return isTrackedKind(kind) ? TRACKED_ASSETS[kind] : null;

@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { formatDecimal, money } from './finance';
 import { FormSelect } from './form-select';
 import { FormSwitch } from './form-switch';
@@ -39,6 +39,7 @@ type DialogKind = 'movement' | 'appraisal' | 'links' | 'remove-file';
 })
 export default class PhysicalAssets {
   readonly store = inject(PreviewStore);
+  private readonly linkedHolding = inject(ActivatedRoute).snapshot.queryParamMap.get('holding');
   readonly inventory = new WorkflowResource<Asset[]>(this.store, () => '/physical-assets');
   readonly selected = signal<Asset | null>(null);
   private readonly path = computed(() => {
@@ -95,7 +96,7 @@ export default class PhysicalAssets {
       if (!items) return;
       const selected = this.selected();
       if (!selected || !items.some(item => this.identity(item) === this.identity(selected))) {
-        this.select(items[0] ?? null);
+        this.select(items.find(item => item.holding.id === this.linkedHolding) ?? items[0] ?? null);
       }
     });
     effect(() => {

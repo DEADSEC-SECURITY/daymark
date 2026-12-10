@@ -38,6 +38,10 @@
             @if (position.originalValue; as original) {
               @if (original.currency !== position.currency) { · Entered in {{ original.currency }} }
             }</small>
+          @if (inPhysicalInventory(position)) {
+            <a class="text-action dealer-link" routerLink="/physical-assets" [queryParams]="{holding: position.id}"
+              [attr.aria-label]="'View inventory record for ' + position.description">View asset details</a>
+          }
           @if (position.coin?.slug && position.coin?.source !== 'royal-mint') {
             <button type="button" class="text-action dealer-link" (click)="showDealers(position)"
               [attr.aria-label]="'Dealer prices for ' + position.description">Dealer prices</button>

@@ -168,7 +168,7 @@
       active === 'remove-file' ? 'Remove attached file' : 'Link asset records'"
       [context]="asset.holding.description" (dismissed)="dismiss()">
       @if (active === 'movement') {
-        <form #tradeForm class="asset-form" (submit)="$event.preventDefault(); saveMovement(tradeForm)">
+        <form #tradeForm class="asset-form" data-defer-pwa-update (submit)="$event.preventDefault(); saveMovement(tradeForm)">
           <label class="workflow-field">Activity
             <daymark-select><select #kind (change)="movementKind.set(kind.value)">
               <option value="purchase">Buy additional units</option>
@@ -191,7 +191,7 @@
           </div>
         </form>
       } @else if (active === 'appraisal') {
-        <form #priceForm class="asset-form" (submit)="$event.preventDefault(); saveAppraisal(priceForm)">
+        <form #priceForm class="asset-form" data-defer-pwa-update (submit)="$event.preventDefault(); saveAppraisal(priceForm)">
           <label class="workflow-field">Appraisal per unit · {{ asset.holding.currency }}
             <input type="number" name="value" min="0" step="0.01" inputmode="decimal" [value]="asset.holding.appraisal?.unitValue ?? ''" required>
           </label>
@@ -217,7 +217,7 @@
           <button class="button" type="button" [disabled]="detail.saving()" (click)="removeFile()">Remove file</button>
         </div>
       } @else {
-        <div class="asset-form">
+        <div class="asset-form" data-defer-pwa-update>
           <form class="asset-search-form" (submit)="$event.preventDefault(); searchLinks(linkSearch.value)">
             <label class="workflow-field">Search transactions and warranties
               <input #linkSearch type="search" minlength="2" maxlength="120" required>
