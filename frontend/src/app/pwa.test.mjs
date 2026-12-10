@@ -26,7 +26,7 @@ test('the service worker only caches build assets and app pages', () => {
   const config = json('ngsw-config.json');
   assert.deepEqual(config.dataGroups ?? [], []);
   assert.deepEqual(config.navigationUrls, [
-    '/', '/overview', '/accounts', '/investments', '/transactions', '/cash-flow', '/budget', '/reports',
+    '/', '/overview', '/accounts', '/physical-assets', '/investments', '/investments/company/**', '/transactions', '/cash-flow', '/budget', '/reports',
     '/recurring', '/review', '/goals', '/goals/**', '/debts', '/categories', '/sharing', '/settings', '/settings/**', '/admin', '/sign-in',
   ]);
   assert.deepEqual(config.assetGroups.flatMap((group) => group.resources.files),

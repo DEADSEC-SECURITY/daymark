@@ -12,6 +12,37 @@
   }
 </daymark-page-title>
 
+@if (store.live && store.isOwner()) {
+  <section class="panel company-search" aria-labelledby="company-search-title">
+    <h2 id="company-search-title">Find a company</h2>
+    <form class="company-search-form" role="search" (submit)="searchCompanies($event, companyQuery.value)">
+      <label class="sr-only" for="company-search-query">U.S. ticker or company name</label>
+      <input id="company-search-query" #companyQuery type="search" maxlength="80" required
+        placeholder="U.S. ticker or company name" />
+      <button class="button" type="submit" [disabled]="companies.loading()">Search</button>
+    </form>
+    @if (searchQuery()) {
+      @if (companies.loading()) {
+        <p class="secondary" role="status">Searching companies…</p>
+      } @else if (companies.error()) {
+        <p class="secondary" role="alert">{{ companies.error() }}</p>
+      } @else if (companies.data(); as results) {
+        @if (results.stale) { <p class="secondary">Showing saved search results.</p> }
+        @if (results.matches.length) {
+          <ul class="company-matches" aria-label="Company search results">
+            @for (match of results.matches; track match.symbol) {
+              <li><a class="security-link" [routerLink]="['/investments/company', match.symbol]"
+                [queryParams]="{currency: match.currency, account: account() || null}">
+                <strong>{{ match.symbol }}</strong><span>{{ match.name }}</span>
+              </a></li>
+            }
+          </ul>
+        } @else { <p class="secondary" role="status">No companies found for “{{ searchQuery() }}”.</p> }
+      }
+    }
+  </section>
+}
+
 @if (!store.live || !store.isOwner()) {
   <section class="panel investments-empty">
     <h2>Your brokerage portfolio</h2>
@@ -92,11 +123,21 @@
                     @let share = shareOf(holding);
                     <tr class="holding-row" role="row">
                       <th role="rowheader" scope="row">
-                        <button type="button" class="security-link" (click)="openHolding(holding)">
+                        <ng-template #holdingLabel>
                           <strong>{{ holding.symbol }}</strong>
                           @if (holding.description && holding.description !== holding.symbol) { <span>{{ holding.description }}</span> }
                           <small>{{ holding.accountName }} · {{ decimal(holding.quantity) }} units</small>
-                        </button>
+                        </ng-template>
+                        @if (researchCurrency(holding); as currency) {
+                          <a class="security-link" [routerLink]="['/investments/company', holding.symbol]"
+                            [queryParams]="{currency, account: account() || null}">
+                            <ng-container [ngTemplateOutlet]="holdingLabel" />
+                          </a>
+                        } @else {
+                          <button type="button" class="security-link" (click)="openHolding(holding)">
+                            <ng-container [ngTemplateOutlet]="holdingLabel" />
+                          </button>
+                        }
                       </th>
                       <td role="cell">
                         <span class="table-mobile-label" aria-hidden="true">Share of holdings</span>
@@ -205,48 +246,6 @@
 
 @if (activeHolding(); as asset) {
   <daymark-modal [title]="asset.symbol" (dismissed)="closeHolding()">
-    <div class="company-detail">
-      <p class="secondary">{{ asset.description || asset.symbol }} · {{ asset.accountName }} · {{ date(asset.asOf, true) }}
-        @if (asset.fxRateDate) { · USD quote converted to EUR using the ECB rate for {{ date(asset.fxRateDate, true) }} }
-        @else if (asset.pricing) { · {{ asset.pricing === 'manual' ? 'Manual value' : 'Market quote' }} }
-      </p>
-      <dl class="company-facts">
-        <div><dt>Quantity</dt><dd>{{ decimal(asset.quantity) }}</dd></div>
-        <div><dt>{{ asset.pricing === 'manual' ? 'Value per unit' : 'Price per unit' }}</dt><dd>{{ price(asset.quote, asset.currency) }}</dd></div>
-        <div><dt>Market value</dt><dd>{{ price(asset.marketValue, asset.currency) }}</dd></div>
-        <div><dt>Cost basis</dt><dd>{{ price(asset.costBasis, asset.currency) }}</dd></div>
-        <div><dt>Unrealized gain or loss</dt><dd>{{ price(asset.unrealizedPnl, asset.currency, true) }}</dd></div>
-      </dl>
-      @if (asset.originalValue; as original) {
-        @if (original.currency !== asset.currency) {
-          <p class="secondary">Entered at {{ price(original.amount, original.currency) }} per unit on {{ date(original.recordedAt.slice(0, 10), true) }}.</p>
-        }
-      }
-      @if (asset.display?.currency === store.primaryCurrency() && asset.display?.currency !== asset.currency) {
-        <p class="secondary">Market value in {{ store.primaryCurrency() }} · {{ holdingPrice(asset, 'marketValue') }}</p>
-      }
-      @if (!asset.pricing || (asset.pricing === 'market' && asset.assetType === 'equity')) {
-      <section aria-labelledby="company-title" class="company-section">
-        <h3 id="company-title">Company profile</h3>
-        @if (company()?.profile; as profile) {
-          <strong>{{ profile.companyName }}</strong>
-          @if (companySummary(profile); as summary) { <p class="secondary">{{ summary }}</p> }
-          @if (profile.ipoDate) { <p class="secondary">Listed {{ date(profile.ipoDate, true) }}</p> }
-          @if (profile.website) { <a [href]="profile.website" target="_blank" rel="noopener noreferrer">Company website</a> }
-          <small class="secondary">Company data from Finnhub</small>
-        } @else if (company()?.status === 'unconfigured') {
-          <p class="secondary">Company data requires a Finnhub key on the Daymark server.</p>
-        } @else if (company()?.status === 'unavailable') {
-          <p class="secondary">A matching company profile is unavailable from the data provider.</p>
-        } @else {
-          <button class="button" type="button" [disabled]="companyLoading()" (click)="loadCompany()">{{ companyLoading() ? 'Loading…' : 'Load company data' }}</button>
-        }
-      </section>
-      }
-      @if (asset.pricing) {
-        <a class="button" routerLink="/accounts" [queryParams]="{selected: asset.account}" (click)="closeHolding()">Manage this holding</a>
-      }
-    </div>
+    <daymark-holding-facts [asset]="asset" />
   </daymark-modal>
 }
-

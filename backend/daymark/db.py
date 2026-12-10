@@ -703,6 +703,14 @@ class WarrantyFile(Base):
     )
 
 
+class MarketResearchCache(Base):
+    __tablename__ = "market_research_cache"
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    payload: Mapped[dict | None] = mapped_column(JSON)
+    refreshed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class SavedReport(Base):
     __tablename__ = "saved_reports"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

@@ -3,7 +3,7 @@
 .investment-main, .investment-side { display: grid; align-content: start; gap: var(--panel-gap); min-width: 0; }
 .portfolio-selector { display: grid; gap: 4px; min-width: 156px; font-size: .82rem; font-weight: 600; }
 .performance-panel, .holdings-panel, .side-panel, .investments-empty { padding: clamp(16px, 2vw, 24px); }
-h2, .company-section h3 { margin: 0; }
+h2 { margin: 0; }
 h2 { font-size: clamp(1.05rem, 1.3vw, 1.2rem); }
 .investments-empty p { margin: 5px 0 12px; }
 .chart-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 16px; }
@@ -51,14 +51,12 @@ td small { display: block; color: var(--muted); }
 .coverage strong { overflow-wrap: anywhere; }
 .coverage small { color: var(--muted); }
 .coverage .text-action { min-block-size: 44px; }
-.company-detail, .company-section { display: grid; gap: 10px; }
-.company-detail p, .company-section p, .company-facts { margin: 0; }
-.company-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.company-facts div { padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
-.company-facts dt { color: var(--muted); font-size: .85rem; }
-.company-facts dd { margin: 4px 0 0; font-weight: 650; overflow-wrap: anywhere; }
-.company-section { border-top: 1px solid var(--line); padding-top: 13px; }
-.company-section .button { justify-self: start; }
+.company-search { display: grid; gap: 12px; padding: clamp(16px, 2vw, 24px); margin-block-end: var(--panel-gap); }
+.company-search-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.company-search-form input { flex: 1 1 220px; min-inline-size: 0; max-inline-size: 420px; }
+.company-matches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 0 16px; }
+.company-matches li { border-top: 1px solid var(--line); }
+.company-matches a { padding-block: 10px; overflow-wrap: anywhere; }
 @container workspace (max-width: 1040px) {
   /* The side column no longer fits: gains and allocation sit side by side under the chart. */
   .investment-page { grid-template-columns: repeat(2, minmax(0, 1fr)); }

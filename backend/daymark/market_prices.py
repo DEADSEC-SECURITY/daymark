@@ -20,6 +20,14 @@ class MarketRateLimited(MarketUnavailable):
 
 
 def finnhub(endpoint, api_key, **query):
+    return _finnhub(endpoint, api_key, dict, query)
+
+
+def finnhub_rows(endpoint, api_key, **query):
+    return _finnhub(endpoint, api_key, list, query)
+
+
+def _finnhub(endpoint, api_key, response_type, query):
     client = HTTPSConnection("finnhub.io", timeout=5)
     try:
         client.request("GET", "/api/v1/" + endpoint + "?" + urlencode(query),
@@ -34,7 +42,7 @@ def finnhub(endpoint, api_key, **query):
         raise MarketUnavailable from None
     finally:
         client.close()
-    if not isinstance(payload, dict) or "error" in payload:
+    if not isinstance(payload, response_type) or (isinstance(payload, dict) and "error" in payload):
         raise MarketUnavailable
     return payload
 
@@ -98,6 +106,10 @@ def company_profile(symbol, currency, api_key):
         row = finnhub("stock/profile2", api_key, symbol=symbol)
     except MarketUnavailable:
         return None
+    return normalize_company_profile(row, symbol, currency)
+
+
+def normalize_company_profile(row, symbol, currency):
     if row.get("ticker") != symbol or row.get("currency") != currency:
         return None
     fields = {"companyName": "name", "industry": "finnhubIndustry", "exchangeFullName": "exchange", "country": "country"}
