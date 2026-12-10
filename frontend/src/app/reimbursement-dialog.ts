@@ -11,6 +11,9 @@ interface Reimbursement {
   id: string; person: string; expected: number; received: number; remaining: number; currency: string;
   purchases: ReimbursementRow[]; payments: ReimbursementRow[];
 }
+interface SharedReimbursement {
+  id: string; owner: string; createdOn: string; expected: number; received: number; remaining: number; currency: string;
+}
 
 /** Lists every reimbursement, or starts one for several purchases selected in the ledger. */
 @Component({
@@ -55,12 +58,13 @@ export class ReimbursementDialog {
   readonly selecting = output<void>();
   readonly opened = output<string>();
   readonly changed = output<void>();
-  readonly settled = signal(false);
+  readonly tab = signal<'open' | 'paid' | 'shared'>('open');
   readonly personId = signal('');
   readonly newPersonName = signal('');
   readonly busy = signal(false);
   readonly error = signal('');
   readonly list = new WorkflowResource<Reimbursement[]>(this.store, () => '/reimbursements');
+  readonly shared = new WorkflowResource<SharedReimbursement[]>(this.store, () => '/reimbursements/shared');
   readonly people = new WorkflowResource<{id: string; name: string}[]>(this.store, () => '/people');
   readonly open = computed(() => (this.list.data() ?? []).filter(entry => entry.remaining > 0));
   readonly paid = computed(() => (this.list.data() ?? []).filter(entry => !entry.remaining));
@@ -78,7 +82,11 @@ export class ReimbursementDialog {
     effect(() => {
       const draft = this.purchases().length > 0;
       untracked(() => {
-        if (!draft) return void this.list.load();
+        if (!draft) {
+          void this.list.load();
+          void this.shared.load();
+          return;
+        }
         void this.people.load().then(() => this.personId.set(this.people.data()?.[0]?.id ?? ''));
       });
     });

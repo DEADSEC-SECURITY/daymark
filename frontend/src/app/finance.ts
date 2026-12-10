@@ -41,6 +41,7 @@ export interface Account {
   isCreditCard?: boolean;
   isCrypto?: boolean;
   isManual?: boolean;
+  archived?: boolean;
   hasInvestmentFeed?: boolean;
   balance: number | null;
   currency?: string;

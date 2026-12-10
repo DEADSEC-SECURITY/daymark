@@ -117,7 +117,7 @@ export default class Reports {
 
   private initialFilters(): ReportFilters {
     return {...this.range(6), currency: this.store.profile().accounts.find(account => account.currency)?.currency ?? 'USD',
-      account_id: null, category_id: null, merchant: '', group: 'category'};
+      account_id: null, category_id: null, merchant: '', tag: '', group: 'category'};
   }
 
   update(change: Partial<ReportFilters>): void {
@@ -157,7 +157,7 @@ export default class Reports {
   }
 
   groupLabel(): string {
-    return {category: 'Category', category_group: 'Category group', account: 'Account', merchant: 'Merchant'}[
+    return {category: 'Category', category_group: 'Category group', account: 'Account', merchant: 'Merchant', tag: 'Tag'}[
       this.applied()?.group ?? 'category'];
   }
 
@@ -198,12 +198,16 @@ export default class Reports {
       posted_only: converted ? 'true' : null, merchant: filters.merchant || null,
       category: key !== undefined && groupedCategory ? (key ?? 'uncategorized') : filters.category_id,
       account: key && filters.group === 'account' ? key : filters.account_id,
-      exact_merchant: key && filters.group === 'merchant' ? key : null, flow: flow ?? null};
+      exact_merchant: key && filters.group === 'merchant' ? key : null,
+      tag: filters.tag?.trim() || null,
+      primary_tag: key !== undefined && filters.group === 'tag' ? key ?? '' : null,
+      flow: flow ?? null};
   }
 
   rowLabel(key: string | null): string {
     const group = this.applied()?.group;
     if (group === 'merchant') return key ?? 'Unknown merchant';
+    if (group === 'tag') return key ?? 'Untagged';
     if (group === 'account') return this.store.profile().accounts.find(account => account.id === key)?.name ?? 'Account';
     return key ? this.categoryName(key) : 'Uncategorized';
   }

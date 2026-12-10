@@ -1,6 +1,7 @@
 import { FormSelect } from './form-select';
 import { FormSwitch } from './form-switch';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { CurrencyReadout } from './currency-readout';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
@@ -9,14 +10,19 @@ import { dateKey, dayLabel, errorText, minor, WorkflowResource } from './workflo
 
 type Cadence = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual';
 interface Schedule { id: string; name: string; currency: string; amount: number; cadence: Cadence; anchor: string;
-  status: 'active' | 'paused'; detected: boolean }
-export interface RecurringEvent extends Schedule { date: string }
+  status: 'active' | 'paused'; detected: boolean; annual_amount?: number }
+export interface RecurringEvent extends Schedule {
+  date: string;
+  payment_status: 'upcoming' | 'awaiting' | 'missed' | 'paid' | 'ambiguous';
+  payment: {id: string; date: string; amount: number; price_changed: boolean} | null;
+}
 interface Suggestion extends Pick<Schedule, 'name' | 'currency' | 'amount' | 'cadence' | 'anchor'> { detection_key: string }
-interface ScheduleResponse { series: Schedule[]; events: RecurringEvent[]; suggestions: Suggestion[] }
+interface Forecast { currency: string; starting: number; ending: number; lowest: number; lowest_on: string; ends_on: string }
+interface ScheduleResponse { series: Schedule[]; events: RecurringEvent[]; suggestions: Suggestion[]; forecast: Forecast[] }
 
 @Component({
   selector: 'daymark-recurring',
-  imports: [FormSelect, FormSwitch, Icon, Modal, PageTitle],
+  imports: [FormSelect, FormSwitch, Icon, Modal, PageTitle, RouterLink],
   template: `
     <daymark-page-title title="Recurring">
       <div class="page-controls">
@@ -90,16 +96,37 @@ interface ScheduleResponse { series: Schedule[]; events: RecurringEvent[]; sugge
                   </time>
                   <span class="account-name"><strong>{{ event.name }}</strong>
                     <small>{{ cadenceLabel(event.cadence) }} ·
-                      @if (event.detected) { <span class="pill notice">Estimated</span> } @else { Scheduled }
+                      @if (event.payment; as payment) {
+                        <a class="text-action" routerLink="/transactions" [queryParams]="{selected: payment.id}">View payment</a>
+                        @if (payment.price_changed) { · <span class="pill notice">Amount changed</span> }
+                      } @else { {{ paymentLabels[event.payment_status] }} }
                       @if (event.soon) { · {{ event.soon }} }
                     </small></span>
-                  <span class="amount" [class.inflow]="event.amount > 0 && !event.past">{{ readout.label(event.amount, event.currency, event.date, true) }}</span>
+                  <span class="amount" [class.inflow]="event.amount > 0 && !event.past">
+                    {{ readout.label(event.payment?.amount ?? event.amount, event.currency, event.payment?.date ?? event.date, true) }}
+                  </span>
                 </li>
               } @empty { <li class="empty">No recurring activity scheduled this month.</li> }
             </ul>
           }
         </section>
         <div class="recurring-side">
+          @if (data.forecast.length) {
+            <section class="panel workflow-panel">
+              <header class="panel-heading"><h2>30-day cash forecast</h2></header>
+              <p class="secondary">Based on cash balances and upcoming recurring activity.</p>
+              <ul class="recurring-series">
+                @for (row of data.forecast; track row.currency) {
+                  <li>
+                    <span class="account-name"><strong>{{ row.currency }} · {{ day(row.ends_on) }}</strong>
+                      <small [class.negative]="row.lowest < 0">Low of {{ readout.label(row.lowest, row.currency, row.lowest_on, true) }}
+                        on {{ day(row.lowest_on) }}</small></span>
+                    <strong class="amount">{{ readout.label(row.ending, row.currency, row.ends_on, true) }}</strong>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
           @if (data.suggestions.length) {
             <section class="recurring-suggestions" aria-labelledby="suggested-recurring">
               <header><h2 id="suggested-recurring">{{ data.suggestions.length }} {{ data.suggestions.length === 1 ? 'suggestion' : 'suggestions' }}</h2>
@@ -128,6 +155,9 @@ interface ScheduleResponse { series: Schedule[]; events: RecurringEvent[]; sugge
                   <span class="account-name"><strong>{{ row.name }}</strong>
                     <small>{{ cadenceLabel(row.cadence) }}@if (row.detected) { · detected }
                       @if (row.status === 'paused') { <span class="pill">Paused</span> }
+                      @if (row.status === 'active' && row.annual_amount !== undefined && row.amount < 0) {
+                        · {{ readout.label(-row.annual_amount, row.currency, row.anchor, true) }}/yr
+                      }
                     </small></span>
                   <span class="amount" [class.inflow]="row.amount > 0 && row.status !== 'paused'">{{ readout.label(row.amount, row.currency, row.anchor, true) }}</span>
                   @if (store.isOwner()) {
@@ -195,6 +225,8 @@ export default class Recurring {
   readonly direction = signal<'expense' | 'income'>('expense');
   readonly paused = signal(false);
   readonly day = dayLabel;
+  readonly paymentLabels = { paid: 'Paid', upcoming: 'Scheduled', awaiting: 'Awaiting payment', missed: 'Missed',
+    ambiguous: 'Multiple possible matches' };
   readonly monthStart = computed(() => this.month() + '-01');
   readonly monthTitle = computed(() => dayLabel(this.monthStart(), {month: 'long'}));
   /** Counts and single-currency totals for the month's scheduled items, plus the next one due. */
@@ -206,7 +238,8 @@ export default class Recurring {
     const out = events.filter(event => event.amount < 0);
     const incoming = events.filter(event => event.amount > 0);
     return {currency: currencies.size === 1 ? events[0].currency : '', out: sum(out), outCount: out.length,
-      incoming: sum(incoming), inCount: incoming.length, next: events.find(event => event.date >= this.today) ?? null};
+      incoming: sum(incoming), inCount: incoming.length,
+      next: events.find(event => event.date >= this.today && event.payment_status !== 'paid') ?? null};
   });
   /** The month's items in date order, marking what has passed and where today falls. */
   readonly agenda = computed(() => {

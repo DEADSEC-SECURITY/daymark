@@ -2,7 +2,7 @@
   <a class="goal-back" routerLink="/goals"><svg lucideIcon="chevron-left"></svg>All savings goals</a>
   @if (details.data(); as goal) {
     <daymark-page-title [title]="goal.name" context="Savings goal">
-      @if (store.isOwner()) {
+      @if (store.canEdit()) {
         <button class="button" type="button" (click)="open(goal)"><svg lucideIcon="edit"></svg>Edit goal</button>
       }
     </daymark-page-title>
@@ -80,7 +80,7 @@
     <section class="panel goals-section" aria-labelledby="goal-funding-title">
       <header class="panel-heading">
         <h2 id="goal-funding-title">Funding accounts</h2>
-        @if (store.isOwner()) {
+        @if (store.canEdit()) {
           <button class="button" type="button" (click)="open(goal)"><svg lucideIcon="accounts"></svg>Manage accounts</button>
         }
       </header>
@@ -108,7 +108,7 @@
   }
 } @else {
   <daymark-page-title title="Savings goals">
-    @if (store.live && store.isOwner()) {
+    @if (store.live && store.canEdit()) {
       <button class="button primary" type="button" (click)="open()"><svg lucideIcon="plus"></svg>Add goal</button>
     }
   </daymark-page-title>
@@ -161,7 +161,7 @@
       <span class="account-symbol large" aria-hidden="true"><svg lucideIcon="goal"></svg></span>
       <h2>{{ store.live ? 'No savings goals yet' : 'Savings goal preview' }}</h2>
       <p class="secondary">{{ store.live ? 'Create a goal to track savings across one or more accounts.' : 'Sign in to track savings goals and link your accounts.' }}</p>
-      @if (store.live && store.isOwner()) {
+      @if (store.live && store.canEdit()) {
         <button class="button primary" type="button" (click)="open()"><svg lucideIcon="plus"></svg>Add a goal</button>
       }
     </section>

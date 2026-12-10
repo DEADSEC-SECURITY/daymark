@@ -308,7 +308,7 @@ export default class Planning {
   }
 
   private async saveSetting(path: string, body: unknown, message: string): Promise<boolean> {
-    if (this.saving() || !this.store.isOwner()) return false;
+    if (this.saving() || !this.store.canEdit()) return false;
     const key = this.key();
     this.saving.set(true);
     this.status.set('');
@@ -337,7 +337,7 @@ export default class Planning {
   }
 
   async saveBudget(id: string, value: string, kind: BudgetKind): Promise<void> {
-    if (this.saving() || !this.store.isOwner()) return;
+    if (this.saving() || !this.store.canEdit()) return;
     let amount: number;
     try {
       amount = value.trim() ? minor(value) : 0;

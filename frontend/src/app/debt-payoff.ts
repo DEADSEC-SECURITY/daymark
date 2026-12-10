@@ -11,6 +11,8 @@ interface Liability {
   id: string; key: string; source: 'account' | 'personal'; name: string; subtitle: string;
   kind: string; currency: string; balance: number | null; aprBps: number | null;
   minimum: number | null; planned: number | null; excluded: boolean;
+  manualAprBps?: number | null; manualMinimum?: number | null;
+  providerAprBps?: number | null; providerMinimum?: number | null;
 }
 
 type Strategy = 'scheduled' | 'avalanche' | 'snowball';
@@ -45,7 +47,7 @@ export class DebtPayoff {
   readonly rows = computed(() => (this.resource.data() ?? []).filter(row => row.currency === this.currency()));
   readonly totals = computed(() => ({
     owing: this.rows().reduce((sum, row) => sum + Math.max(0, row.balance ?? 0), 0),
-    scheduled: this.rows().reduce((sum, row) => sum + (this.ready(row) ? row.planned ?? row.minimum ?? 0 : 0), 0),
+    scheduled: this.rows().reduce((sum, row) => sum + (this.ready(row) ? this.payment(row) ?? 0 : 0), 0),
     ready: this.rows().filter(row => this.ready(row)).length,
   }));
   readonly pending = computed(() => this.rows().filter(row => this.rowState(row) === 'Needs payoff details').length);
@@ -107,9 +109,13 @@ export class DebtPayoff {
   }
 
   terms(row: Liability): string {
-    const payment = row.planned ?? row.minimum;
+    const payment = this.payment(row);
     return (row.aprBps === null ? 'No APR set' : row.aprBps / 100 + '% APR') + ' · '
       + (payment === null ? 'no payment set' : this.figure(payment) + ' a month');
+  }
+
+  payment(row: Liability): number | null {
+    return row.planned === null ? row.minimum : Math.max(row.planned, row.minimum ?? 0);
   }
 
   rowState(row: Liability): string {

@@ -49,6 +49,9 @@
         @for (entry of store.profile().categories; track entry.id) { <option [value]="entry.id">{{ categoryName(entry.id) }}</option> }
       </select></daymark-select></label>
       <label class="workflow-field">Merchant <input #merchant maxlength="250" placeholder="Any merchant" [value]="filters().merchant" (input)="update({merchant: merchant.value})"></label>
+      @if (store.isOwner()) {
+        <label class="workflow-field">Tag <input #tag maxlength="32" placeholder="Any tag" [value]="filters().tag ?? ''" (input)="update({tag: tag.value})"></label>
+      }
       <button class="button primary" type="submit" [disabled]="loading()">Apply filters</button>
     </div>
     @if (report() && changedFilters() && !error()) { <p class="secondary">Apply to update the chart.</p> }
@@ -98,6 +101,7 @@
                 <select #group [value]="filters().group" (change)="setGroup($any(group.value))">
                   <option value="category">Category</option><option value="category_group">Category group</option>
                   <option value="account">Account</option><option value="merchant">Merchant</option>
+                  @if (store.isOwner()) { <option value="tag">First tag</option> }
                 </select>
               </daymark-select>
             </label>

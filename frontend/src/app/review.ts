@@ -10,7 +10,11 @@ import { PageTitle } from './ui';
 import { WorkflowResource } from './workflow-tools';
 
 type LedgerRow = Omit<Transaction, 'icon'>;
-interface Queue { count: number; rows: LedgerRow[] }
+interface ActivityFlag {
+  id: string; date: string; merchant: string; currency: string; amount: number;
+  reasons: string[]; duplicateOf: string | null;
+}
+interface Queue { count: number; rows: LedgerRow[]; unusual?: ActivityFlag[] }
 
 @Component({
   selector: 'daymark-review',
@@ -90,6 +94,26 @@ interface Queue { count: number; rows: LedgerRow[] }
             </aside>
           }
         </div>
+        @if (data.unusual?.length) {
+          <section class="panel workflow-panel" aria-labelledby="unusual-activity" style="margin-block-start: var(--panel-gap)">
+            <header class="panel-heading"><h2 id="unusual-activity">Unusual activity</h2></header>
+            <ul class="recurring-series">
+              @for (row of data.unusual; track row.id) {
+                <li>
+                  <span class="account-name">
+                    <a class="text-action" routerLink="/transactions" [queryParams]="{selected: row.id}">{{ row.merchant }}</a>
+                    <small>{{ date(row.date) }} · {{ row.reasons.join(' · ') }}
+                      @if (row.duplicateOf) {
+                        · <a class="text-action" routerLink="/transactions" [queryParams]="{selected: row.duplicateOf}">Earlier charge</a>
+                      }
+                    </small>
+                  </span>
+                  <strong class="amount">{{ money(row.amount, true, row.currency) }}</strong>
+                </li>
+              }
+            </ul>
+          </section>
+        }
       }
     }
   `,

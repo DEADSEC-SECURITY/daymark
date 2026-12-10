@@ -32,19 +32,19 @@ interface ImportResult { imported: number; skipped: number }
   selector: 'daymark-monarch-import',
   imports: [FormSelect, Modal],
   template: `
-    <daymark-modal title="Import from Monarch" [wide]="true" [context]="store.profile().name + ' · Finance profile'" (dismissed)="!busy() && closed.emit()">
+    <daymark-modal title="Import history" [wide]="true" [context]="store.profile().name + ' · Finance profile'" (dismissed)="!busy() && closed.emit()">
       <div class="monarch-import">
         <div class="monarch-body">
           <div class="monarch-setup workflow-form">
-            <p class="secondary">Use a transaction or account balance CSV from Monarch. Match the accounts and review any overlaps before importing.</p>
+            <p class="secondary">Use a Monarch or bank CSV, or a bank or credit-card OFX file. Match accounts and review overlaps before importing.</p>
             <div class="workflow-field"><span id="import-type">Import type</span>
               <div class="segments direction-switch" role="group" aria-labelledby="import-type">
                 <button type="button" [attr.aria-pressed]="kind() === 'transactions'" [disabled]="busy()" (click)="changeType('transactions')">Transactions</button>
-                <button type="button" [attr.aria-pressed]="kind() === 'balances'" [disabled]="busy()" (click)="changeType('balances')">Balance history</button>
+                <button type="button" [attr.aria-pressed]="kind() === 'balances'" [disabled]="busy() || fileFormat() === 'ofx'" (click)="changeType('balances')">Balance history</button>
               </div>
             </div>
             <label class="workflow-field">Monarch CSV
-              <input type="file" accept=".csv,text/csv" [disabled]="busy()" (change)="loadFile($event)">
+              <input type="file" [accept]="kind() === 'balances' ? '.csv,text/csv' : '.csv,.ofx,.qfx,text/csv'" [disabled]="busy()" (change)="loadFile($event)">
             </label>
             @if (sources().length) {
               <section class="workflow-form" aria-labelledby="import-mapping">
@@ -147,6 +147,7 @@ export class MonarchImport {
   readonly closed = output<void>();
   readonly imported = output<ImportResult>();
   readonly kind = signal<Kind>('transactions');
+  readonly fileFormat = signal<'csv' | 'ofx'>('csv');
   readonly csv = signal('');
   readonly sources = signal<string[]>([]);
   readonly mapping = signal(new Map<string, string>());
@@ -184,18 +185,23 @@ export class MonarchImport {
     const field = event.target as HTMLInputElement;
     const file = field.files?.[0];
     this.csv.set('');
+    this.fileFormat.set('csv');
     this.sources.set([]);
     this.mapping.set(new Map());
     this.resetReview();
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
-      this.error.set('Choose a CSV under 2 MB.');
+      this.error.set('Choose a file under 2 MB.');
       field.value = '';
       return;
     }
     try {
+      if (/\.(ofx|qfx)$/i.test(file.name)) {
+        this.fileFormat.set('ofx');
+        this.kind.set('transactions');
+      }
       this.csv.set(await file.text());
-      if (!this.csv().trim()) throw new Error('Choose a CSV with at least one data row.');
+      if (!this.csv().trim()) throw new Error('Choose a file with at least one data row.');
       await this.getPreview();
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'Unable to read this file.');
@@ -230,7 +236,7 @@ export class MonarchImport {
   }
 
   private body() {
-    return { kind: this.kind(), csv: this.csv(), accounts: Object.fromEntries(this.mapping()) };
+    return { kind: this.kind(), format: this.fileFormat(), csv: this.csv(), accounts: Object.fromEntries(this.mapping()) };
   }
 
   async getPreview(): Promise<void> {

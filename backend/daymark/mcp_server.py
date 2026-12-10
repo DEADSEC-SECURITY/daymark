@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
@@ -9,9 +9,10 @@ from pydantic import Field
 from sqlalchemy import select
 
 from . import integration_reads as reads
-from .db import Category, Rule, Transaction
+from .db import Category, Rule, Transaction, Warranty, now
 from .ledger import category_json, rule_json, transaction_json
 from .mcp_actions import ProfileActions, READ_ONLY
+from .reimbursements import list_reimbursements
 
 
 class DaymarkMCP(FastMCP):
@@ -110,6 +111,32 @@ def create_mcp(app, factory, origin, public_origin=None):
         reads.validate_spending_range(start, end)
         with factory() as db:
             return reads.spending(db, profile(ctx), start, end)
+
+    @server.tool(annotations=READ_ONLY)
+    def reimbursements(ctx: Context, open_only: bool = True,
+                       limit: Annotated[int, Field(ge=1, le=100)] = 30) -> list[dict]:
+        """Show who owes this profile money and the expected, received and remaining amounts by currency."""
+        with factory() as db:
+            rows = list_reimbursements(db, profile(ctx))
+            return [{key: row[key] for key in ("id", "person", "currency", "expected", "received", "remaining")}
+                    for row in rows if not open_only or row["remaining"] > 0][:limit]
+
+    @server.tool(annotations=READ_ONLY)
+    def warranties(ctx: Context, search: Annotated[str, Field(max_length=120)] = "",
+                   expiring_within_days: Annotated[int | None, Field(ge=0, le=366)] = None,
+                   limit: Annotated[int, Field(ge=1, le=100)] = 30) -> list[dict]:
+        """Find products by name and check their warranty coverage or upcoming expiry."""
+        today = now().date()
+        query = select(Warranty).where(Warranty.profile_id == profile(ctx))
+        if search.strip():
+            query = query.where(Warranty.name.icontains(search.strip(), autoescape=True))
+        if expiring_within_days is not None:
+            query = query.where(Warranty.expires_on.between(today, today + timedelta(days=expiring_within_days)))
+        with factory() as db:
+            rows = db.scalars(query.order_by(Warranty.expires_on.asc().nulls_last(), Warranty.name, Warranty.id).limit(limit))
+            return [{"id": row.id, "name": row.name, "retailer": row.retailer,
+                     "purchasedOn": row.purchased_on, "expiresOn": row.expires_on, "returnBy": row.return_by,
+                     "covered": row.purchased_on <= today and (row.expires_on is None or row.expires_on >= today)} for row in rows]
 
     @server.tool(annotations=READ_ONLY)
     def sync_status(ctx: Context) -> list[dict]:

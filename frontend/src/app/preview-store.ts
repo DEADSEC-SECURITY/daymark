@@ -37,6 +37,7 @@ export class PreviewStore {
     initials: '', updated: '', accounts: [], transactions: [], categories: [], rules: [],
   });
   readonly isOwner = computed(() => this.profileEntries().some((entry) => entry.id === this.selected() && entry.owner));
+  readonly canEdit = computed(() => this.profileEntries().some(entry => entry.id === this.selected() && (entry.owner || entry.canEdit)));
   readonly groups = computed(() => this.profile().categories.filter((category) => category.group));
   readonly categoryChoices = computed(() => {
     const categories = this.profile().categories;
@@ -47,7 +48,7 @@ export class PreviewStore {
   readonly people = directory;
   readonly available = computed(() => this.people.filter((person) => !this.outgoing().includes(person.id)));
   readonly viewers = computed(() => this.live ? this.liveViewers().map((person) => ({ ...person, initials: this.initials(person.name) })) :
-    this.people.filter((person) => this.outgoing().includes(person.id)));
+    this.people.filter((person) => this.outgoing().includes(person.id)).map(person => ({...person, canEdit: false})));
   readonly connections = computed(() => importableAccounts.filter((account) =>
     !this.profile().accounts.some((existing) => existing.id === account.id)));
 
@@ -114,10 +115,15 @@ export class PreviewStore {
     return money(amount, signed, currency);
   }
 
-  async grantEmail(email: string): Promise<Person> {
-    const person = await this.api.profile<Person>(this.selected(), 'POST', '/viewers', { email });
+  async grantEmail(email: string, canEdit: boolean): Promise<Person> {
+    const person = await this.api.profile<Person>(this.selected(), 'POST', '/viewers', { email, can_edit: canEdit });
     await this.refresh();
     return person;
+  }
+
+  async setViewerRole(id: string, canEdit: boolean): Promise<void> {
+    await this.api.profile(this.selected(), 'PUT', '/viewers/' + encodeURIComponent(id), {can_edit: canEdit});
+    await this.refresh();
   }
 
   async signOut(): Promise<void> {

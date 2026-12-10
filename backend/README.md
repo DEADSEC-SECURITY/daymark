@@ -23,6 +23,18 @@ The scheduled sweep checks which connections are due for sync. Leave Beat disabl
 
 Keep the database, encryption key, and backups in separate protected locations. The initial schema uses indexed tables and preserves transaction history. Set a retention and export policy before adding destructive history jobs. Dates and monetary amounts are stored explicitly, and spending and balance summaries group by currency.
 
+Set `DAYMARK_PLAID_COUNTRY_CODES` to a JSON array of the regions enabled for your Plaid client, for example `["US","CA","PT"]`. Plaid controls regional and institution coverage. To enable signed transaction webhooks, expose `POST /api/webhooks/plaid` over the public origin and set `DAYMARK_PLAID_WEBHOOKS=true`. New connections register automatically. For an existing connection, an authenticated profile owner can send `PUT /api/profiles/{profile_id}/connections/{item_id}/webhook` with the normal browser session and CSRF header. Scheduled sync provides a fallback if a webhook is delayed. [Plaid Link regions](https://plaid.com/docs/api/link/) · [Plaid webhook verification](https://plaid.com/docs/api/webhooks/webhook-verification/)
+
+## Notifications
+
+**Settings → Notifications** shows due debts, pending reimbursements, upcoming recurring charges, return deadlines, expiring warranties, and reconnect requests. To enable optional email, set `DAYMARK_BREVO_API_KEY` and `DAYMARK_BREVO_SENDER_EMAIL` on the API and Celery worker, with a verified sender in Brevo. Run one Celery Beat scheduler. The profile owner must opt in with a verified OIDC email. Emails contain reminder counts and a link to Daymark. [Brevo transactional email](https://developers.brevo.com/reference/send-transac-email)
+
+To enable browser notifications, set `DAYMARK_PUSH_PRIVATE_KEY` and `DAYMARK_PUSH_CONTACT_EMAIL` on the API and worker. From `backend/`, generate a dedicated key with the command below and store the output with your deployment secrets. The user enables notifications per device. A compatible browser, a service worker, and a secure origin are required. iOS users open the installed PWA to subscribe. Device notifications have a generic reminder message. [Angular push notifications](https://angular.dev/ecosystem/service-workers/push-notifications) · [Apple Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)
+
+```sh
+uv run --locked python -c 'from base64 import urlsafe_b64encode; from cryptography.hazmat.primitives.asymmetric import ec; key = ec.generate_private_key(ec.SECP256R1()); print(urlsafe_b64encode(key.private_numbers().private_value.to_bytes(32)).decode().rstrip("="))'
+```
+
 ## Receipt storage
 
 Create a private RustFS bucket and configure the [receipt S3 variables](../README.md#environment-variables) on the API and Celery worker. Give a dedicated application credential `GetObject`, `PutObject`, and `DeleteObject` on `receipts/*` in that bucket. Daymark uses path-style S3 with Signature V4 in `us-east-1`. The browser reads receipt photos, debt documents, and warranty files through Daymark's owner-only API. PostgreSQL stores attachment metadata, while RustFS holds the files. Back up both together. [RustFS S3 setup](https://docs.rustfs.com/en/administration/protocols/s3)
@@ -34,6 +46,19 @@ uv run python -m daymark.receipts backfill --limit 50
 ```
 
 The worker removes unreferenced objects during the scheduled sweep. For an installation without Celery, schedule `uv run python -m daymark.receipts cleanup`. Deleting an attachment revokes access in Daymark immediately. In a versioned bucket, previous versions remain subject to RustFS retention and backups.
+
+For local receipt recognition install Tesseract with its English language data on the API host. The container image includes both. Adding a receipt photo in the warranty editor offers **Scan receipt** when the binary is available. Daymark suggests a total and date for review and processes the image on the API host.
+
+## Backup and restore
+
+**Settings → Data** exports the profile's transactions as CSV. A full instance backup needs PostgreSQL, the private RustFS bucket, and a separately protected copy of the runtime configuration, including the original Daymark encryption key.
+
+The import preview accepts Monarch CSVs, other CSVs with `Date` and `Amount` columns, and single-account OFX or QFX transaction statements. For CSV, use dates in `YYYY-MM-DD` format and negative amounts for spending. Optional `Account`, `Merchant` or `Description`, `Currency`, `Category`, `Notes`, `Tags`, and `Id` columns preserve context. Balance history requires CSV with `Date` and `Balance`. For manual accounts, imported history must predate the opening balance.
+
+1. Quiesce the API, Celery worker, and scheduler so rows and attachment objects stay in sync.
+2. Dump the dedicated database with `pg_dump --format=custom --file=daymark.dump`. Supply the PostgreSQL connection through a service file or other supported private configuration. For the bundled Compose database, run `docker compose exec -T postgres pg_dump -U daymark -d daymark -Fc > daymark.dump` from the repository root.
+3. Snapshot the dedicated RustFS bucket or copy its `receipts/` prefix to encrypted backup storage using an S3 client with list and read access. Keep the database dump and object backup from the same maintenance window, then restart the services.
+4. To verify a backup, restore the dump to a fresh isolated database with `pg_restore --exit-on-error --no-owner --dbname=daymark_restore daymark.dump` and copy the objects into a private test bucket under their existing keys. Set that instance's original encryption key, point it at the restored services, and use an isolated Authentik client. Verify the expected data and sample attachments before switching traffic. Keep scheduled provider syncs and email off during restore testing.
 
 ## Hermes
 
@@ -48,6 +73,8 @@ mcp_servers:
 ```
 
 Use a protected Hermes configuration or secret injection. After changing the token, reconnect the MCP server in Hermes so it discovers the tools available to that credential. Each call checks that the token is active and uses the profile tied to it. Bank sign-in, profile sharing, and issuing or revoking credentials continue through Daymark Settings.
+
+The bearer endpoints return HTTP 429 and `Retry-After` when their per-process request budget is exhausted. Multi-replica installations can enforce a shared request budget at the trusted reverse proxy.
 
 ## Upstream documentation
 

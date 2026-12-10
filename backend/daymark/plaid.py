@@ -50,8 +50,12 @@ class Plaid:
         mode = {"access_token": access_token} if access_token else {
             "products": ["transactions"], "transactions": {"days_requested": 730},
         }
+        if self.settings.plaid_webhook_url and not access_token:
+            mode["webhook"] = self.settings.plaid_webhook_url
+        if self.settings.plaid_liabilities and not access_token:
+            mode["optional_products"] = ["liabilities"]
         return self.call("/link/token/create", client_name="Daymark", language="en",
-                         country_codes=["US", "CA"], user={"client_user_id": profile_id},
+                         country_codes=list(self.settings.plaid_country_codes), user={"client_user_id": profile_id},
                          hosted_link=hosted, **mode)
 
     def restored(self, token, item_id):
@@ -75,6 +79,14 @@ class Plaid:
 
     def exchange(self, token):
         return self.call("/item/public_token/exchange", public_token=token)
+
+    def remove(self, token):
+        try:
+            self.call("/item/remove", access_token=token)
+        except PlaidError as error:
+            # A retry after a successful remote removal may see an invalidated token.
+            if error.code not in {"ITEM_NOT_FOUND", "INVALID_ACCESS_TOKEN"}:
+                raise
 
     def changes(self, token, initial_cursor):
         for attempt in range(3):

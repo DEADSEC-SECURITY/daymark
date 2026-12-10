@@ -39,7 +39,8 @@ export class WorkflowResource<T> {
   readonly status = signal('');
   private revision = 0;
 
-  constructor(private readonly store: PreviewStore, private readonly path: () => string) {}
+  constructor(private readonly store: PreviewStore, private readonly path: () => string,
+              private readonly mayWrite: () => boolean = store.isOwner) {}
 
   async load(): Promise<void> {
     const profile = this.store.activeId();
@@ -61,7 +62,7 @@ export class WorkflowResource<T> {
   async save(method: string, path: string, body: unknown, message: string,
              headers?: Record<string, string>): Promise<boolean> {
     const profile = this.store.activeId();
-    if (!this.store.live || !this.store.isOwner() || !profile || this.saving()) return false;
+    if (!this.store.live || !this.mayWrite() || !profile || this.saving()) return false;
     this.saving.set(true);
     this.error.set('');
     this.status.set('');

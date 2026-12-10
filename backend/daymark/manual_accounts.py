@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 
-from .db import MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Transaction, now
+from .db import MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, ReimbursementTransaction, Transaction, now
 from .fx import primary_conversion
 from .ledger import account_json, classify, find_category, profile_rules, transaction_json
 from .security import lock_owned_profile
@@ -113,6 +113,14 @@ def get_manual_account(db, profile_id, account_id):
     return account
 
 
+def recorded_entry(db, account, transaction_id):
+    return db.scalar(select(Transaction).where(
+        Transaction.profile_id == account.profile_id, Transaction.account_id == account.id,
+        Transaction.item_id == account.item_id, Transaction.id == transaction_id,
+        Transaction.provider_id.startswith(MANUAL_ENTRY_PREFIX, autoescape=True),
+    ))
+
+
 def mount_manual_accounts(app, Database, WriteUser):
     prefix = "/api/profiles/{profile_id}/accounts"
 
@@ -184,11 +192,7 @@ def mount_manual_accounts(app, Database, WriteUser):
 
         lock_owned_profile(db, user, profile_id)
         account = get_manual_account(db, profile_id, account_id)
-        entry = db.scalar(select(Transaction).where(
-            Transaction.profile_id == profile_id, Transaction.account_id == account.id,
-            Transaction.item_id == account.item_id, Transaction.id == transaction_id,
-            Transaction.provider_id.startswith(MANUAL_ENTRY_PREFIX, autoescape=True),
-        ))
+        entry = recorded_entry(db, account, transaction_id)
         if entry is None:
             raise HTTPException(404, "Manually recorded transaction not found.")
 
@@ -208,3 +212,22 @@ def mount_manual_accounts(app, Database, WriteUser):
         result = transaction_json(entry, include_import_details=True, conversion=primary_conversion(user, now().date()))
         result["refund"] = ledger_refunds(db, profile_id, [entry]).get(entry.id)
         return {"transaction": result}
+
+    @app.delete(prefix + "/{account_id}/manual-entries/{transaction_id}", status_code=204)
+    def remove_manual_entry(profile_id: str, account_id: str, transaction_id: str, db: Database, user: WriteUser):
+        from .db import RefundMatch
+
+        lock_owned_profile(db, user, profile_id)
+        account = get_manual_account(db, profile_id, account_id)
+        entry = recorded_entry(db, account, transaction_id)
+        if entry is None:
+            raise HTTPException(404, "Manually recorded transaction not found.")
+        if (db.get(ReimbursementTransaction, (profile_id, transaction_id))
+                or db.scalar(select(RefundMatch.credit_id).where(
+                    RefundMatch.profile_id == profile_id, RefundMatch.state != "dismissed",
+                    (RefundMatch.credit_id == transaction_id) | (RefundMatch.expense_id == transaction_id)))):
+            raise HTTPException(409, "Unlink this transaction from its refund or reimbursement before deleting it.")
+        amount = entry.amount if account.kind in {"credit", "loan"} else -entry.amount
+        apply_balance_change(db, account, entry.date, amount)
+        db.delete(entry)
+        db.commit()

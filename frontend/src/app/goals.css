@@ -2,7 +2,7 @@
 .goals-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--panel-gap); }
 .goals-grid li { min-width: 0; }
 .goal-card { display: flex; flex-direction: column; height: 100%; gap: 12px; padding: clamp(16px, 1.8vw, 22px); }
-.goal-card:hover { border-color: var(--strong-line); background: #fcfcfa; }
+.goal-card:hover { border-color: var(--strong-line); background: light-dark(#fcfcfa, #292f2b); }
 .goal-card-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; }
 .goal-card-head h2 { font-size: 1.07rem; font-weight: 660; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .goal-card-balance { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-variant-numeric: tabular-nums; }
@@ -48,7 +48,7 @@
 .goal-months { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .goal-months li { min-width: 0; text-align: center; }
 .goal-month-track { position: relative; height: var(--plot-height);
-  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), #edf0ed calc(25% - 1px) 25%); }
+  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), light-dark(#edf0ed, #303a33) calc(25% - 1px) 25%); }
 .goal-month-track::before { content: ''; position: absolute; inset: auto 0 var(--zero) 0; border-top: 1px solid var(--strong-line); }
 .goal-month-bar { position: absolute; inset-inline: max(4px, 19%); min-height: 2px;
   border-radius: 6px 6px 0 0; background: var(--teal); }
@@ -81,7 +81,7 @@
 .goal-account-options { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .goal-account-option { min-width: 0; }
 .goal-account-option + .goal-account-option { border-top: 1px solid var(--line); }
-.goal-account-option.linked { background: #f3f8f4; }
+.goal-account-option.linked { background: light-dark(#f3f8f4, #28382f); }
 .goal-account-toggle { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, auto); align-items: center;
   gap: 4px 12px; min-height: 60px; padding: 8px 14px; cursor: pointer; }
 .goal-account-toggle:has(:disabled) { cursor: default; color: var(--muted); }
@@ -100,7 +100,7 @@
 .goal-fixed-field { width: min(100%, 230px); }
 .goal-unavailable { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
 .goal-no-accounts { padding: 14px; }
-.modal-footer.removing { background: #fbeeeb; color: #7c2a1f; }
+.modal-footer.removing { background: light-dark(#fbeeeb, #3e2724); color: light-dark(#7c2a1f, #f4b3a8); }
 .goal-remove-confirm { justify-content: space-between; }
 .goal-editor-error { overflow-wrap: anywhere; }
 @media (max-width: 820px) {

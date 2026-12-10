@@ -126,7 +126,10 @@
       <p class="secondary">Use your latest statement for the balance’s APR and payment amounts.</p>
       @if (row.source === 'account') {
         <label class="workflow-field">Annual interest rate (APR %)
-          <input name="apr" type="number" min="0" max="1000" step="0.01" [value]="value(row.aprBps)">
+          <input name="apr" type="number" min="0" max="1000" step="0.01"
+            [value]="value(row.manualAprBps === undefined ? row.aprBps : row.manualAprBps)"
+            [placeholder]="value(row.providerAprBps ?? null)">
+          @if (row.providerAprBps != null) { <small>Plaid reports {{ row.providerAprBps / 100 }}% APR.</small> }
         </label>
       } @else {
         <label class="workflow-field">Annual interest rate (APR %)
@@ -134,7 +137,10 @@
         </label>
       }
       <label class="workflow-field">Minimum monthly payment ({{ row.currency }})
-        <input name="minimum" inputmode="decimal" maxlength="11" [value]="value(row.minimum)">
+        <input name="minimum" inputmode="decimal" maxlength="11"
+          [value]="value(row.manualMinimum === undefined ? row.minimum : row.manualMinimum)"
+          [placeholder]="value(row.providerMinimum ?? null)">
+        @if (row.providerMinimum != null) { <small>Plaid reports {{ figure(row.providerMinimum) }}.</small> }
       </label>
       <label class="workflow-field"><span>Planned monthly payment <small>· Optional</small></span>
         <input name="planned" inputmode="decimal" maxlength="11" [value]="value(row.planned)">

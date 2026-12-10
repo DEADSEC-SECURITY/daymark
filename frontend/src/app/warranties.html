@@ -77,7 +77,9 @@
     </span>
     <span class="account-name"><strong>{{ row.name }}</strong>
       <small class="wide-only">{{ summary(row) }}</small>
-      <small class="narrow-only">{{ row.expiresOn ? (row.state === 'expired' ? 'Ended ' : 'Ends ') + date(row.expiresOn) : 'Lifetime warranty' }}</small></span>
+      <small class="narrow-only">{{ row.expiresOn ? (row.state === 'expired' ? 'Ended ' : 'Ends ') + date(row.expiresOn) : 'Lifetime warranty' }}</small>
+      @if (row.returnBy) { <small>Return by {{ date(row.returnBy) }}</small> }
+    </span>
     <span class="warranty-progress">
       <span class="meter" [class.ending]="row.state === 'ending'" [class.expired]="row.state === 'expired'" role="img"
         [attr.aria-label]="row.expiresOn ? (row.share * 100).toFixed(0) + ' percent of the warranty has passed' : 'Lifetime warranty'">
@@ -116,6 +118,7 @@
               @if (figure(row)) { <div><dt>Price paid</dt><dd>{{ figure(row) }}</dd></div> }
               @if (row.retailer) { <div><dt>Bought from</dt><dd>{{ row.retailer }}</dd></div> }
               <div><dt>Bought on</dt><dd>{{ date(row.purchasedOn) }}</dd></div>
+              @if (row.returnBy) { <div><dt>Return by</dt><dd>{{ date(row.returnBy) }}</dd></div> }
             </dl>
           </section>
 
