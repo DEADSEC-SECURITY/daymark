@@ -26,7 +26,7 @@
 .admin-actions .button svg, .admin-actions .text-action svg { width: 16px; height: 16px; }
 .admin-card :is(.status-note, .form-error) { margin: 0; }
 
-@media (max-width: 920px) {
+@container workspace (max-width: 800px) {
   .admin-layout { grid-template-columns: minmax(0, 1fr); }
 }
 

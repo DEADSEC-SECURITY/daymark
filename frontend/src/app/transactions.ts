@@ -16,7 +16,7 @@ import { TransactionReimbursement } from './transaction-reimbursement';
 import { TransactionWarranty } from './transaction-warranty';
 import { TransactionTable } from './transaction-table';
 import { Modal, PageTitle } from './ui';
-import { viewportMatches } from './viewport';
+import { workspaceWithin } from './viewport';
 
 interface LedgerPage { rows: Omit<Transaction, 'icon'>[]; nextAfter: string | null }
 
@@ -286,7 +286,8 @@ export default class Transactions {
   readonly reportTag = signal(this.route.snapshot.queryParamMap.get('tag') ?? '');
   readonly reportPrimaryTag = signal(this.route.snapshot.queryParamMap.get('primary_tag'));
   readonly reportFlow = signal(this.route.snapshot.queryParamMap.get('flow') ?? '');
-  readonly sheetLayout = viewportMatches('(max-width: 860px)');
+  /** Details open as a sheet once the content area is too narrow to keep them beside the table. */
+  readonly sheetLayout = workspaceWithin(860);
   readonly selection = signal<string | null>(this.route.snapshot.queryParamMap.get('selected'));
   readonly linkedError = signal('');
   private readonly linkedRow = signal<{profile: string; row: Transaction} | null>(null);

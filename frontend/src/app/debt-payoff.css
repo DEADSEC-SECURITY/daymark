@@ -41,7 +41,7 @@
 .payoff-accounts .icon-button { min-inline-size: 44px; min-block-size: 44px; color: var(--muted); }
 .payoff-accounts .icon-button svg { width: 17px; height: 17px; }
 .payoff-exclude { min-height: 44px; font-weight: 560; }
-@media (max-width: 980px) {
+@container workspace (max-width: 940px) {
   .payoff-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {

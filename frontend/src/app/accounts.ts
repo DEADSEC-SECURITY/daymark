@@ -15,7 +15,7 @@ import { ManualHoldings } from './manual-holdings';
 import { PreviewStore } from './preview-store';
 import { Shell } from './shell';
 import { Modal, PageTitle } from './ui';
-import { viewportMatches } from './viewport';
+import { workspaceWithin } from './viewport';
 import { dateKey } from './workflow-tools';
 
 const accountSections = [
@@ -248,7 +248,8 @@ export default class Accounts {
   private readonly selectionQuery = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   readonly selection = signal<string | null>(null);
   private readonly balanceHistory = viewChild(BalanceHistory);
-  readonly phoneLayout = viewportMatches('(max-width: 640px)');
+  /** One column: the account opens on its own once the list and its details no longer fit side by side. */
+  readonly phoneLayout = workspaceWithin(700);
   readonly showArchived = signal(false);
   readonly archivedCount = computed(() => this.store.profile().accounts.filter(account => account.archived).length);
   readonly disconnecting = signal<BankStatus | null>(null);
