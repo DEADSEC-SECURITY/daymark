@@ -3131,6 +3131,109 @@ async def test_vehicle_values_history_sale_and_credential_usage(runtime):
 
 
 @pytest.mark.asyncio
+async def test_tracked_assets_keep_estimates_separate_and_refresh_crypto(runtime, monkeypatch):
+    from daymark import asset_prices, manual_holdings
+
+    settings, factory = runtime
+    owner = login(runtime, "asset-owner")
+    admin = login(runtime, "asset-admin", daymark_admin=True)
+    base = "/api/profiles/" + owner[2]
+    checked = now() - timedelta(minutes=1)
+    watch_id = str(uuid4())
+    coin_price = 2000
+    requests = []
+    samples = {
+        "trading_card": {"reference": "1234", "grade": "psa10", "notes": "Set and card number"},
+        "watch": {"brand": "Rolex", "reference": "116500"},
+        "crypto": {"reference": "ethereum"},
+        "motorcycle": {"country": "US", "brand": "Honda", "model": "Rebel", "year": 2024, "mileage": 1500},
+        "rv": {"country": "US", "brand": "Winnebago", "model": "Solis", "year": 2024},
+        "real_estate": {"country": "US", "address": "10 Example Lane, Example, NY, 10001"},
+    }
+
+    def fetch(url, params, headers=None):
+        requests.append((url, params))
+        if url == "https://api.coingecko.com/api/v3/simple/price":
+            assert params["ids"] == "ethereum" and params["vs_currencies"] == "eur"
+            return {"ethereum": {"eur": coin_price, "last_updated_at": int(checked.timestamp())}}
+        if url == "https://www.pricecharting.com/api/product":
+            assert params["id"] == "1234"
+            return {"status": "success", "genre": "Pokémon Card", "manual-only-price": 12345}
+        if url == "https://api.watchcharts.com/v3/search/watch":
+            assert params["brand_name"] == "Rolex" and params["exact_match"] == "true"
+            return [{"uuid": watch_id}]
+        if url == "https://api.watchcharts.com/v3/watch/info":
+            assert params["uuid"] == watch_id and params["currency"] == "EUR"
+            return {"name": "Example watch", "market_price": 9000, "updated": checked.date().isoformat()}
+        if url == "https://api.rentcast.io/v1/avm/value":
+            assert params["address"] == samples["real_estate"]["address"]
+            return {"price": 275000, "priceRangeLow": 250000, "priceRangeHigh": 300000, "comparables": [{}, {}]}
+        assert url in {"https://api.marketcheck.com/v2/search/rv/active", "https://api.marketcheck.com/v2/search/motorcycle/active"}
+        assert params["year"] == 2024
+        return {"stats": {"price": {"median": 8500, "min": 8000, "max": 9000, "count": 3}}}
+
+    monkeypatch.setattr(asset_prices, "fetch_prices", fetch)
+    monkeypatch.setattr(asset_prices, "sleep", lambda _: None)
+    monkeypatch.setattr(asset_prices, "watch_next_request", 0.0)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+
+        async def create_account(kind):
+            created = await client.post(base + "/accounts/manual", headers=owner[1], json={
+                "request_id": str(uuid4()), "name": "Asset inventory", "kind": kind, "currency": "EUR",
+                "opening_date": now().date().isoformat(), "opening_balance": 0,
+            })
+            assert created.status_code == 201, created.text
+            return base + f"/accounts/{created.json()['id']}/manual-holdings"
+
+        path = await create_account("investment")
+        for kind, detail in samples.items():
+            saved = await client.put(path + "/" + str(uuid4()), headers=owner[1], json={
+                "name": f"Example {kind}", "asset_type": kind, "quantity": "1", "unit_price": "100",
+                "asset": {"kind": kind, **detail},
+            })
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["asset"]["kind"] == kind and saved.json()["marketValue"] == "100.00"
+        preview = path + "/asset-price"
+        assert (await client.post(preview, headers=owner[1], json={"kind": "crypto", **samples["crypto"]})).status_code == 503
+        assert not requests
+        assert (await client.put("/api/admin/integrations/coingecko", headers=owner[1],
+                                 json={"apiKey": "example-market-api-key"})).status_code == 403
+        use_identity(client, admin)
+        for provider in sorted(asset_prices.ASSET_KEY_FIELDS):
+            status = await client.put("/api/admin/integrations/" + provider, headers=admin[1],
+                                      json={"apiKey": "example-market-api-key"})
+            assert status.status_code == 200, status.text
+            assert status.json()["assetPrices"][provider] == "daymark"
+            assert "example-market-api-key" not in status.text
+        assert (await client.post(preview, headers=admin[1], json={"kind": "crypto", **samples["crypto"]})).status_code == 404
+
+        use_identity(client, owner)
+        expected = {"trading_card": "123.45", "watch": "9000", "crypto": "2000",
+                    "motorcycle": "8500", "rv": "8500", "real_estate": "275000"}
+        for kind, detail in samples.items():
+            estimate = await client.post(preview, headers=owner[1], json={"kind": kind, **detail})
+            assert estimate.status_code == 200, estimate.text
+            assert estimate.json()["amount"] == expected[kind]
+        assert (await client.post(preview, headers=owner[1],
+            json={"kind": "real_estate", "country": "PT", "address": "Example in Portugal"})).status_code == 422
+        assert (await client.get(path)).json()["holdingsValue"] == 60000
+        wallet = await create_account("crypto")
+        holding = await client.put(wallet + "/" + str(uuid4()), headers=owner[1], json={
+            "name": "Ether", "asset_type": "crypto", "quantity": "0.25",
+            "asset": {"kind": "crypto", "auto_price": True, "reference": "ethereum"},
+        })
+        assert holding.status_code == 200, holding.text
+        assert holding.json()["marketValue"] == "500.00"
+        coin_price = 2400
+        manual_holdings.refresh_scheduled_quotes(factory, None, "example-market-api-key")
+        assert (await client.get(wallet)).json()["holdingsValue"] == 60000
+        checked -= timedelta(days=2)
+        assert (await client.post(wallet + "/refresh", headers=owner[1])).status_code == 502
+        assert (await client.get(wallet)).json()["holdingsValue"] == 60000
+
+
+@pytest.mark.asyncio
 async def test_coin_holdings_track_eur_metal_value_and_separate_dealer_offers(runtime, monkeypatch):
     from decimal import Decimal
     from daymark import coin_prices, fx, manual_holdings

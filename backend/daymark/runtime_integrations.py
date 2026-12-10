@@ -1,5 +1,6 @@
 """Admin-managed provider settings with deployment environment defaults."""
 
+from .asset_prices import ASSET_KEY_FIELDS
 from .db import InstanceSecret
 from .market_credentials import read_instance_secret
 
@@ -29,8 +30,13 @@ def brevo_settings(db, settings):
     return tuple(provider_value(db, settings, key) for key in BREVO_FIELDS)
 
 
+def asset_price_keys(db, settings):
+    return {provider: provider_value(db, settings, field) for provider, field in ASSET_KEY_FIELDS.items()}
+
+
 def integration_status(db, settings):
     return {
+        "assetPrices": {provider: value_source(db, settings, field) for provider, field in ASSET_KEY_FIELDS.items()},
         "plaid": {"environment": settings.plaid_environment,
                   "clientIdSource": value_source(db, settings, "plaid_client_id"),
                   "secretSource": value_source(db, settings, "plaid_secret")},

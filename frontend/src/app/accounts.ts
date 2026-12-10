@@ -195,7 +195,7 @@ const accountSections = [
             <daymark-manual-entry [account]="manual" (saved)="refreshBalanceHistory()" />
           }
         }
-        @if (account.isManual && account.hasInvestmentFeed && store.isOwner()) {
+        @if (account.isManual && (account.hasInvestmentFeed || account.isCrypto) && store.isOwner()) {
           @for (manual of [account]; track manual.id) {
             <daymark-manual-holdings [account]="manual" (changed)="refreshBalanceHistory()" />
           }

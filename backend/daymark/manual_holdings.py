@@ -9,6 +9,7 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, select
 
+from .asset_prices import ASSET_KEY_FIELDS, ASSET_PROVIDERS, AssetDetails, AssetKind, AssetPriceUnavailable, asset_price, crypto_prices
 from .coin_prices import (COIN_SLUG, CoinPricesUnavailable, coin_catalog, dealer_offers, find_coins,
                           fine_ounces, metal_quotes)
 from .db import MANUAL_SOURCE, Account, BankItem, InvestmentSnapshot, Profile, User, now
@@ -16,6 +17,7 @@ from .fx import REFERENCE_CURRENCIES, CurrencyConversion, reference_rates
 from .manual_accounts import apply_balance_change, opening_dates
 from .market_credentials import finnhub_key
 from .market_prices import SYMBOL, MarketUnavailable, current_quotes, market_quote, search_symbols, supports_market_pricing
+from .runtime_integrations import asset_price_keys, provider_value
 from .security import lock_owned_profile, require_profile
 
 MAX_HOLDINGS = 50
@@ -46,12 +48,23 @@ class HoldingInput(BaseModel):
     unit_price: Decimal | None = Field(default=None, ge=0, le=1_000_000_000, decimal_places=8)
     unit_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     market_symbol: str | None = Field(default=None, pattern=f"^{SYMBOL}$")
-    asset_type: Literal["equity", "commodity", "custom", "coin"] = "custom"
+    asset_type: Literal["equity", "commodity", "custom", "coin"] | AssetKind = "custom"
     coin: CoinInput | None = None
+    asset: AssetDetails | None = None
 
     @model_validator(mode="after")
     def validate_pricing(self):
-        if self.asset_type == "coin" and self.coin:
+        if self.asset_type in ASSET_PROVIDERS:
+            if self.asset is None or self.asset.kind != self.asset_type or self.coin or self.market_symbol or not self.name.strip():
+                raise ValueError("Enter the selected asset’s name and details.")
+            if self.asset.auto_price:
+                if self.unit_price is not None or self.unit_currency is not None:
+                    raise ValueError("Choose either a manual value or an automatic crypto quote.")
+            elif self.unit_price is None:
+                raise ValueError("Enter a value per unit.")
+        elif self.asset is not None:
+            raise ValueError("Choose the asset type that matches these details.")
+        elif self.asset_type == "coin" and self.coin:
             if (self.market_symbol is not None or self.unit_price is not None or self.unit_currency is not None
                     or (not self.coin.catalog_slug and not self.name.strip())):
                 raise ValueError("Enter a coin name for custom specs. Coin pricing uses EUR metal value.")
@@ -66,7 +79,7 @@ class HoldingInput(BaseModel):
 
 
 def is_manual_investment(account):
-    return account.kind == "investment" and account.provider_subtype != "non-custodial wallet"
+    return account.kind == "investment"
 
 
 def manual_account(db, profile_id, account_id):
@@ -134,6 +147,11 @@ def value_coin(row, quote):
     spot, observed = quote
     valued = {**row, "coin": {**row["coin"], "spotEur": str(spot), "spotAsOf": observed.isoformat()}}
     return value_position(valued, Decimal(row["coin"]["fineOunces"]) * spot, observed.date())
+
+
+def value_crypto(row, quote):
+    price, observed = quote
+    return value_position({**row, "assetQuoteAsOf": observed.isoformat()}, price, observed.date())
 
 
 def coin_quote(quotes, row):
@@ -210,7 +228,7 @@ def fresh_quote(row, quote):
     return quote[1] >= row["marketTimestamp"] and (quote[3] or "") >= row.get("fxRateDate", "")
 
 
-def update_quotes(db, account, quotes, spots):
+def update_quotes(db, account, quotes, spots, crypto):
     snapshot, holdings = holding_rows(db, account)
     by_currency = {currency: account_quotes(quotes, currency)
                    for currency in {row["currency"] for row in holdings if can_refresh_quote(row)}}
@@ -218,6 +236,16 @@ def update_quotes(db, account, quotes, spots):
     updated = []
     available = set()
     for row in holdings:
+        if row.get("pricing") == "crypto":
+            quote = crypto.get(row["asset"]["reference"])
+            if quote and quote[1].isoformat() >= row["assetQuoteAsOf"]:
+                try:
+                    row = with_account_value(value_crypto(row, quote), conversion)
+                    available.add(row["id"])
+                except HTTPException:
+                    pass
+            updated.append(row)
+            continue
         if row.get("pricing") == "metal":
             quote = coin_quote(spots, row)
             if quote:
@@ -251,20 +279,25 @@ def account_metals(holdings):
     return {row["coin"]["metal"] for row in holdings if row.get("pricing") == "metal"}
 
 
-def refresh_scheduled_quotes(factory, api_key):
+def account_crypto(holdings):
+    return {row["asset"]["reference"] for row in holdings if row.get("pricing") == "crypto"}
+
+
+def refresh_scheduled_quotes(factory, api_key, crypto_key=None):
     with factory() as db:
         entries = list(db.execute(select(InvestmentSnapshot, Profile.owner_id)
             .join(Account, and_(Account.profile_id == InvestmentSnapshot.profile_id, Account.id == InvestmentSnapshot.account_id))
             .join(BankItem, BankItem.id == Account.item_id).join(Profile, Profile.id == Account.profile_id)
             .where(BankItem.environment == MANUAL_SOURCE, Account.kind == "investment")))
         accounts = [(row.profile_id, row.account_id, owner, account_market_symbols(row.holdings or []),
-                     account_metals(row.holdings or []))
+                     account_metals(row.holdings or []), account_crypto(row.holdings or []))
                     for row, owner in entries]
-    symbols = set().union(*(ids for _, _, _, ids, _ in accounts))
+    symbols = set().union(*(ids for _, _, _, ids, _, _ in accounts))
     quotes = current_quotes(api_key, symbols) if api_key else {}
-    spots = metal_quotes(set().union(*(metals for _, _, _, _, metals in accounts)))
-    for profile_id, account_id, owner, symbols, metals in accounts:
-        if not (symbols.intersection(quotes) or metals.intersection(spots)):
+    spots = metal_quotes(set().union(*(metals for _, _, _, _, metals, _ in accounts)))
+    crypto = crypto_prices(crypto_key, set().union(*(ids for _, _, _, _, _, ids in accounts)))
+    for profile_id, account_id, owner, symbols, metals, ids in accounts:
+        if not (symbols.intersection(quotes) or metals.intersection(spots) or ids.intersection(crypto)):
             continue
         try:
             with factory.begin() as db:
@@ -272,7 +305,7 @@ def refresh_scheduled_quotes(factory, api_key):
                 if user is None:
                     continue
                 lock_owned_profile(db, user, profile_id)
-                update_quotes(db, manual_account(db, profile_id, account_id), quotes, spots)
+                update_quotes(db, manual_account(db, profile_id, account_id), quotes, spots, crypto)
         except HTTPException:
             # A deleted account or an out-of-range valuation must not stop updates for other accounts.
             continue
@@ -286,7 +319,9 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         require_profile(db, user, profile_id, owner=True)
         account = manual_account(db, profile_id, account_id)
         _, rows = holding_rows(db, account)
-        return {**position_totals(account, rows), "marketConfigured": bool(finnhub_key(db, settings))}
+        keys = asset_price_keys(db, settings)
+        return {**position_totals(account, rows), "marketConfigured": bool(finnhub_key(db, settings)),
+                "assetProviders": {kind: bool(keys[provider]) for kind, provider in ASSET_PROVIDERS.items()}}
 
     @app.get(path + "/search")
     def search(profile_id: str, account_id: str, db: Database, user: ReadUser,
@@ -326,15 +361,37 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         except CoinPricesUnavailable:
             raise HTTPException(502, "Dealer offers are temporarily unavailable.") from None
 
+    @app.post(path + "/asset-price")
+    def preview_asset_price(profile_id: str, account_id: str, body: AssetDetails, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True)
+        manual_account(db, profile_id, account_id)
+        key = provider_value(db, settings, ASSET_KEY_FIELDS[ASSET_PROVIDERS[body.kind]])
+        if not key:
+            raise HTTPException(503, "The pricing provider is not configured. You can still record a manual value.")
+        try:
+            return asset_price(key, body)
+        except AssetPriceUnavailable:
+            raise HTTPException(502, "The provider did not return a price for these details.") from None
+
     @app.put(path + "/{holding_id}")
     def save(profile_id: str, account_id: str, holding_id: UUID, body: HoldingInput, db: Database, user: WriteUser):
         require_profile(db, user, profile_id, owner=True)
         account = manual_account(db, profile_id, account_id)
         identity = str(holding_id)
+        auto_crypto = body.asset is not None and body.asset.auto_price
+        if account.provider_subtype == "non-custodial wallet" and body.asset_type != "crypto":
+            raise HTTPException(422, "Manual wallets can only hold crypto assets.")
         row = {"id": identity, "quantity": format(body.quantity.normalize(), "f"), "currency": account.currency,
                "costBasis": format(body.cost_basis, ".2f") if body.cost_basis is not None else None,
                "assetType": body.asset_type}
-        if body.coin:
+        if auto_crypto:
+            asset = body.asset.model_dump(exclude_defaults=True)
+            asset["reference"] = body.asset.reference.strip().lower()
+            name = body.name.strip()
+            row.update(symbol=name, description=name, asset=asset, pricing="crypto")
+            key = provider_value(db, settings, ASSET_KEY_FIELDS["coingecko"])
+            crypto_quote = crypto_prices(key, {asset["reference"]}).get(asset["reference"])
+        elif body.coin:
             _, previous = holding_rows(db, account)
             saved_coin = next((record.get("coin", {}) for record in previous if record["id"] == identity), {})
             details = coin_details(body.coin, saved_coin)
@@ -361,6 +418,8 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         else:
             name = body.name.strip()
             row.update(symbol=name, description=name, pricing="manual")
+            if body.asset is not None:
+                row["asset"] = body.asset.model_dump(exclude_defaults=True)
         lock_owned_profile(db, user, profile_id)
         db.refresh(account)
         snapshot, rows = holding_rows(db, account)
@@ -372,8 +431,17 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         ):
             raise HTTPException(409, "That ticker is already in this account. Edit its existing position.")
         existing = next((previous for previous in rows if previous["id"] == identity), None)
-        row["currency"] = "EUR" if body.coin else existing["currency"] if existing else account.currency
-        if body.coin:
+        row["currency"] = "EUR" if body.coin or auto_crypto else existing["currency"] if existing else account.currency
+        if auto_crypto:
+            if (existing and existing.get("pricing") == "crypto"
+                    and existing["asset"]["reference"] == row["asset"]["reference"]):
+                recorded = datetime.fromisoformat(existing["assetQuoteAsOf"])
+                if crypto_quote is None or crypto_quote[1] < recorded:
+                    crypto_quote = (Decimal(existing["quote"]), recorded)
+            if crypto_quote is None:
+                raise HTTPException(502, "No recent EUR quote is available for this CoinGecko ID.")
+            priced = value_crypto(row, crypto_quote)
+        elif body.coin:
             previous_coin = existing.get("coin", {}) if existing else {}
             if previous_coin.get("metal") == details["metal"] and previous_coin.get("spotAsOf"):
                 recorded = datetime.fromisoformat(previous_coin["spotAsOf"])
@@ -414,17 +482,19 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         _, rows = holding_rows(db, account)
         symbols = account_market_symbols(rows)
         metals = account_metals(rows)
-        if not api_key and not metals:
+        ids = account_crypto(rows)
+        if not api_key and not metals and not ids:
             raise HTTPException(503, "Stock market pricing requires a Finnhub key.")
         quotes = current_quotes(api_key, symbols) if api_key else {}
         spots = metal_quotes(metals)
+        crypto = crypto_prices(provider_value(db, settings, ASSET_KEY_FIELDS["coingecko"]), ids) if ids else {}
         lock_owned_profile(db, user, profile_id)
         db.refresh(account)
         db.expire_all()
-        updated, available = update_quotes(db, account, quotes, spots)
-        if (symbols or metals) and not available:
+        updated, available = update_quotes(db, account, quotes, spots, crypto)
+        if (symbols or metals or ids) and not available:
             raise HTTPException(502, "Market quotes or exchange rates are temporarily unavailable. Previous values were kept.")
         db.commit()
-        unavailable = {row["symbol"] for row in updated if row.get("pricing") in {"market", "metal"}
+        unavailable = {row["symbol"] for row in updated if row.get("pricing") in {"market", "metal", "crypto"}
                        and row["id"] not in available}
         return {**position_totals(account, updated), "unavailable": sorted(unavailable)}

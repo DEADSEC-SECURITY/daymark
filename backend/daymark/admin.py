@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from .db import InstanceSecret
+from .asset_prices import ASSET_KEY_FIELDS
 from .email_delivery import (
     SMTP_CONFIG, EmailUnavailable, SmtpConfig, email_sender, email_transport, save_smtp, saved_smtp, verify_smtp,
 )
@@ -36,7 +37,8 @@ async def bounded_json(request, limit, too_long, invalid):
 
 
 PROVIDER_FIELDS = {"plaid": dict(zip(("clientId", "secret"), PLAID_FIELDS)),
-                   "email": dict(zip(("apiKey", "senderEmail"), BREVO_FIELDS))}
+                   "email": dict(zip(("apiKey", "senderEmail"), BREVO_FIELDS)),
+                   **{provider: {"apiKey": field} for provider, field in ASSET_KEY_FIELDS.items()}}
 
 
 async def read_settings_payload(request, error):

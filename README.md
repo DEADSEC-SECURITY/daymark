@@ -151,6 +151,18 @@ Get a [Finnhub API key](https://finnhub.io/register) and save it from **Admin �
 
 In a manual investment account, select **Add holding → Gold or silver coin**. Search the [Bullion Price Check catalog](https://bullionpricecheck.com/developers/) or enter a coin's gross weight in grams or troy ounces and its purity as a percentage. Daymark multiplies the fine metal content by the [Gold API](https://gold-api.com/docs) EUR spot price. The original holding value and optional cost basis are in EUR. Other account currencies use Daymark's dated ECB conversion for account totals. **Dealer prices** shows recent U.S. asking prices per coin separately. Both services work without API keys. Use **Refresh quotes** to update the valuation, or run the existing Celery worker and scheduler for automatic refreshes. If a quote is unavailable, Daymark keeps the last recorded value. Use **Manual value** for a collectible valuation that includes a premium.
 
+In **Add holding → Manual value**, choose **Trading card**, **Watch**, **Crypto**, **Motorcycle**, **RV**, or **Real estate**. Each type accepts a manual value with the relevant details. Crypto is also available in a manual crypto wallet. Optional lookup keys can be set under **Admin → API keys** or through the server environment.
+
+| Provider | Environment variable | What Daymark uses |
+| --- | --- | --- |
+| [CoinGecko Demo](https://support.coingecko.com/articles/9471335603-user-guide-how-to-sign-up-for-coingecko-demo-api-and-generate-an-api-key) | `DAYMARK_COINGECKO_API_KEY` | EUR prices by CoinGecko ID such as `bitcoin`. Enable **Use automatic EUR quotes** to refresh net worth. |
+| [MarketCheck](https://docs.marketcheck.com/docs/get-started/api/introduction) | `DAYMARK_MARKETCHECK_API_KEY` | U.S. motorcycle and RV dealer asking-price ranges by make, model, year, and optional mileage. |
+| [RentCast](https://developers.rentcast.io/reference/value-estimate) | `DAYMARK_RENTCAST_API_KEY` | An estimate and comparable range for a U.S. property address. The address is sent only when you request the estimate. |
+| [WatchCharts](https://watchcharts.com/api) | `DAYMARK_WATCHCHARTS_API_KEY` | An appraisal for a used watch with box and papers. Enter brand and reference or a WatchCharts UUID. |
+| [PriceCharting](https://www.pricecharting.com/api-documentation) | `DAYMARK_PRICECHARTING_API_KEY` | A price-guide estimate for a specific trading card product ID and grade. |
+
+Only add WatchCharts and PriceCharting keys if the provider license covers your installation and its users. Non-crypto lookups appear alongside your recorded value. They do not automatically change net worth. Real estate outside the U.S. uses manual valuations.
+
 ### Vehicles
 
 Use **Accounts → Add account → Car** to record a vehicle and a dated value in its original currency. The vehicle appears in net worth and has its own valuation history. Link an existing loan to see equity when both use the same currency.

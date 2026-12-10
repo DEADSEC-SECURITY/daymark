@@ -2,12 +2,14 @@ import { Component, ElementRef, Injector, afterNextRender, computed, effect, inj
 import { dateLabel, formatDecimal, money, type Account } from './finance';
 import { Icon } from './icon';
 import { FormSelect } from './form-select';
+import { FormSwitch } from './form-switch';
 import { CurrencyReadout } from './currency-readout';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
 import { dateKey, errorText, WorkflowResource } from './workflow-tools';
 
-type AssetType = 'equity' | 'commodity' | 'custom' | 'coin';
+type TrackedKind = 'trading_card' | 'watch' | 'crypto' | 'motorcycle' | 'rv' | 'real_estate';
+type AssetType = 'equity' | 'commodity' | 'custom' | 'coin' | TrackedKind;
 type Pricing = 'market' | 'manual' | 'metal';
 type Metal = 'gold' | 'silver';
 
@@ -22,21 +24,49 @@ interface DealerOffers {
   offers: {dealer: string; price: string; checkedAt: string}[];
 }
 
+interface AssetField { name: string; label: string; placeholder?: string; max?: number; min?: number }
+const VEHICLE_FIELDS: AssetField[] = [
+  {name: 'brand', label: 'Make'}, {name: 'model', label: 'Model'},
+  {name: 'year', label: 'Model year', min: 1900, max: 2100},
+  {name: 'mileage', label: 'Mileage (mi)', min: 0, max: 2000000},
+];
+const TRACKED_ASSETS: Record<TrackedKind, {label: string; provider: string; fields: AssetField[]}> = {
+  trading_card: {label: 'Trading card', provider: 'PriceCharting',
+    fields: [{name: 'reference', label: 'PriceCharting product ID', placeholder: 'Optional for manual tracking'}]},
+  watch: {label: 'Watch', provider: 'WatchCharts', fields: [
+    {name: 'brand', label: 'Brand'}, {name: 'reference', label: 'Reference number or WatchCharts UUID'},
+  ]},
+  crypto: {label: 'Crypto', provider: 'CoinGecko',
+    fields: [{name: 'reference', label: 'CoinGecko asset ID', placeholder: 'e.g. bitcoin or ethereum'}]},
+  motorcycle: {label: 'Motorcycle', provider: 'MarketCheck', fields: VEHICLE_FIELDS},
+  rv: {label: 'RV', provider: 'MarketCheck', fields: VEHICLE_FIELDS},
+  real_estate: {label: 'Real estate', provider: 'RentCast',
+    fields: [{name: 'address', label: 'Property address', placeholder: 'Street, city, state, postal code'}]},
+};
+interface AssetEstimate {
+  source: string; amount: string; currency: string; label: string; asOf: string;
+  low: string | null; high: string | null; count: number | null; match: string | null;
+}
+
 interface Position {
   id: string; symbol: string; description: string; currency: string; quantity: string;
   quote: string; costBasis: string | null; marketValue: string; unrealizedPnl: string | null;
   originalValue?: {amount: string; currency: string; recordedAt: string; rateDate: string | null};
-  pricing: Pricing; assetType: AssetType; valuationDate: string; marketUnit?: string; fxRateDate?: string;
+  pricing: Pricing | 'crypto'; assetType: AssetType; valuationDate: string; marketUnit?: string; fxRateDate?: string;
   coin?: CoinDetails;
+  asset?: {kind: TrackedKind} & Record<string, string | number | boolean>;
 }
 
 interface Match { symbol: string; name: string; currency: string; kind: 'equity'; exchange: string }
-interface Holdings { currency: string; marketConfigured: boolean; cashBalance: number; holdingsValue: number; holdings: Position[] }
+interface Holdings {
+  currency: string; marketConfigured: boolean; cashBalance: number; holdingsValue: number; holdings: Position[];
+  assetProviders: Partial<Record<TrackedKind, boolean>>;
+}
 interface Draft { id: string; position?: Position }
 
 @Component({
   selector: 'daymark-manual-holdings',
-  imports: [Icon, Modal, FormSelect],
+  imports: [Icon, Modal, FormSelect, FormSwitch],
   templateUrl: './manual-holdings.html',
   styleUrl: './manual-holdings.css',
 })
@@ -51,6 +81,18 @@ export class ManualHoldings {
   readonly draft = signal<Draft | null>(null);
   readonly remove = signal<Position | null>(null);
   readonly pricing = signal<Pricing>('manual');
+  readonly assetKind = signal<TrackedKind | 'custom'>('custom');
+  readonly trackedAssets = TRACKED_ASSETS;
+  readonly assetKinds = Object.keys(TRACKED_ASSETS) as TrackedKind[];
+  readonly selectedAsset = computed(() => {
+    const kind = this.assetKind();
+    return kind === 'custom' ? null : TRACKED_ASSETS[kind];
+  });
+  readonly assetConfigured = computed(() => this.resource.data()?.assetProviders?.[this.assetKind() as TrackedKind] === true);
+  readonly autoCrypto = signal(false);
+  readonly estimate = signal<AssetEstimate | null>(null);
+  readonly estimating = signal(false);
+  readonly estimateError = signal('');
   readonly results = signal<Match[]>([]);
   readonly choice = signal<Match | null>(null);
   readonly coinResults = signal<CoinMatch[]>([]);
@@ -68,6 +110,7 @@ export class ManualHoldings {
     && (this.resource.data()?.holdings.some(row => row.pricing === 'market' && row.assetType === 'equity'
       && (row.currency === 'USD' || row.marketUnit === 'USD')) ?? false));
   readonly hasCoinHoldings = computed(() => this.resource.data()?.holdings.some(row => row.pricing === 'metal') ?? false);
+  readonly hasCryptoHoldings = computed(() => this.resource.data()?.holdings.some(row => row.pricing === 'crypto') ?? false);
   readonly sourceCurrencies = computed(() => [...new Set([
     this.account().currency ?? 'USD', ...(this.store.currencyDisplay()?.supported ?? ['EUR', 'USD']),
   ])].sort());
@@ -80,6 +123,7 @@ export class ManualHoldings {
   readonly decimal = formatDecimal;
   readonly money = money;
   private request = 0;
+  private estimateRequest = 0;
 
   constructor() {
     effect(() => {
@@ -117,8 +161,12 @@ export class ManualHoldings {
   open(position?: Position): void {
     this.resource.error.set('');
     this.clearSearch();
+    this.resetEstimate();
     this.draft.set({id: position?.id ?? crypto.randomUUID(), position});
-    this.pricing.set(position?.pricing ?? (this.canPriceDraft() ? 'market' : 'manual'));
+    this.assetKind.set(position?.asset?.kind ?? (this.account().isCrypto ? 'crypto' : 'custom'));
+    this.autoCrypto.set(position?.pricing === 'crypto');
+    this.pricing.set(this.account().isCrypto || position?.pricing === 'crypto' ? 'manual'
+      : position?.pricing ?? (this.canPriceDraft() ? 'market' : 'manual'));
     this.selectedCoin.set(position?.coin?.slug ? {
       slug: position.coin.slug, name: position.coin.name ?? position.description,
       metal: position.coin.metal, fineOunces: position.coin.fineOunces,
@@ -130,13 +178,58 @@ export class ManualHoldings {
 
   close(): void {
     this.draft.set(null);
+    this.resetEstimate();
     this.clearSearch();
   }
 
   setPricing(pricing: Pricing): void {
     if (pricing === this.pricing()) return;
     this.clearSearch();
+    this.resetEstimate();
     this.pricing.set(pricing);
+  }
+
+  setAssetKind(kind: string): void {
+    this.assetKind.set(kind as TrackedKind | 'custom');
+    this.autoCrypto.set(false);
+    this.resetEstimate();
+  }
+
+  resetEstimate(): void {
+    this.estimateRequest++;
+    this.estimate.set(null);
+    this.estimateError.set('');
+    this.estimating.set(false);
+  }
+
+  private assetInput(fields: FormData, kind: TrackedKind) {
+    const details: Record<string, string | number | boolean> = {kind, auto_price: this.autoCrypto()};
+    for (const field of TRACKED_ASSETS[kind].fields) {
+      const value = String(fields.get(field.name) ?? '').trim();
+      if (value) details[field.name] = field.min === undefined ? value : Number(value);
+    }
+    for (const name of ['country', 'grade', 'notes']) {
+      const value = String(fields.get(name) ?? '').trim();
+      if (value) details[name] = value;
+    }
+    return details;
+  }
+
+  async previewAsset(form: HTMLFormElement): Promise<void> {
+    const kind = this.assetKind();
+    if (kind === 'custom' || !this.assetConfigured() || this.estimating()) return;
+    this.resetEstimate();
+    const request = this.estimateRequest;
+    this.estimating.set(true);
+    try {
+      const estimate = await this.store.api.profile<AssetEstimate>(this.store.activeId(), 'POST',
+        this.path() + '/asset-price', this.assetInput(new FormData(form), kind));
+      if (request === this.estimateRequest) this.estimate.set(estimate);
+    } catch (error) {
+      if (request === this.estimateRequest) this.estimateError.set(errorText(error));
+    } finally {
+      if (request === this.estimateRequest) this.estimating.set(false);
+    }
   }
 
   selectAsset(match: Match, quantity: HTMLInputElement): void {
@@ -234,8 +327,11 @@ export class ManualHoldings {
     const match = this.choice();
     const market = this.pricing() === 'market';
     const metal = this.pricing() === 'metal';
+    const kind = this.assetKind();
     if (!draft || this.resource.saving() || (market && (!this.canPriceDraft() || !match))) return;
     const fields = new FormData(form);
+    const asset = !market && !metal && kind !== 'custom' ? this.assetInput(fields, kind) : null;
+    const quoted = market || metal || asset?.['auto_price'] === true;
     const selected = this.selectedCoin();
     const coin = metal ? selected ? {catalog_slug: selected.slug} : {
       metal: fields.get('metal'), weight: fields.get('weight'), unit: fields.get('weight_unit'), purity: fields.get('purity'),
@@ -244,11 +340,11 @@ export class ManualHoldings {
       name: market ? match?.name : selected && metal ? selected.name : fields.get('name'),
       quantity: fields.get('quantity'),
       cost_basis: fields.get('basis') || null,
-      unit_price: market || metal ? null : fields.get('price'),
-      unit_currency: market || metal ? null : fields.get('unit_currency'),
+      unit_price: quoted ? null : fields.get('price'),
+      unit_currency: quoted ? null : fields.get('unit_currency'),
       market_symbol: market ? match?.symbol : null,
-      asset_type: metal ? 'coin' : market ? match?.kind : 'custom',
-      coin,
+      asset_type: metal ? 'coin' : market ? match?.kind : kind,
+      coin, asset,
     }, draft.position ? 'Holding updated.' : 'Holding added.');
     if (saved) {
       this.close();

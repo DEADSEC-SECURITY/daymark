@@ -13,6 +13,7 @@ from .notifications import deliver_notifications
 from .plaid import Plaid
 from .push import deliver_push
 from .receipt_storage import ReceiptStorage, clean_receipt_objects
+from .runtime_integrations import provider_value
 
 settings = get_settings()
 factory = session_factory(settings.database_url)
@@ -40,7 +41,8 @@ def sync(item_id):
 def refresh_market_quotes():
     with factory() as db:
         key = finnhub_key(db, settings)
-    refresh_scheduled_quotes(factory, key)
+        crypto_key = provider_value(db, settings, "coingecko_api_key")
+    refresh_scheduled_quotes(factory, key, crypto_key)
 
 
 @celery.task(name="daymark.deliver_notifications")

@@ -70,6 +70,11 @@ class Settings(BaseSettings):
     push_contact_email: str | None = None
     finnhub_api_key: SecretStr | None = None
     carapi_api_key: SecretStr | None = None
+    coingecko_api_key: SecretStr | None = None
+    marketcheck_api_key: SecretStr | None = None
+    rentcast_api_key: SecretStr | None = None
+    watchcharts_api_key: SecretStr | None = None
+    pricecharting_api_key: SecretStr | None = None
     vehicle_vin_lookup: bool = True
     vehicle_plate_lookup: bool = False
     vehicle_estimates: bool = True

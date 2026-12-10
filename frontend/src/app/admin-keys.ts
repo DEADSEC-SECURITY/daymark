@@ -306,6 +306,34 @@ export default class AdminKeysPage {
           saved: 'CarAPI.dev key saved.', canReset: settings?.vehicles?.keySource === 'daymark',
         },
       },
+      ...[
+        {id: 'coingecko', name: 'CoinGecko', use: 'Crypto quotes',
+         about: 'Updates the EUR value of manual crypto holdings when automatic quotes are enabled.',
+         saveHint: 'Use a CoinGecko Demo API key.'},
+        {id: 'marketcheck', name: 'MarketCheck', use: 'Motorcycle and RV prices',
+         about: 'Looks up U.S. dealer asking prices for the selected model and year.',
+         saveHint: 'Use a key with access to motorcycle and RV inventory statistics.'},
+        {id: 'rentcast', name: 'RentCast', use: 'Real estate estimates',
+         about: 'Provides U.S. home value estimates and comparable sale listings.',
+         saveHint: 'Use a key with access to the RentCast property valuation endpoint.'},
+        {id: 'watchcharts', name: 'WatchCharts', use: 'Watch prices',
+         about: 'Looks up used watch estimates by brand and reference.',
+         saveHint: 'Use a key for a license that permits your installation’s use and sharing.'},
+        {id: 'pricecharting', name: 'PriceCharting', use: 'Trading card prices',
+         about: 'Looks up estimates for an exact card and grade.',
+         saveHint: 'Use a key for a license that permits your installation’s use and sharing.'},
+      ].map(provider => ({
+        ...provider, icon: 'trending-up' as const,
+        source: settings?.integrations?.assetPrices?.[provider.id] ?? null,
+        env: [`DAYMARK_${provider.id.toUpperCase()}_API_KEY`],
+        missing: 'Manual asset values are available.',
+        manage: {
+          endpoint: '/api/admin/integrations/' + provider.id,
+          saveHint: provider.saveHint, saved: provider.name + ' key saved.',
+          canReset: settings?.integrations?.assetPrices?.[provider.id] === 'daymark',
+          resetField: 'useServerSettings' as const,
+        },
+      })),
     ];
   });
 }
