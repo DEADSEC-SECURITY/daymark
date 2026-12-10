@@ -1,4 +1,6 @@
 from functools import lru_cache
+from ipaddress import ip_address
+import re
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -7,6 +9,34 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 PLAID_COUNTRIES = frozenset("US CA GB ES NL FR IE DE IT PL DK NO SE EE LT LV PT BE AT FI".split())
+SMTP_SECURITY = ("starttls", "tls", "none")
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def smtp_problem(host, port, security, username, password, sender):
+    """Return why an SMTP configuration is unusable, or None. Shared by the environment and the Admin page."""
+    if bool(host) != bool(sender):
+        return "Set the SMTP host and sender address together."
+    if bool(username) != bool(password):
+        return "Set the SMTP username and password together."
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        return "The SMTP port must be between 1 and 65535."
+    if security not in SMTP_SECURITY:
+        return "Choose STARTTLS, TLS, or no encryption for SMTP."
+    if host:
+        try:
+            ip_address(host)
+        except ValueError:
+            if len(host) > 253 or not re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?", host):
+                return "Enter a valid SMTP host."
+        if len(sender) > 320 or not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+", sender):
+            return "Enter a valid sender email address."
+        if security == "none" and host.lower() not in LOOPBACK_HOSTS:
+            return "SMTP without encryption is only allowed for a loopback host."
+    for value, limit in ((username, 320), (password, 1024)):
+        if value and (len(value) > limit or any(ord(character) < 32 or ord(character) == 127 for character in value)):
+            return "Enter a valid SMTP username and password."
+    return None
 
 
 class Settings(BaseSettings):
@@ -29,6 +59,12 @@ class Settings(BaseSettings):
     broker_url: SecretStr | None = None
     brevo_api_key: SecretStr | None = None
     brevo_sender_email: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_sender_email: str | None = None
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
     push_private_key: SecretStr | None = None
     push_contact_email: str | None = None
     finnhub_api_key: SecretStr | None = None
@@ -58,6 +94,11 @@ class Settings(BaseSettings):
             raise ValueError("Plaid webhooks need a public HTTPS origin")
         if bool(self.push_private_key) != bool(self.push_contact_email):
             raise ValueError("Set both DAYMARK_PUSH_PRIVATE_KEY and DAYMARK_PUSH_CONTACT_EMAIL to enable push notifications")
+        smtp = smtp_problem(self.smtp_host, self.smtp_port, self.smtp_security, self.smtp_username,
+                            self.smtp_password.get_secret_value() if self.smtp_password else None,
+                            self.smtp_sender_email)
+        if smtp:
+            raise ValueError("DAYMARK_SMTP_* settings: " + smtp)
         if issuer.scheme != "https" and not (issuer.scheme == "http" and issuer.hostname in {"localhost", "127.0.0.1"}):
             raise ValueError("The OIDC issuer needs HTTPS outside loopback")
         if issuer.username or issuer.query or issuer.fragment:
@@ -79,10 +120,6 @@ class Settings(BaseSettings):
     @property
     def secure_cookie(self):
         return self.origin.startswith("https://")
-
-    @property
-    def notification_email_available(self):
-        return bool(self.broker_url and self.brevo_api_key and self.brevo_sender_email)
 
     @property
     def plaid_webhook_url(self):

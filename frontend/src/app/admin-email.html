@@ -1,0 +1,126 @@
+@let current = email();
+<section class="panel settings-card admin-card" aria-labelledby="admin-email-title">
+  <header class="admin-head">
+    <span class="admin-symbol" aria-hidden="true"><svg lucideIcon="mail"></svg></span>
+    <div>
+      <h2 id="admin-email-title">Email</h2>
+      <p class="secondary">Daymark emails the weekly digest and time-sensitive alerts to people who turn them on in Settings.</p>
+    </div>
+    <span class="pill" [class.done]="!!current.source" [class.notice]="!current.source">{{ current.source ? 'Connected' : 'Not set up' }}</span>
+  </header>
+  <dl class="admin-facts">
+    <div>
+      <dt>Configuration</dt>
+      <dd>
+        @switch (current.source) {
+          @case ('daymark') {
+            <strong>Saved in Daymark</strong>
+            <small>Encrypted in the database. The API and worker pick it up without a restart.</small>
+          }
+          @case ('server') {
+            <strong>Server environment</strong>
+            <small>Set with the <code>DAYMARK_SMTP_*</code> variables. Settings saved here take precedence.</small>
+          }
+          @case ('brevo') {
+            <strong>Brevo</strong>
+            <small>Set with <code>DAYMARK_BREVO_API_KEY</code>. SMTP settings saved here take precedence.</small>
+          }
+          @default {
+            <strong>None yet</strong>
+            <small>People can’t turn on email reminders until a mail server is set up.</small>
+          }
+        }
+      </dd>
+    </div>
+    @if (server()) {
+      <div>
+        <dt>Server</dt>
+        <dd>
+          <strong>{{ server() }}</strong>
+          <small>{{ current.username ? 'Signs in as ' + current.username : 'No sign-in' }}</small>
+        </dd>
+      </div>
+    }
+    @if (current.sender) {
+      <div>
+        <dt>Sender</dt>
+        <dd><strong>{{ current.sender }}</strong></dd>
+      </div>
+    }
+    @if (current.security; as security) {
+      <div>
+        <dt>Security</dt>
+        <dd><strong>{{ securityLabels[security] }}</strong></dd>
+      </div>
+    }
+  </dl>
+  @if (!current.workerAvailable) {
+    <p class="secondary admin-note">Email is sent by the background worker. Set <code>DAYMARK_BROKER_URL</code> and run the Celery worker and scheduler to deliver digests and alerts.</p>
+  }
+  @switch (mode()) {
+    @case ('edit') {
+      <form #form class="admin-key" data-defer-pwa-update (submit)="$event.preventDefault(); save(form, password)">
+        <div class="admin-fields">
+          <label class="workflow-field admin-wide">SMTP host
+            <input #host name="host" required maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false"
+              placeholder="smtp.example.com" [value]="current.host ?? ''" [disabled]="pending() !== null">
+          </label>
+          <label class="workflow-field">Port
+            <input name="port" type="number" required min="1" max="65535" inputmode="numeric"
+              [value]="current.port ?? 587" [disabled]="pending() !== null">
+          </label>
+          <label class="workflow-field">Security
+            <daymark-select>
+              <select name="security" [disabled]="pending() !== null">
+                @for (option of securityOptions; track option[0]) {
+                  <option [value]="option[0]" [selected]="option[0] === (current.security ?? 'starttls')">{{ option[1] }}</option>
+                }
+              </select>
+            </daymark-select>
+          </label>
+          <label class="workflow-field">Username
+            <input name="username" maxlength="320" autocomplete="off" autocapitalize="none" spellcheck="false"
+              [value]="current.username ?? ''" [disabled]="pending() !== null">
+            <small>Leave empty if the server needs no sign-in.</small>
+          </label>
+          <label class="workflow-field">Password
+            <input #password type="password" maxlength="1024" autocomplete="new-password" spellcheck="false"
+              [disabled]="pending() !== null">
+            @if (keepsPassword()) { <small>Leave empty to keep the saved password for this host and username.</small> }
+          </label>
+          <label class="workflow-field admin-wide">Sender address
+            <input name="sender" type="email" required maxlength="320" autocomplete="off" spellcheck="false"
+              placeholder="daymark@example.com" [value]="current.sender ?? ''" [disabled]="pending() !== null">
+            <small>Daymark connects and signs in to the server before saving. No message is sent.</small>
+          </label>
+        </div>
+        <div class="admin-actions">
+          <button class="button primary" type="submit" [disabled]="pending() !== null">{{ pending() === 'save' ? 'Checking server…' : 'Save settings' }}</button>
+          <button class="button" type="button" [disabled]="pending() !== null" (click)="show('view')">Cancel</button>
+        </div>
+      </form>
+    }
+    @case ('remove') {
+      <div class="admin-actions" role="group" aria-label="Remove saved email settings">
+        <span class="secondary admin-note admin-wide">Remove the saved settings? Daymark goes back to the server environment.</span>
+        <button class="button danger" type="button" [disabled]="pending() !== null" (click)="remove()">{{ pending() === 'remove' ? 'Removing…' : 'Remove' }}</button>
+        <button class="button" type="button" [disabled]="pending() !== null" (click)="show('view')">Keep</button>
+      </div>
+    }
+    @default {
+      <div class="admin-actions">
+        @if (current.source) {
+          <button class="button" type="button" [disabled]="pending() !== null" (click)="test()">{{ pending() === 'test' ? 'Sending…' : 'Send test email' }}</button>
+          <button class="text-action" type="button" [disabled]="pending() !== null" (click)="show('edit')">Replace settings</button>
+        } @else {
+          <button class="button primary" type="button" (click)="show('edit')">Set up email</button>
+        }
+        @if (current.source === 'daymark') {
+          <button class="text-action danger-action" type="button" [disabled]="pending() !== null" (click)="show('remove')">Remove saved settings</button>
+        }
+      </div>
+    }
+  }
+  @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
+  @if (notice()) { <p class="status-note" role="status">{{ notice() }}</p> }
+</section>

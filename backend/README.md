@@ -27,7 +27,15 @@ Set `DAYMARK_PLAID_COUNTRY_CODES` to a JSON array of the regions enabled for you
 
 ## Notifications
 
-**Settings → Notifications** shows due debts, pending reimbursements, upcoming recurring charges, return deadlines, expiring warranties, and reconnect requests. To enable optional email, set `DAYMARK_BREVO_API_KEY` and `DAYMARK_BREVO_SENDER_EMAIL` on the API and Celery worker, with a verified sender in Brevo. Run one Celery Beat scheduler. The profile owner must opt in with a verified OIDC email. Emails contain reminder counts and a link to Daymark. [Brevo transactional email](https://developers.brevo.com/reference/send-transac-email)
+**Settings → Notifications** shows due debts, pending reimbursements, upcoming recurring charges, return deadlines, expiring warranties, and reconnect requests. Optional email needs a mail service, `DAYMARK_BROKER_URL`, a Celery worker, and one Celery Beat scheduler. The worker sends it hourly. The profile owner must opt in with a verified OIDC email. Emails contain reminder counts and a link to Daymark.
+
+Daymark uses the first mail service configured, in this order:
+
+1. SMTP settings a site administrator saves in **Admin → Email**. They are encrypted in the `instance_secrets` table, and the API and worker read them without restarting.
+2. SMTP from the environment. Set `DAYMARK_SMTP_HOST` and `DAYMARK_SMTP_SENDER_EMAIL` on the API and worker. `DAYMARK_SMTP_PORT` defaults to `587` and `DAYMARK_SMTP_SECURITY` to `starttls`. Use `tls` for a TLS-only port such as 465. `none` is accepted only for `localhost`, `127.0.0.1`, or `::1`. Set `DAYMARK_SMTP_USERNAME` and `DAYMARK_SMTP_PASSWORD` together, or leave both unset for a server that needs no sign-in.
+3. Brevo's HTTP API. Set `DAYMARK_BREVO_API_KEY` and `DAYMARK_BREVO_SENDER_EMAIL`, with a verified sender in Brevo. [Brevo transactional email](https://developers.brevo.com/reference/send-transac-email)
+
+Daymark verifies the SMTP server certificate against the system trust store and waits up to 10 seconds for the server. **Send test email** in **Admin → Email** sends a short message from the API process to the administrator's own sign-in address.
 
 To enable browser notifications, set `DAYMARK_PUSH_PRIVATE_KEY` and `DAYMARK_PUSH_CONTACT_EMAIL` on the API and worker. From `backend/`, generate a dedicated key with the command below and store the output with your deployment secrets. The user enables notifications per device. A compatible browser, a service worker, and a secure origin are required. iOS users open the installed PWA to subscribe. Device notifications have a generic reminder message. [Angular push notifications](https://angular.dev/ecosystem/service-workers/push-notifications) · [Apple Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)
 
