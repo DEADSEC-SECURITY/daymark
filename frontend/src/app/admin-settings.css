@@ -1,18 +1,29 @@
-.admin-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; gap: var(--panel-gap); }
-.admin-column { display: grid; gap: var(--panel-gap); min-width: 0; }
-:host(daymark-admin-email) { display: block; min-width: 0; }
+/* Shared by the Admin page and its sections, so the cards match. */
+:host(:not(li)) { display: block; min-width: 0; }
+.admin-page { max-width: 860px; }
 .admin-card { display: grid; gap: 16px; padding-bottom: clamp(16px, 1.8vw, 24px); container-type: inline-size; }
-.admin-unavailable { max-width: 640px; }
 
-.admin-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 6px 12px; }
-.admin-head p { margin-top: 2px; font-size: .87rem; }
-.admin-head .pill { margin-top: 1px; }
+.admin-intro { display: grid; gap: 2px; }
+.admin-intro p { font-size: .87rem; }
+.admin-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .admin-symbol { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--teal-soft); color: var(--teal-dark); }
 
-.admin-facts { margin: 0; }
+.admin-keys > li { display: grid; gap: 14px; padding-block: 18px; border-top: 1px solid var(--line); }
+.admin-keys > li:last-child { padding-bottom: 2px; }
+.key-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px 14px; }
+.key-text { display: grid; gap: 3px; min-width: 0; }
+.key-text h3 { font-size: 1rem; font-weight: 620; letter-spacing: 0; }
+.key-text p { font-size: .87rem; }
+.key-text strong { color: var(--ink); font-weight: 560; }
+/* Lines up with the row's text, past the 40px symbol and its 14px gap. */
+.key-detail { margin-inline-start: 54px; }
+
+.admin-facts { margin-block: 0; }
 .admin-facts > div { display: grid; grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) auto; align-items: baseline; gap: 2px 16px;
   padding-block: 14px; border-top: 1px solid var(--line); }
 .admin-facts > div:last-child { border-bottom: 1px solid var(--line); }
+/* A key row already ends in a divider. */
+.admin-facts.key-detail > div:last-child { padding-bottom: 0; border-bottom: 0; }
 .admin-facts dt { color: var(--muted); font-size: .87rem; }
 .admin-facts dd { display: grid; gap: 2px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .admin-facts strong { font-weight: 620; font-variant-numeric: tabular-nums; }
@@ -28,15 +39,15 @@
 .admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .admin-actions :is(.button, .text-action) { min-height: 44px; }
 .admin-actions .button svg, .admin-actions .text-action svg { width: 16px; height: 16px; }
-.admin-card :is(.status-note, .form-error) { margin: 0; }
+.admin-card :is(.status-note, .form-error) { margin-block: 0; }
 
-@container workspace (max-width: 800px) {
-  .admin-layout { grid-template-columns: minmax(0, 1fr); }
+@container (max-width: 620px) {
+  .key-actions { grid-column: 2; }
 }
 
 @container (max-width: 460px) {
-  .admin-head { grid-template-columns: auto minmax(0, 1fr); }
-  .admin-head .pill { grid-column: 2; justify-self: start; }
+  .key-actions { grid-column: 1 / -1; }
+  .key-detail { margin-inline-start: 0; }
   .admin-facts > div { grid-template-columns: minmax(0, 1fr) auto; }
   .admin-facts dt { grid-column: 1 / -1; }
   .admin-fields { grid-template-columns: minmax(0, 1fr); }

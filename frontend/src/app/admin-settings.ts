@@ -1,108 +1,39 @@
-import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { AdminEmail, AdminEmailCard } from './admin-email';
-import { dateLabel, formatPrice } from './finance';
-import { Icon } from './icon';
-import { LiveApi } from './live-api';
+import { Component, inject } from '@angular/core';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { AdminData } from './admin-data';
 import { PageTitle } from './ui';
-import { errorText } from './workflow-tools';
-
-interface AdminSettings {
-  finnhubSource: 'daymark' | 'server' | null;
-  authentikAdminUrl: string;
-  email: AdminEmail;
-}
-
-interface FinnhubCheck {
-  symbol: string;
-  quote: {price: string; date: string} | null;
-  companyName: string | null;
-}
 
 @Component({
   selector: 'daymark-admin-settings',
-  imports: [AdminEmailCard, Icon, PageTitle],
-  templateUrl: './admin-settings.html',
+  imports: [PageTitle, RouterLink, RouterLinkActive, RouterOutlet],
+  providers: [AdminData],
   styleUrl: './admin-settings.css',
+  template: `
+    <daymark-page-title title="Admin" context="Settings for everyone who signs in to this Daymark installation" />
+    <nav class="settings-nav" aria-label="Admin sections">
+      @for (section of sections; track section.path) {
+        <a [routerLink]="section.path" routerLinkActive="active" ariaCurrentWhenActive="page">{{ section.label }}</a>
+      }
+    </nav>
+    @if (data.settings()) {
+      <router-outlet />
+    } @else if (data.error()) {
+      <section class="panel settings-card admin-card admin-page">
+        <p class="form-error" role="alert">{{ data.error() }}</p>
+        <div class="admin-actions"><button type="button" class="button" (click)="data.load()">Try again</button></div>
+      </section>
+    } @else {
+      <p class="secondary" role="status">Loading admin settings…</p>
+    }
+  `,
 })
 export default class AdminSettingsPage {
-  private readonly api = inject(LiveApi);
-  private readonly keyField = viewChild<ElementRef<HTMLInputElement>>('key');
-  readonly settings = signal<AdminSettings | null>(null);
-  readonly loadError = signal('');
-  readonly pending = signal<'save' | 'test' | null>(null);
-  readonly replacing = signal(false);
-  readonly result = signal<FinnhubCheck | null>(null);
-  readonly error = signal('');
-  readonly notice = signal('');
-  readonly dateLabel = dateLabel;
-  readonly price = formatPrice;
-
-  readonly identityHost = computed(() => {
-    try {
-      return new URL(this.settings()?.authentikAdminUrl ?? '').host;
-    } catch {
-      return '';
-    }
-  });
-  readonly plaid = computed(() => {
-    const session = this.api.session();
-    return {configured: session?.plaidConfigured === true, production: session?.plaidEnvironment === 'production'};
-  });
+  readonly data = inject(AdminData);
+  readonly sections = [
+    {path: 'api-keys', label: 'API keys'}, {path: 'email', label: 'Email'}, {path: 'users', label: 'Users'},
+  ];
 
   constructor() {
-    effect(() => {
-      if (this.replacing()) this.keyField()?.nativeElement.focus();
-    });
-    void this.load();
-  }
-
-  async load(): Promise<void> {
-    this.loadError.set('');
-    try {
-      this.settings.set(await this.api.request<AdminSettings>('GET', '/api/admin/settings'));
-    } catch (error) {
-      this.loadError.set(errorText(error));
-    }
-  }
-
-  startReplace(): void {
-    this.error.set('');
-    this.notice.set('');
-    this.replacing.set(true);
-  }
-
-  async save(field: HTMLInputElement): Promise<void> {
-    if (this.pending() || !field.value.trim()) return;
-    const apiKey = field.value.trim();
-    this.pending.set('save');
-    this.notice.set('');
-    this.error.set('');
-    this.result.set(null);
-    try {
-      await this.api.request('PUT', '/api/admin/finnhub', {apiKey});
-      this.settings.update(settings => settings ? {...settings, finnhubSource: 'daymark'} : settings);
-      this.replacing.set(false);
-      this.notice.set('Key saved. Finnhub returned a live quote.');
-    } catch (error) {
-      this.error.set(errorText(error));
-    } finally {
-      field.value = '';
-      this.pending.set(null);
-    }
-  }
-
-  async test(): Promise<void> {
-    if (this.pending()) return;
-    this.pending.set('test');
-    this.notice.set('');
-    this.error.set('');
-    this.result.set(null);
-    try {
-      this.result.set(await this.api.request<FinnhubCheck>('POST', '/api/admin/finnhub/test'));
-    } catch (error) {
-      this.error.set(errorText(error));
-    } finally {
-      this.pending.set(null);
-    }
+    void this.data.load();
   }
 }

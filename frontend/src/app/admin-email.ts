@@ -1,34 +1,21 @@
-import { Component, ElementRef, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { AdminData, EmailSecurity as Security } from './admin-data';
 import { FormSelect } from './form-select';
-import { Icon } from './icon';
 import { LiveApi } from './live-api';
 import { errorText } from './workflow-tools';
 
-type Security = 'starttls' | 'tls' | 'none';
-
-export interface AdminEmail {
-  source: 'daymark' | 'server' | 'brevo' | null;
-  host: string | null;
-  port: number | null;
-  username: string | null;
-  sender: string | null;
-  security: Security | null;
-  hasPassword: boolean;
-  workerAvailable: boolean;
-}
-
-// The Email card on the Admin page. It shares the page's stylesheet so the card matches its siblings.
 @Component({
   selector: 'daymark-admin-email',
-  imports: [FormSelect, Icon],
+  imports: [FormSelect],
   templateUrl: './admin-email.html',
   styleUrl: './admin-settings.css',
 })
-export class AdminEmailCard {
+export default class AdminEmailPage {
   private readonly api = inject(LiveApi);
+  private readonly data = inject(AdminData);
   private readonly hostField = viewChild<ElementRef<HTMLInputElement>>('host');
-  readonly email = input.required<AdminEmail>();
-  readonly changed = output<void>();
+  // The Admin page mounts its sections only after the settings load.
+  readonly email = computed(() => this.data.settings()!.email);
   readonly mode = signal<'view' | 'edit' | 'remove'>('view');
   readonly pending = signal<'save' | 'test' | 'remove' | null>(null);
   readonly error = signal('');
@@ -90,7 +77,7 @@ export class AdminEmailCard {
     try {
       await request();
       this.notice.set(done);
-      if (reload) this.changed.emit();
+      if (reload) await this.data.load();
       return true;
     } catch (error) {
       this.error.set(errorText(error));
