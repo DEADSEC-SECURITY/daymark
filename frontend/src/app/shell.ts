@@ -36,6 +36,7 @@ export class Shell {
     { route: '/recurring', label: 'Recurring', icon: 'calendar' },
     { route: '/budget', label: 'Budget', icon: 'piggy-bank' },
     { route: '/reports', label: 'Reports', icon: 'reports' },
+    { route: '/taxes', label: 'Taxes', icon: 'landmark' },
     { route: '/goals', label: 'Goals', icon: 'goal' },
     { route: '/debts', label: 'Debts', icon: 'hand-coins' },
     { route: '/warranties', label: 'Warranties', icon: 'shield-check' },
@@ -44,7 +45,7 @@ export class Shell {
     { route: '/admin', label: 'Admin', icon: 'lock-keyhole' },
   ] as const).filter(item => item.route === '/admin'
     ? this.store.api.session()?.admin === true
-    : this.store.isOwner() || item.route !== '/review' && item.route !== '/debts' && item.route !== '/warranties'));
+    : this.store.isOwner() || !['/review', '/taxes', '/debts', '/warranties'].includes(item.route)));
 
   constructor() {
     effect(() => {

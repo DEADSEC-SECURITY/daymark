@@ -1907,6 +1907,11 @@ async def test_ibkr_sync_imports_two_accounts_without_exposing_token(runtime, mo
             <Trades>
               <Trade symbol="EXAMPLE" currency="USD" tradeID="15" buySell="SELL" levelOfDetail="EXECUTION"
                 tradeDate="20261105" quantity="-2" tradePrice="10.00" netCash="19.00" fifoPnlRealized="4.00"/>
+              <Lot symbol="EXAMPLE" currency="USD" levelOfDetail="CLOSED_LOT" tradeDate="20261105" quantity="-1"
+                openDateTime="2026-03-02, 10:15:00" holdingPeriodDateTime="20260115;101500" fifoPnlRealized="1.00"/>
+              <Lot symbol="EXAMPLE" currency="USD" levelOfDetail="CLOSED_LOT" tradeDate="20261105" quantity="1"
+                openDateTime="20250110;093000" holdingPeriodDateTime="" fifoPnlRealized="3.00"/>
+              <Order symbol="EXAMPLE" currency="USD" buySell="SELL" quantity="-2"/>
               <Trade symbol="EXAMPLE" currency="USD" levelOfDetail="SYMBOL_SUMMARY"/>
             </Trades>
           </FlexStatement>
@@ -1962,8 +1967,12 @@ async def test_ibkr_sync_imports_two_accounts_without_exposing_token(runtime, mo
             "quote": "12.00", "marketValue": "15.00", "costBasis": "10.00", "unrealizedPnl": "5.00",
         }]
         assert [(trade["symbol"], trade["realizedPnl"]) for trade in detail["trades"]] == [("EXAMPLE", "4.00")]
+        # Closed lots say when the shares were bought. A wash sale's holding period date wins over the open date.
+        lots = [{"opened": "2025-01-10", "quantity": "1", "realizedPnl": "3.00"},
+                {"opened": "2026-01-15", "quantity": "1", "realizedPnl": "1.00"}]
+        assert detail["trades"][0]["lots"] == lots
         research = (await client.get(endpoints["Research"])).json()
-        assert research["holdings"] == []
+        assert research["holdings"] == [] and "lots" not in research["trades"][0]
         assert [(trade["symbol"], trade["currency"]) for trade in research["trades"]] == [("SAMPLE", "EUR")]
         assert (await client.get(endpoints["Research"], params={"offset": 1})).json()["trades"] == []
         portfolio_url = profile + "/investments"
@@ -1995,11 +2004,14 @@ async def test_ibkr_sync_imports_two_accounts_without_exposing_token(runtime, mo
         assert (await client.post(profile + "/sync", headers=owner[1])).json() == {"queued": 1}
         assert (await client.get(endpoints["Individual"])).json() == {**detail, "reportIssue": "trades"}
         statement.find("./Trades/Trade").set("tradePrice", "11.00")
+        # A later report without Closed Lots keeps the purchase dates already read.
+        for row in statement.findall("./Trades/Lot"):
+            statement.find("Trades").remove(row)
         ElementTree.SubElement(statement, "OpenPositions")
         assert (await client.post(profile + "/sync", headers=owner[1])).json() == {"queued": 1}
         updated = (await client.get(endpoints["Individual"])).json()
         assert updated["holdings"] == [] and updated["reportIssue"] is None
-        assert [(trade["id"], trade["price"]) for trade in updated["trades"]] == [("15", "11.00")]
+        assert [(trade["id"], trade["price"], trade["lots"]) for trade in updated["trades"]] == [("15", "11.00", lots)]
         with factory() as db:
             item = db.get(BankItem, connection["id"])
             assert token not in item.token_ciphertext
@@ -4114,6 +4126,261 @@ async def test_notification_email_is_sent_by_saved_smtp_then_server_smtp_then_br
     deliver_notifications(factory, server.model_copy(update={"broker_url": None}))
     assert len(mail.messages) == 2 and len(posts) == 1
 
+
+
+def test_tax_year_follows_each_places_start_day():
+    from daymark.db import TaxPlace
+    from daymark.taxes import first_tax_year, income_type, tax_year
+
+    assert tax_year(TaxPlace(year_start="01-01"), 2025) == (date(2025, 1, 1), date(2025, 12, 31))
+    assert tax_year(TaxPlace(year_start="04-06"), 2027) == (date(2027, 4, 6), date(2028, 4, 5))
+    assert income_type(None, "Paychecks", "Renamed") == "employment" and income_type(None, None, "Rendas") == "rental"
+    assert income_type(None, None, "Consulting") == "other" and income_type("dividends", "Paychecks", "Rendas") == "dividends"
+    # A hint matches the start of a word, never the middle of another one.
+    assert [income_type(None, None, name) for name in ("Current account interest", "Parent support", "Apprenticeship")] == [
+        "interest", "other", "other"]
+    assert income_type(None, None, "Flat rental") == "rental" and income_type(None, None, "Juros") == "interest"
+    # A record from before a place's start day belongs to the tax year that began the year before.
+    uk, us = TaxPlace(year_start="04-06"), TaxPlace(year_start="01-01")
+    assert first_tax_year([us, uk], date(2024, 2, 10)) == 2023 and first_tax_year([us, uk], date(2024, 4, 6)) == 2024
+    assert first_tax_year([us], date(2024, 2, 10)) == 2024 == first_tax_year([], date(2024, 2, 10))
+    assert first_tax_year([uk], None) is None
+
+
+@pytest.mark.asyncio
+async def test_tax_places_total_income_and_realized_results_in_their_own_currency(runtime, monkeypatch):
+    from decimal import Decimal
+
+    from daymark import fx
+    from daymark.db import InvestmentSnapshot, InvestmentTrade, TaxRule
+
+    settings, factory = runtime
+    owner, viewer, stranger = [login(runtime, name) for name in ("tax-owner", "tax-viewer", "tax-stranger")]
+    rated = [date(2025, 3, 10), date(2025, 4, 1), date(2025, 5, 2), date(2025, 6, 2), date(2025, 7, 1)]
+    table = fx.ReferenceRates({day: {"EUR": Decimal(1), "USD": Decimal("1.25")} for day in rated})
+    monkeypatch.setattr(fx, "reference_rates", lambda today: table)
+    ids = {}
+    with factory.begin() as db:
+        bank = BankItem(profile_id=owner[2], environment="sandbox", provider_id="tax-bank", institution="Synthetic Bank",
+                        token_ciphertext="fixture-data")
+        broker = BankItem(profile_id=owner[2], environment="ibkr", provider_id="tax-broker", institution="Sample Broker",
+                          token_ciphertext="fixture-data")
+        db.add_all([bank, broker])
+        db.flush()
+        for key, item, kind, currency, country in (("us", bank, "checking", "USD", "US"), ("pt", bank, "checking", "EUR", "PT"),
+                                                   ("broker", broker, "investment", "USD", None)):
+            account = Account(profile_id=owner[2], item_id=item.id, provider_id=key, name=key, kind=kind,
+                              currency=currency, balance=0, country=country)
+            db.add(account)
+            db.flush()
+            ids[key] = account.id
+        categories = {row.automatic_key: row.id for row in db.scalars(select(Category).where(
+            Category.profile_id == owner[2], Category.automatic_key.in_(("Paychecks", "Interest", "Groceries"))))}
+        rental = Category(profile_id=owner[2], name="Rental income", kind="income")
+        db.add(rental)
+        db.flush()
+        ids["rental"] = rental.id
+        for key, account, day, amount, currency, category, pending in (
+            ("pay", "us", rated[0], 500000, "USD", categories["Paychecks"], False),
+            ("earlier", "us", date(2024, 12, 31), 400000, "USD", categories["Paychecks"], False),
+            ("pending", "us", rated[0], 300000, "USD", categories["Paychecks"], True),
+            ("interest", "pt", rated[3], 1000, "EUR", categories["Interest"], False),
+            ("unrated", "pt", date(2025, 9, 1), 700, "EUR", categories["Interest"], False),
+            ("rent", "us", rated[4], 80000, "EUR", rental.id, False),
+            ("deposit", "us", rated[1], 2500, "USD", None, False),
+            ("refund", "us", rated[1], 1500, "USD", categories["Groceries"], False),
+        ):
+            row = Transaction(profile_id=owner[2], account_id=ids[account], item_id=bank.id, provider_id=key, date=day,
+                              merchant=key, description=key, amount=amount, currency=currency, pending=pending,
+                              category_id=category)
+            db.add(row)
+            db.flush()
+            ids[key] = row.id
+        for key, day, side, result in (("gain", rated[1], "SELL", "100.00"), ("loss", rated[2], "SELL", "-40.00"),
+                                       ("open", rated[1], "BUY", "0"), ("unknown", rated[2], "SELL", None)):
+            # The broker's closed lot dates the gain. The loss has no purchase on record.
+            lots = {"lots": [{"opened": "2023-01-05", "quantity": "10", "realizedPnl": result}]} if key == "gain" else {}
+            db.add(InvestmentTrade(profile_id=owner[2], account_id=ids["broker"], provider_id=key, date=day, details={
+                "id": key, "symbol": "SAMPLE", "description": "Sample Fund", "currency": "USD", "side": side,
+                "quantity": "10", "price": "12", "netCash": None, "realizedPnl": result, "statementDate": "2025-12-31",
+                **lots}))
+        db.add(InvestmentSnapshot(profile_id=owner[2], account_id=ids["broker"], trades_through=date(2025, 6, 30)))
+
+    profile = f"/api/profiles/{owner[2]}"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.get(profile + "/taxes?year=2025")).json() == {"year": 2025, "firstYear": 2024, "places": []}
+        places = {}
+        for country, currency, scope in (("US", "USD", "worldwide"), ("PT", "EUR", "source")):
+            created = await client.post(profile + "/tax-places", headers=owner[1],
+                                        json={"country": country, "currency": currency, "scope": scope})
+            assert created.status_code == 201 and created.json()["yearStart"] == "01-01"
+            places[country] = created.json()["id"]
+        place = {"country": "US", "currency": "USD", "scope": "source"}
+        assert (await client.post(profile + "/tax-places", headers=owner[1], json=place)).status_code == 409
+        for change in ({"country": "GB", "currency": "XXX"}, {"country": "GB", "year_start": "02-30"}, {"country": "gb"}):
+            assert (await client.post(profile + "/tax-places", headers=owner[1], json={**place, **change})).status_code == 422
+
+        async def totals():
+            data = (await client.get(profile + "/taxes?year=2025")).json()
+            return {row["country"]: row for row in data["places"]}
+
+        report = await totals()
+        us, pt = report["US"], report["PT"]
+        assert (us["start"], us["end"], us["currency"]) == ("2025-01-01", "2025-12-31", "USD")
+        # The worldwide place converts euro income at each date's rate and leaves out the line with no rate.
+        assert us["income"]["total"] == 500000 + 1250 + 100000
+        assert [(group["type"], group["total"]) for group in us["income"]["types"]] == [
+            ("employment", 500000), ("interest", 1250), ("rental", 100000)]
+        assert us["income"]["types"][0]["categories"] == [
+            {"id": categories["Paychecks"], "name": "Paychecks", "total": 500000, "count": 1}]
+        assert us["gains"] == {"gains": 10000, "losses": -4000, "net": 6000, "trades": 2, "estimated": False, "accounts": [
+            {"id": ids["broker"], "name": "broker", "gains": 10000, "losses": -4000, "net": 6000, "trades": 2, "estimated": False}],
+            # Held for more than a year, so long-term in the United States. The loss could not be dated.
+            "terms": {"long": 10000, "short": 0, "unknownGains": 0, "unknownLosses": -4000, "unknownTrades": 1,
+                      "moreThanYears": 1}}
+        assert us["gaps"] == {"unassignedAccounts": [], "uncategorized": {"count": 1, "total": 2500}, "missingRates": 1,
+                              "unreportedSales": 1, "tradesThrough": [
+                                  {"id": ids["broker"], "name": "broker", "through": "2025-06-30"}]}
+        # The local-only place counts the Portuguese account and flags the account with no country.
+        assert pt["income"]["total"] == 1700 and pt["gains"]["trades"] == 0 and pt["gains"]["terms"] is None
+        assert pt["gaps"]["unassignedAccounts"] == [{"id": ids["broker"], "name": "broker"}]
+        assert pt["gaps"]["uncategorized"] == {"count": 0, "total": 0} and pt["gaps"]["tradesThrough"] == []
+
+        # The 2025 standard deduction covers this investment income until the owner adds their wages.
+        assert us["estimate"]["covered"] == {"kinds": ["interest", "dividends", "rental", "gains"], "total": 107250}
+        assert [(way["id"], way["total"]) for way in us["estimate"]["scenarios"]] == [("low", 0), ("high", 0)]
+        # A non-resident pays Portugal's flat rate: 17.00 of interest at 28%.
+        assert pt["estimate"]["scenarios"] == [{"id": "flat", "label": "Flat rates (taxas especiais)", "total": 476, "lines": [
+            {"label": "Interest, dividends and gains at 28%", "base": 1700, "tax": 476}]}]
+        answers = f"{profile}/tax-places/{places['US']}/estimate?year=2025"
+        for wrong in ({"status": "widowed"}, {"other_income": -1}, {"other_income": True}, {"residence": "resident"}):
+            assert (await client.put(answers, headers=owner[1], json={"answers": wrong})).status_code == 422
+        assert (await client.put(answers, headers=owner[1], json={"answers": {"other_income": 9000000}})).status_code == 204
+        assert (await client.put(answers, headers=owner[1], json={"answers": {"status": "joint"}})).status_code == 204
+        # Joint filers with 90,000 of wages are in the 12% bracket: 1,012.50 x 12%. The long-term gain, less the loss
+        # wherever it falls, is taxed at 0%.
+        estimated = (await totals())["US"]["estimate"]
+        assert [(way["id"], way["total"]) for way in estimated["scenarios"]] == [("low", 12150), ("high", 12150)]
+        assert [(field["id"], field["value"], field["answered"]) for field in estimated["inputs"]] == [
+            ("status", "joint", True), ("other_income", 9000000, True)]
+        # A country without rates still gets its totals, and has no questions to answer.
+        denmark = (await client.post(profile + "/tax-places", headers=owner[1],
+                                     json={"country": "DK", "currency": "DKK", "scope": "worldwide"})).json()["id"]
+        assert (await totals())["DK"]["estimate"] == {"available": False, "reason": "country"}
+        assert (await client.put(f"{profile}/tax-places/{denmark}/estimate?year=2025", headers=owner[1],
+                                 json={"answers": {}})).status_code == 404
+        # Editing a place keeps its answers. Another country asks other questions, so moving the place there clears them.
+        home = {"country": "US", "currency": "USD", "scope": "worldwide"}
+        for change, kept in (({}, True), ({"country": "CA", "currency": "CAD"}, None), ({}, False)):
+            assert (await client.put(f"{profile}/tax-places/{places['US']}", headers=owner[1],
+                                     json={**home, **change})).status_code == 200
+            if kept is not None:
+                assert (await totals())["US"]["estimate"]["inputs"][0]["answered"] is kept
+        assert (await client.delete(f"{profile}/tax-places/{denmark}", headers=owner[1])).status_code == 204
+
+        async def rule(country, subject, key, included, status=204):
+            response = await client.put(f"{profile}/tax-places/{places[country]}/rules", headers=owner[1],
+                                        json={"subject": subject, "subject_id": key, "included": included})
+            assert response.status_code == status
+
+        await rule("PT", "category", ids["rental"], True)
+        await rule("PT", "account", ids["broker"], True)
+        await rule("US", "transaction", ids["pay"], False)
+        await rule("US", "account", str(uuid4()), True, 404)
+        report = await totals()
+        assert report["PT"]["income"]["total"] == 1700 + 80000
+        assert report["PT"]["gains"] == {"gains": 8000, "losses": -3200, "net": 4800, "trades": 2, "estimated": True, "accounts": [
+            {"id": ids["broker"], "name": "broker", "gains": 8000, "losses": -3200, "net": 4800, "trades": 2, "estimated": True}],
+            "terms": None}
+        assert report["PT"]["gaps"]["unassignedAccounts"] == [] and report["PT"]["gaps"]["unreportedSales"] == 1
+        assert report["US"]["income"]["total"] == 1250 + 100000 and report["US"]["income"]["leftOut"] == 1
+        left_out = (await client.get(f"{profile}/taxes/{places['US']}/items?year=2025&included=false")).json()["items"]
+        assert [(row["id"], row["decidedBy"]) for row in left_out] == [(ids["pay"], "transaction")]
+
+        listed = (await client.get(profile + "/tax-places")).json()
+        assert [row["country"] for row in listed["places"]] == ["US", "PT"] and "EUR" in listed["currencies"]
+        assert sorted((row["subject"], row["included"]) for row in listed["rules"]) == [("account", True), ("category", True)]
+        paychecks = (await client.get(f"{profile}/taxes/{places['US']}/items?year=2025&category={categories['Paychecks']}")).json()
+        assert paychecks["currency"] == "USD" and not paychecks["truncated"]
+        assert [(row["id"], row["amount"], row["included"], row["decidedBy"], row["rule"]) for row in paychecks["items"]] == [
+            (ids["pay"], 500000, False, "transaction", False)]
+        trades = (await client.get(f"{profile}/taxes/{places['PT']}/items?year=2025&section=gains")).json()["items"]
+        assert [(row["id"], row["original"], row["currency"], row["amount"], row["detail"]) for row in trades] == [
+            ("gain", 10000, "USD", 8000, "Sell 10"), ("loss", -4000, "USD", -3200, "Sell 10")]
+        # Every place shows when a sale's shares were bought. Only a place with a long-term rule names the term.
+        assert [(row["acquired"], row["matchedBy"], row.get("term")) for row in trades] == [
+            (["2023-01-05", "2023-01-05"], "broker", None), (None, None, None)]
+        dated = (await client.get(f"{profile}/taxes/{places['US']}/items?year=2025&section=gains")).json()["items"]
+        assert [(row["id"], row["term"], row.get("longTerm")) for row in dated] == [("gain", "long", 10000), ("loss", "unknown", None)]
+        deposits = (await client.get(f"{profile}/taxes/{places['US']}/items?year=2025&section=uncategorized")).json()["items"]
+        assert [row["id"] for row in deposits] == [ids["deposit"]]
+
+        # The owner's choice of income type wins over the type picked from the category's name.
+        kinds = {row["categoryId"]: (row["chosen"], row["automatic"]) for row in listed["incomeTypes"]}
+        assert kinds[ids["rental"]] == (None, "rental") and kinds[categories["Paychecks"]] == (None, "employment")
+        assert categories["Groceries"] not in kinds
+
+        async def kind(category, value, status=204):
+            response = await client.put(f"{profile}/categories/{category}/tax-type", headers=owner[1], json={"type": value})
+            assert response.status_code == status
+
+        await kind(ids["rental"], "other")
+        await kind(ids["rental"], "wages", 422)
+        await kind(categories["Groceries"], "other", 404)
+        assert [(group["type"], group["total"]) for group in (await totals())["US"]["income"]["types"]] == [
+            ("interest", 1250), ("other", 100000)]
+        chosen = {row["categoryId"]: (row["chosen"], row["automatic"])
+                  for row in (await client.get(profile + "/tax-places")).json()["incomeTypes"]}
+        assert chosen[ids["rental"]] == ("other", "rental")
+        await kind(ids["rental"], None)
+        assert (await totals())["US"]["income"]["types"][-1]["type"] == "rental"
+
+        await rule("US", "transaction", ids["pay"], None)
+        assert (await totals())["US"]["income"]["total"] == 500000 + 1250 + 100000
+        country = await client.put(f"{profile}/accounts/{ids['broker']}/country", headers=owner[1], json={"country": "PT"})
+        assert country.status_code == 200 and country.json()["country"] == "PT"
+        assert (await client.put(f"{profile}/accounts/{ids['broker']}/country", headers=owner[1],
+                                 json={"country": "Portugal"})).status_code == 422
+
+        exported = await client.get(f"{profile}/taxes/{places['PT']}/export.csv?year=2025")
+        assert exported.headers["content-disposition"] == 'attachment; filename="daymark-taxes-PT-2025.csv"'
+        lines = list(csv.reader(StringIO(exported.text)))
+        assert lines[0][-4:] == ["Amount (EUR)", "Estimated", "Acquired", "Holding period"] and len(lines) == 6
+        assert lines[1][:2] == ["Income", "Interest"]
+        assert lines[-2][1:3] + lines[-2][-2:] == ["Gain", "2025-04-01", "2023-01-05", ""]
+        assert lines[-1] == ["Realized gains and losses", "Loss", "2025-05-02", "SAMPLE · Sell 10", "broker", "", "-40.00",
+                             "USD", "-32.00", "Yes", "", ""]
+
+        updated = await client.put(f"{profile}/tax-places/{places['PT']}", headers=owner[1],
+                                   json={"country": "PT", "currency": "EUR", "scope": "source", "year_start": "07-01"})
+        assert updated.json()["yearStart"] == "07-01"
+        shifted = (await totals())["PT"]
+        assert (shifted["start"], shifted["end"], shifted["income"]["total"]) == ("2025-07-01", "2026-06-30", 80700)
+
+        assert (await client.post(profile + "/viewers", headers=owner[1],
+                                  json={"email": "tax-viewer@example.test"})).status_code == 201
+        use_identity(client, viewer)
+        assert (await client.get(profile + "/taxes?year=2025")).status_code == 403
+        assert (await client.get(profile + "/tax-places")).status_code == 403
+        assert (await client.delete(f"{profile}/tax-places/{places['PT']}", headers=viewer[1])).status_code == 403
+        assert (await client.put(answers, headers=viewer[1], json={"answers": {"status": "single"}})).status_code == 403
+        use_identity(client, stranger)
+        assert (await client.get(f"{profile}/taxes/{places['US']}/export.csv?year=2025")).status_code == 404
+        use_identity(client, owner)
+        # Deleting a category ends the tax choice made for it.
+        async def category_choices():
+            rules = (await client.get(profile + "/tax-places")).json()["rules"]
+            return [row["subjectId"] for row in rules if row["subject"] == "category"]
+
+        assert await category_choices() == [ids["rental"]]
+        assert (await client.delete(f"{profile}/categories/{ids['rental']}?replacement={categories['Interest']}",
+                                    headers=owner[1])).status_code == 204
+        assert await category_choices() == []
+        assert (await client.delete(f"{profile}/tax-places/{places['PT']}", headers=owner[1])).status_code == 204
+        assert (await client.get(f"{profile}/taxes/{places['PT']}/items?year=2025")).status_code == 404
+    with factory() as db:
+        assert db.scalars(select(TaxRule)).all() == []
 
 
 @pytest.mark.asyncio

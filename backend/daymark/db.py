@@ -166,6 +166,8 @@ class Account(Base):
     provider_minimum: Mapped[int | None] = mapped_column(BigInteger)
     payoff_planned: Mapped[int | None] = mapped_column(BigInteger)
     payoff_excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Where the account is held. Tax places that report local items only use it to decide what they include.
+    country: Mapped[str | None] = mapped_column(String(2))
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "item_id"], ["bank_items.profile_id", "bank_items.id"], ondelete="CASCADE"),
         UniqueConstraint("item_id", "provider_id"),
@@ -293,6 +295,8 @@ class Category(Base):
     group: Mapped[bool] = mapped_column(Boolean, default=False)
     tone: Mapped[str] = mapped_column(String(16), default="stone")
     icon: Mapped[str | None] = mapped_column(String(40))
+    # The kind of income an income category holds on the Taxes page. Empty means Daymark picks one from the name.
+    tax_type: Mapped[str | None] = mapped_column(String(12))
     position: Mapped[int] = mapped_column(default=0)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
@@ -717,6 +721,37 @@ class SavedReport(Base):
     profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(100))
     configuration: Mapped[dict] = mapped_column(JSON)
+
+
+class TaxPlace(Base):
+    """A country the profile owner reports to, with its own currency, tax year, and reach."""
+    __tablename__ = "tax_places"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
+    country: Mapped[str] = mapped_column(String(2))
+    currency: Mapped[str] = mapped_column(String(3))
+    # "worldwide" reports everything. "source" reports only accounts held in this country.
+    scope: Mapped[str] = mapped_column(String(12))
+    # First day of the tax year as MM-DD.
+    year_start: Mapped[str] = mapped_column(String(5), default="01-01", server_default="01-01")
+    # The owner's answers to the questions the country's tax estimate asks, such as filing status.
+    estimate_answers: Mapped[dict | None] = mapped_column(JSON)
+    __table_args__ = (
+        UniqueConstraint("profile_id", "country"),
+        CheckConstraint("scope IN ('worldwide', 'source')", name="ck_tax_places_scope"),
+    )
+
+
+class TaxRule(Base):
+    """An owner's choice to always count or never count one account, category, or transaction in a tax place."""
+    __tablename__ = "tax_rules"
+    place_id: Mapped[str] = mapped_column(ForeignKey("tax_places.id", ondelete="CASCADE"), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(12), primary_key=True)
+    subject_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    included: Mapped[bool] = mapped_column(Boolean)
+    __table_args__ = (
+        CheckConstraint("subject IN ('account', 'category', 'transaction')", name="ck_tax_rules_subject"),
+    )
 
 
 def session_factory(url):

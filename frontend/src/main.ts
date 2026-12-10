@@ -37,6 +37,7 @@ bootstrapApplication(Daymark, {
           { path: 'cash-flow', title: 'Cash flow · Daymark', data: {cashFlow: true}, loadComponent: () => import('./app/reports') },
           { path: 'budget', title: 'Budget · Daymark', loadComponent: () => import('./app/planning') },
           { path: 'reports', title: 'Reports · Daymark', loadComponent: () => import('./app/reports') },
+          { path: 'taxes', title: 'Taxes · Daymark', loadComponent: () => import('./app/taxes') },
           { path: 'recurring', title: 'Recurring · Daymark', loadComponent: () => import('./app/recurring') },
           { path: 'review', title: 'Transaction review · Daymark', loadComponent: () => import('./app/review') },
           { path: 'goals', title: 'Savings goals · Daymark', loadComponent: () => import('./app/goals') },
@@ -44,12 +45,14 @@ bootstrapApplication(Daymark, {
           { path: 'debts', title: 'Debts · Daymark', loadComponent: () => import('./app/debts') },
           { path: 'warranties', title: 'Warranties · Daymark', loadComponent: () => import('./app/warranties') },
           { path: 'settings', loadComponent: () => import('./app/settings'), children: [
+            { path: 'general', title: 'General · Daymark settings', loadComponent: () => import('./app/general-settings') },
             { path: 'categories', title: 'Categories · Daymark settings', loadComponent: () => import('./app/category-settings') },
             { path: 'data', title: 'Data · Daymark settings', loadComponent: () => import('./app/data-settings') },
+            { path: 'taxes', title: 'Taxes · Daymark settings', loadComponent: () => import('./app/tax-settings') },
             { path: 'notifications', title: 'Notifications · Daymark settings', loadComponent: () => import('./app/notification-settings') },
             { path: 'api', title: 'API · Daymark settings', data: {integration: 'api'}, loadComponent: () => import('./app/integration-settings') },
             { path: 'mcp', title: 'MCP · Daymark settings', data: {integration: 'mcp'}, loadComponent: () => import('./app/integration-settings') },
-            { path: '', pathMatch: 'full', redirectTo: 'categories' },
+            { path: '', pathMatch: 'full', redirectTo: 'general' },
           ] },
           { path: 'categories', pathMatch: 'full', redirectTo: 'settings/categories' },
           { path: 'admin', canActivate: [() =>

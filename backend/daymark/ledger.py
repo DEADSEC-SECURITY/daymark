@@ -419,6 +419,7 @@ def account_json(account, item):
             "balance": account.balance, "currency": account.currency, "isCreditCard": is_credit_card(account),
             "isCrypto": account.provider_subtype in {"crypto exchange", "non-custodial wallet"},
             "isManual": item.environment == MANUAL_SOURCE, "archived": account.archived_at is not None,
+            "country": account.country,
             **({"hasInvestmentFeed": True} if item.environment == "ibkr" or (
                 item.environment == MANUAL_SOURCE and account.kind == "investment"
                 and account.provider_subtype != "non-custodial wallet"

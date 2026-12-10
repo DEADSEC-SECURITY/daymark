@@ -6,30 +6,30 @@ import { PreviewStore } from './preview-store';
   selector: 'daymark-data-settings',
   imports: [MonarchImport],
   template: `
-    <section class="panel settings-card settings-data" aria-labelledby="settings-data">
-      <header class="panel-heading settings-heading">
-        <div>
-          <h2 id="settings-data">Import history</h2>
-          @if (!store.live) { <p class="secondary">Import history is available in a connected Daymark installation.</p> }
-          @else if (store.profile().accounts.length) { <p class="secondary">Import CSV history or transactions from a bank or credit-card OFX statement.</p> }
-          @else { <p class="secondary">Connect an account before importing history.</p> }
+    <div class="settings-stack settings-narrow">
+      <section class="panel settings-card" aria-labelledby="settings-data">
+        <header class="panel-heading settings-heading"><h2 id="settings-data">Import and export</h2></header>
+        <div class="settings-row">
+          <span><strong>Import history</strong>
+            @if (!store.live) { <small>Import history is available in a connected Daymark installation.</small> }
+            @else if (store.profile().accounts.length) { <small>Add past transactions from a CSV file or a bank or credit-card OFX statement.</small> }
+            @else { <small>Connect an account before importing history.</small> }
+          </span>
+          @if (store.live) {
+            <button class="button primary" type="button" [disabled]="!store.profile().accounts.length"
+              (click)="importProfile.set(store.activeId())">Import file</button>
+          }
         </div>
-        @if (store.live) {
-          <button class="button primary" type="button" [disabled]="!store.profile().accounts.length"
-            (click)="importProfile.set(store.activeId())">Import file</button>
+        @if (importNote()?.profile === store.activeId()) { <p class="status-note" role="status">{{ importNote()?.message }}</p> }
+        @if (store.live && store.isOwner()) {
+          <div class="settings-row">
+            <span><strong>Export transactions</strong>
+              <small>Download the whole ledger as a CSV file, in its original currencies.</small></span>
+            <a class="button" [href]="'/api/profiles/' + store.activeId() + '/export/transactions.csv'" download>Download CSV</a>
+          </div>
         }
-      </header>
-      @if (importNote()?.profile === store.activeId()) { <p class="status-note" role="status">{{ importNote()?.message }}</p> }
-    </section>
-    @if (store.live && store.isOwner()) {
-      <section class="panel settings-card" aria-labelledby="settings-export">
-        <header class="panel-heading settings-heading">
-          <div><h2 id="settings-export">Export transactions</h2>
-            <p class="secondary">Download the ledger in its original currencies.</p></div>
-          <a class="button" [href]="'/api/profiles/' + store.activeId() + '/export/transactions.csv'" download>Download CSV</a>
-        </header>
       </section>
-    }
+    </div>
     @if (importProfile() === store.activeId()) {
       <daymark-monarch-import (closed)="importProfile.set(null)" (imported)="imported($event)" />
     }

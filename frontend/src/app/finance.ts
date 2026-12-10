@@ -43,6 +43,8 @@ export interface Account {
   isManual?: boolean;
   archived?: boolean;
   hasInvestmentFeed?: boolean;
+  /** Two-letter country where the account is held. Tax places use it. */
+  country?: string | null;
   balance: number | null;
   currency?: string;
   displayValue?: DisplayValue | null;
