@@ -32,6 +32,7 @@
           <small>{{ position.pricing === 'market' ? position.symbol + ' · ' : '' }}{{ decimal(position.quantity) }}
             {{ position.coin ? (position.quantity === '1' ? 'coin' : 'coins') : position.quantity === '1' ? 'unit' : 'units' }}
             @if (position.asset; as details) { · {{ trackedAssets[details.kind].label }} }
+            @if (position.assetType === 'physical') { · Physical asset }
             · {{ position.coin ? 'Metal value' : position.fxRateDate ? 'USD quote converted to EUR' : position.pricing === 'market' || position.pricing === 'crypto' ? 'Market quote' : 'Manual value' }}
             · {{ date(position.valuationDate, true) }}
             @if (position.originalValue; as original) {
@@ -195,6 +196,7 @@
             <label class="workflow-field">Asset type
               <daymark-select><select #assetType (change)="setAssetKind(assetType.value)">
                 <option value="custom" [selected]="assetKind() === 'custom'">Custom asset</option>
+                <option value="physical" [selected]="assetKind() === 'physical'">Physical asset</option>
                 @for (kind of assetKinds; track kind) {
                   <option [value]="kind" [selected]="assetKind() === kind">{{ trackedAssets[kind].label }}</option>
                 }

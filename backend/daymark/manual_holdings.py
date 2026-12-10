@@ -48,7 +48,7 @@ class HoldingInput(BaseModel):
     unit_price: Decimal | None = Field(default=None, ge=0, le=1_000_000_000, decimal_places=8)
     unit_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     market_symbol: str | None = Field(default=None, pattern=f"^{SYMBOL}$")
-    asset_type: Literal["equity", "commodity", "custom", "coin"] | AssetKind = "custom"
+    asset_type: Literal["equity", "commodity", "custom", "physical", "coin"] | AssetKind = "custom"
     coin: CoinInput | None = None
     asset: AssetDetails | None = None
 
@@ -71,7 +71,7 @@ class HoldingInput(BaseModel):
         elif self.coin is not None or self.asset_type == "coin":
             raise ValueError("Specify a gold or silver coin.")
         elif self.market_symbol:
-            if self.unit_price is not None or self.unit_currency is not None or self.asset_type == "custom":
+            if self.unit_price is not None or self.unit_currency is not None or self.asset_type not in {"equity", "commodity"}:
                 raise ValueError("Choose a listed security or commodity for market pricing.")
         elif self.unit_price is None or not self.name.strip():
             raise ValueError("Enter an asset name and a value per unit.")
@@ -170,9 +170,12 @@ def with_account_value(row, conversion):
     return {**row, "accountValue": {**value, "rateDate": value["rateDate"].isoformat()}}
 
 
+def holding_value(row):
+    return row["accountValue"]["amount"] if "accountValue" in row else minor_value(row["marketValue"])
+
+
 def holdings_value(holdings):
-    return sum(row["accountValue"]["amount"] if "accountValue" in row else minor_value(row["marketValue"])
-               for row in holdings)
+    return sum(holding_value(row) for row in holdings)
 
 
 def position_totals(account, holdings):
