@@ -327,7 +327,7 @@
                     <th role="rowheader" scope="row">
                       <span class="account-name"><strong>{{ row.label || 'No description' }}</strong>
                         <small class="secondary">{{ date(row.date, true) }} · {{ row.account }}@if (row.detail) { · {{ row.detail }} }</small>
-                        @if (view.section === 'gains') { <small class="secondary">{{ bought(row) }}</small> }
+                        @if (view.section === 'gains') { <small class="secondary">{{ bought(row, list.currency) }}</small> }
                         @if (reason(row, current); as why) { <small class="secondary">{{ why }}</small> }
                       </span>
                     </th>

@@ -62,6 +62,8 @@ export interface TaxItem {
   estimated: boolean; rule?: boolean | null;
   /** For a sale: the first and last day its shares were bought, and whether the broker or Daymark matched them. */
   acquired?: [string, string] | null; matchedBy?: 'broker' | 'fifo' | null; term?: GainTerm;
+  /** The long- and short-term parts of the amount, when the place taxes them apart and the split is known. */
+  longTerm?: number; shortTerm?: number;
 }
 export interface TaxItems { currency: string; truncated: boolean; items: TaxItem[]; }
 

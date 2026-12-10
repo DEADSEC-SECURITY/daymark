@@ -126,11 +126,14 @@ export default class Taxes {
   }
 
   /** When a sale's shares were bought, and how the place's holding rule counts it. */
-  bought(row: TaxItem): string {
+  bought(row: TaxItem, code: string): string {
     if (!row.acquired) return 'No purchase date on record';
     const [first, last] = row.acquired;
+    // A sale that is part long-term and part short-term shows each part, because they can cancel in the total.
+    const parts = row.term === 'mixed' && row.longTerm != null && row.shortTerm != null
+      ? money(row.longTerm, true, code) + ' long-term, ' + money(row.shortTerm, true, code) + ' short-term' : '';
     return ['Bought ' + dateLabel(first, true) + (last === first ? '' : ' to ' + dateLabel(last, true)),
-      termLabels[row.term ?? 'unknown'], row.matchedBy === 'fifo' ? 'first in, first out' : '',
+      parts || termLabels[row.term ?? 'unknown'], row.matchedBy === 'fifo' ? 'first in, first out' : '',
     ].filter(Boolean).join(' · ');
   }
 

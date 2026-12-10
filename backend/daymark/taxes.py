@@ -147,12 +147,16 @@ def entries(place, window, ledger, trades, fifo, accounts, rules, conversion):
     start, end = window
     long_rule = term_rule(place, start.year)
 
-    def entry(section, kind, key, day, label, account_id, original, currency, choice, **extra):
+    def minor(original, currency, day):
+        """An amount in the place's minor units, or None without an exchange rate for that day."""
         converted = conversion.value(original, currency, day)
-        amount = None if converted is None else int(converted[0].quantize(1, rounding=ROUND_HALF_UP))
+        return None if converted is None else int(converted[0].quantize(1, rounding=ROUND_HALF_UP))
+
+    def entry(section, kind, key, day, label, account_id, original, currency, choice, **extra):
         return {"section": section, "type": kind, "id": key, "date": day, "label": label, "accountId": account_id,
                 "account": accounts[account_id].nickname or accounts[account_id].name, "original": original,
-                "currency": currency, "amount": amount, "included": choice[0], "decidedBy": choice[1],
+                "currency": currency, "amount": minor(original, currency, day), "included": choice[0],
+                "decidedBy": choice[1],
                 "estimated": section == "gains" and currency != place.currency, **extra}
 
     for row in ledger:
@@ -174,23 +178,29 @@ def entries(place, window, ledger, trades, fifo, accounts, rules, conversion):
         if not start <= trade.date <= end or trade.account_id not in accounts:
             continue
         result = result_cents(details)
-        if result == 0 or (result is None and details.get("side") != "SELL"):
+        if result is None and details.get("side") != "SELL":
             continue
         choice = decide(place, rules, accounts[trade.account_id].country, trade.account_id)
-        detail = f"{details.get('side', '').title()} {details.get('quantity', '')}".strip()
         if result is None:
             yield {"section": "unreported", "type": None, "id": trade.provider_id, "date": trade.date,
                    "label": details.get("symbol", ""), "accountId": trade.account_id, "included": choice[0]}
             continue
         lots, matched = sale_lots(trade, fifo)
+        term, long_part = term_split(long_rule, lots, trade.date, result) if long_rule else (None, None)
+        # A trade that opens a position has no result. A sale with none still counts when a long-term gain and a
+        # short-term loss in it cancel, or the reverse: each side is taxed apart.
+        if result == 0 and not long_part:
+            continue
+        detail = f"{details.get('side', '').title()} {details.get('quantity', '')}".strip()
         bought = sorted({opened for opened, _, _ in lots})
+        currency = details.get("currency", "")
         row = entry("gains", "gain" if result > 0 else "loss", trade.provider_id, trade.date, details.get("symbol", ""),
-                    trade.account_id, result, details.get("currency", ""), choice, detail=detail,
+                    trade.account_id, result, currency, choice, detail=detail,
                     acquired=[bought[0], bought[-1]] if bought else None, matchedBy=matched)
         if long_rule:
-            row["term"], share = term_split(long_rule, lots, trade.date, result)
-            if share is not None and row["amount"] is not None:
-                row["longTerm"] = round(row["amount"] * share)
+            row["term"] = term
+            if long_part is not None and row["amount"] is not None:
+                row["longTerm"] = minor(long_part, currency, trade.date)
                 row["shortTerm"] = row["amount"] - row["longTerm"]
         yield row
 
