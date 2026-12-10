@@ -32,7 +32,7 @@ Set `DAYMARK_PLAID_COUNTRY_CODES` to a JSON array of the regions enabled for you
 Daymark uses the first mail service configured, in this order:
 
 1. SMTP settings a site administrator saves in **Admin → Email**. They are encrypted in the `instance_secrets` table, and the API and worker read them without restarting.
-2. SMTP from the environment. Set `DAYMARK_SMTP_HOST` and `DAYMARK_SMTP_SENDER_EMAIL` on the API and worker. `DAYMARK_SMTP_PORT` defaults to `587` and `DAYMARK_SMTP_SECURITY` to `starttls`. Use `tls` for a TLS-only port such as 465. `none` is accepted only for `localhost`, `127.0.0.1`, or `::1`. Set `DAYMARK_SMTP_USERNAME` and `DAYMARK_SMTP_PASSWORD` together, or leave both unset for a server that needs no sign-in.
+2. SMTP from the environment. Set `DAYMARK_SMTP_HOST` and `DAYMARK_SMTP_SENDER_EMAIL` on the API and worker. `DAYMARK_SMTP_PORT` defaults to `587` and `DAYMARK_SMTP_SECURITY` to `starttls`. Use `tls` for a TLS-only port such as 465. `none` is accepted only for `localhost`, `127.0.0.1`, or `::1`. Set `DAYMARK_SMTP_USERNAME` and `DAYMARK_SMTP_PASSWORD` together, or leave both unset for a server that needs no sign-in. For a private relay, set `DAYMARK_SMTP_CA_BUNDLE` to a mounted PEM file. Daymark adds the private CA to the system trust roots and still checks the relay hostname.
 3. Brevo's HTTP API. Set `DAYMARK_BREVO_API_KEY` and `DAYMARK_BREVO_SENDER_EMAIL`, with a verified sender in Brevo. [Brevo transactional email](https://developers.brevo.com/reference/send-transac-email)
 
 Daymark verifies the SMTP server certificate against the system trust store and waits up to 10 seconds for the server. **Send test email** in **Admin → Email** sends a short message from the API process to the administrator's own sign-in address.

@@ -224,6 +224,7 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_SMTP_SECURITY` | `backend/.env` | `starttls` | `starttls`, `tls` for a TLS-only port such as 465, or `none`. `none` is accepted only for a loopback host. |
 | `DAYMARK_SMTP_USERNAME`, `DAYMARK_SMTP_PASSWORD` | `backend/.env` | Unset | SMTP sign-in. Set both, or leave both unset for a server that needs no sign-in. |
 | `DAYMARK_SMTP_SENDER_EMAIL` | `backend/.env` | Unset | From address for SMTP email. |
+| `DAYMARK_SMTP_CA_BUNDLE` | `backend/.env` | Unset | PEM file that adds a private CA for server-configured SMTP. TLS still verifies the server hostname. |
 | `DAYMARK_PUSH_PRIVATE_KEY` | `backend/.env` | Unset | Dedicated VAPID private key for browser notifications. |
 | `DAYMARK_PUSH_CONTACT_EMAIL` | `backend/.env` | Unset | VAPID contact address for the instance operator. |
 | `DAYMARK_ORIGIN` | `backend/.env` | `http://127.0.0.1:4200` | Browser-facing origin without a trailing slash. Use HTTPS outside loopback. |
