@@ -14,7 +14,7 @@
 .budget-section-heading strong { color: var(--ink); font-weight: 600; }
 .budget-meter { display: block; block-size: 6px; overflow: hidden; border-radius: 999px; background: var(--line); }
 .budget-meter > span { display: block; block-size: 100%; border-radius: inherit; background: var(--teal); }
-.budget-meter.warn > span { background: #a2632d; }
+.budget-meter.warn > span { background: light-dark(#a2632d, #e5af77); }
 .budget-meter.over > span { background: var(--control-danger); }
 .budget-meter.wide { block-size: 8px; margin-block: 12px 4px; }
 .budget-group { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 10px 0 4px; border-top: 1px solid var(--line); }

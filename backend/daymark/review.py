@@ -4,7 +4,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 
-from .db import Transaction, TransactionSplit
+from .activity_flags import unusual_activity
+from .db import Transaction, TransactionSplit, now
 from .ledger import find_category, needs_review, transaction_json
 from .security import require_profile
 
@@ -53,6 +54,11 @@ def normalized_tags(tags):
     return list(normalized.values())
 
 
+def imported_tags(raw):
+    labels = (label.strip() for label in raw.split(","))
+    return normalized_tags(label for label in labels if 1 <= len(label) <= 32)[:12]
+
+
 def mount_review_routes(app, Database, ReadUser, WriteUser):
     prefix = "/api/profiles/{profile_id}"
 
@@ -63,7 +69,8 @@ def mount_review_routes(app, Database, ReadUser, WriteUser):
         count = db.scalar(select(func.count()).select_from(Transaction).where(*condition))
         rows = db.scalars(select(Transaction).where(*condition)
                           .order_by(Transaction.date.desc(), Transaction.id).limit(100))
-        return {"count": count, "rows": [transaction_json(row, include_import_details=True) for row in rows]}
+        return {"count": count, "rows": [transaction_json(row, include_import_details=True) for row in rows],
+                "unusual": unusual_activity(db, profile_id, now().date())}
 
     @app.patch(prefix + "/review")
     def edit_review(profile_id: str, body: ReviewInput, db: Database, user: WriteUser):

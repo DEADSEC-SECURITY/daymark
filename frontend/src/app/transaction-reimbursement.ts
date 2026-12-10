@@ -11,6 +11,7 @@ interface Payment extends Row { pending: boolean }
 interface Candidate extends Payment { accountName: string; institution: string; description: string }
 export interface ReimbursementDetail {
   id: string; person: string; personId: string; expected: number; received: number; remaining: number; currency: string;
+  canShare?: boolean; shared?: boolean;
   purchases: Row[]; payments: Payment[]; candidates: Candidate[];
 }
 
@@ -157,6 +158,10 @@ export class TransactionReimbursement {
 
   link(id: string): Promise<boolean> {
     return this.write('PUT', this.path() + '/payments/' + encodeURIComponent(id), undefined, 'Payment linked.');
+  }
+
+  share(enabled: boolean): Promise<boolean> {
+    return this.write('PUT', this.path() + '/share', {enabled}, enabled ? 'Reimbursement shared.' : 'Sharing turned off.');
   }
 
   unlink(id: string): Promise<boolean> {

@@ -54,6 +54,14 @@ docker compose ps
 
 [compose.yaml](compose.yaml) runs the two dependencies. PostgreSQL listens on `127.0.0.1:5432` with database and user `daymark`. Redis listens on `127.0.0.1:6379`. Named volumes preserve both services' data across restarts. The PostgreSQL container uses the configured password when it first initializes its volume. To change an existing database password, rotate it in PostgreSQL and update the application URL. [Docker Compose environment files](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/) · [PostgreSQL image](https://hub.docker.com/_/postgres)
 
+To run the application in containers too, complete the backend environment and OIDC setup below and use the Compose override. It builds the app from this checkout, applies migrations, and starts the web UI, API, worker, and scheduler with the bundled database and broker. The web UI listens on loopback at port 4200. For remote access, put it behind your HTTPS reverse proxy and set the matching Daymark origin and OIDC callback.
+
+```sh
+docker compose -f compose.yaml -f compose.app.yaml up -d --build
+```
+
+For recoverable full-instance backups, follow the [PostgreSQL and RustFS restore guide](backend/README.md#backup-and-restore).
+
 ### 2. Create the backend configuration
 
 Copy [.env.example](.env.example) to **`backend/.env`** and run API, migration, and Celery commands from `backend/`. Use the same PostgreSQL password from the Compose file in `DAYMARK_DATABASE_URL`. URL-encode any reserved characters in the username or password.
@@ -171,6 +179,13 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_POSTGRES_PASSWORD` | Root `.env` | Required for Compose | Initializes the local PostgreSQL password. |
 | `DAYMARK_DATABASE_URL` | `backend/.env` | `postgresql+psycopg://daymark:<password>@127.0.0.1:5432/daymark` | PostgreSQL connection used by the API, migrations, and worker. The code default uses the same host and database without a password. Set the full URL when using Compose. |
 | `DAYMARK_BROKER_URL` | `backend/.env` | Unset by default. The example uses `redis://127.0.0.1:6379/0`. | Celery broker. Leave unset for in-process initial and manual syncs during local development. |
+| `DAYMARK_PLAID_COUNTRY_CODES` | `backend/.env` | `["US","CA"]` | JSON list of Plaid Link regions enabled for the client. |
+| `DAYMARK_PLAID_WEBHOOKS` | `backend/.env` | `false` | Enable signed Plaid transaction webhooks through a publicly reachable HTTPS origin. |
+| `DAYMARK_PLAID_LIABILITIES` | `backend/.env` | `false` | Request Plaid Liabilities for new connections when supported and import statement APR and minimums. Check your Plaid plan before enabling. |
+| `DAYMARK_BREVO_API_KEY` | `backend/.env` | Unset | Brevo transactional email API key. |
+| `DAYMARK_BREVO_SENDER_EMAIL` | `backend/.env` | Unset | Verified Brevo sender for opt-in digests and alerts. |
+| `DAYMARK_PUSH_PRIVATE_KEY` | `backend/.env` | Unset | Dedicated VAPID private key for browser notifications. |
+| `DAYMARK_PUSH_CONTACT_EMAIL` | `backend/.env` | Unset | VAPID contact address for the instance operator. |
 | `DAYMARK_ORIGIN` | `backend/.env` | `http://127.0.0.1:4200` | Browser-facing origin without a trailing slash. Use HTTPS outside loopback. |
 | `DAYMARK_PUBLIC_ORIGIN` | `backend/.env` | Optional | Additional HTTPS origin without a trailing slash. Register its strict Authentik callback and have the reverse proxy pass its hostname as the upstream Host. |
 | `DAYMARK_SESSION_SECRET` | `backend/.env` | Required, at least 32 characters | Random secret for sign-in state and CSRF protection. |

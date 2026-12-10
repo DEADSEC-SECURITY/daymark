@@ -139,8 +139,14 @@
           @if (entry.remaining) {
             <button type="button" class="text-action" [disabled]="busy()" (click)="openPicker()">Link a payment</button>
           }
+          @if (entry.canShare) {
+            <button type="button" class="text-action" [disabled]="busy()" (click)="share(!entry.shared)">
+              {{ entry.shared ? 'Stop sharing' : 'Share with ' + entry.person }}
+            </button>
+          }
           <button type="button" class="text-action danger-action" [disabled]="busy()" (click)="confirmStop.set(true)">Stop tracking</button>
         </div>
+        @if (entry.shared) { <p class="secondary">Shared with {{ entry.person }} · Amounts and payment status</p> }
       }
     }
 

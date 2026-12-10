@@ -63,7 +63,7 @@
       @if (data.flex; as flex) {
         <section class="panel planning-panel">
           <header class="panel-heading budget-section-heading"><h2>Flexible spending</h2>
-            @if (store.live && store.isOwner()) { <button class="button" type="button" (click)="openFlex()">Edit flexible budget</button> }
+            @if (store.live && store.canEdit()) { <button class="button" type="button" (click)="openFlex()">Edit flexible budget</button> }
           </header>
           <dl class="pool-totals">
             <div><dt>Shared limit</dt><dd>{{ money(flex.amount) }}</dd></div>
@@ -89,7 +89,7 @@
                 <div class="budget-line">
                   <span class="category-with-icon"><daymark-category-symbol [category]="row.category" />{{ row.label }}</span>
                   <span class="secondary">{{ row.detail }}</span>
-                  @if (store.isOwner()) {
+                  @if (store.canEdit()) {
                     @if (row.archived) {
                       <button class="icon-button" type="button" [disabled]="saving()" [attr.aria-label]="'Remove target for ' + row.name"
                         (click)="saveBudget(row.id, '0', 'income')"><svg lucideIcon="delete"></svg></button>
@@ -130,7 +130,7 @@
                     @if (row.scheduled && (row.repeats || row.override === null)) { <small class="adjustment-label">Repeats monthly</small> }
                   </span>
                   <span class="secondary">{{ row.planned ? tableMoney(row.contributed) + ' of ' + tableMoney(row.planned) : tableMoney(row.contributed) + ' contributed' }}</span>
-                  @if (store.isOwner()) {
+                  @if (store.canEdit()) {
                     <button class="icon-button" type="button" [attr.aria-label]="'Edit contribution for ' + row.name"
                       (click)="openContribution(row)"><svg lucideIcon="edit"></svg></button>
                   }
@@ -152,7 +152,7 @@
         <section class="panel planning-panel budget-empty">
           <h2>Flexible spending</h2>
           <p class="secondary">Set a shared limit for selected categories. Each category can have its own limit within that total.</p>
-          @if (store.live && store.isOwner()) {
+          @if (store.live && store.canEdit()) {
             <button class="button" type="button" (click)="openFlex()"><svg lucideIcon="plus"></svg>Add flexible budget</button>
           }
         </section>
@@ -182,7 +182,7 @@
             <span class="budget-meter" [class.warn]="row.state === 'warn'" [class.over]="row.state === 'over'" role="img"
               [attr.aria-label]="row.tracked ? row.percent.toFixed(0) + ' percent spent' : 'No ' + (flexible ? 'limit' : 'budget')"><span [style.inline-size.%]="row.percent"></span></span>
             <span class="budget-figures"><strong>{{ row.headline }}</strong><small>{{ row.detail }}</small></span>
-            @if (store.isOwner()) {
+            @if (store.canEdit()) {
               @if (!row.archived) {
                 <button class="icon-button" type="button" [attr.aria-label]="(editor()?.categoryId === row.id ? 'Close editor for ' : 'Edit budget for ') + row.name"
                   (click)="editor()?.categoryId === row.id ? editor.set(null) : edit(row.id, row.target, 'expense')">

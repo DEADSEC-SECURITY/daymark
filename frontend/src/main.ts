@@ -2,6 +2,7 @@ import { Component, inject, isDevMode, provideAppInitializer } from '@angular/co
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
+import { Appearance } from './app/appearance';
 import { iconProviders } from './app/icon';
 import { PreviewStore } from './app/preview-store';
 import { PwaUpdates } from './app/pwa-updates';
@@ -18,6 +19,7 @@ bootstrapApplication(Daymark, {
       registrationStrategy: 'registerWhenStable:10000',
     }),
     provideAppInitializer(() => inject(PreviewStore).initialize()),
+    provideAppInitializer(() => inject(Appearance).initialize()),
     provideAppInitializer(() => inject(PwaUpdates).start()),
     provideRouter([
       { path: 'sign-in', title: 'Sign in · Daymark', loadComponent: () => import('./app/sign-in') },
@@ -42,6 +44,7 @@ bootstrapApplication(Daymark, {
           { path: 'settings', loadComponent: () => import('./app/settings'), children: [
             { path: 'categories', title: 'Categories · Daymark settings', loadComponent: () => import('./app/category-settings') },
             { path: 'data', title: 'Data · Daymark settings', loadComponent: () => import('./app/data-settings') },
+            { path: 'notifications', title: 'Notifications · Daymark settings', loadComponent: () => import('./app/notification-settings') },
             { path: 'api', title: 'API · Daymark settings', data: {integration: 'api'}, loadComponent: () => import('./app/integration-settings') },
             { path: 'mcp', title: 'MCP · Daymark settings', data: {integration: 'mcp'}, loadComponent: () => import('./app/integration-settings') },
             { path: '', pathMatch: 'full', redirectTo: 'categories' },

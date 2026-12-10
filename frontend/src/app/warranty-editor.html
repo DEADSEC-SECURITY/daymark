@@ -15,7 +15,18 @@
             <div class="inline-actions">
               <button class="text-action" type="button" [disabled]="saving()" (click)="photoInput.click()">Replace photo</button>
               <button class="text-action danger-action" type="button" [disabled]="saving()" (click)="clearPhoto()">Remove photo</button>
+              @if (photoFile() && scanAvailable() && !linked()) {
+                <button class="text-action" type="button" [disabled]="scanning() || saving()" (click)="scanReceipt()">
+                  {{ scanning() ? 'Scanning…' : 'Scan receipt' }}
+                </button>
+              }
             </div>
+            @if (scanned(); as result) {
+              <small>Detected @if (result.amount !== null) { {{ (result.amount / 100).toFixed(2) }} }
+                @if (result.purchasedOn) { · {{ date(result.purchasedOn, true) }} }</small>
+              <button class="button" type="button" [disabled]="!!linked() || saving()" (click)="applyReceipt()">Use scanned details</button>
+            }
+            @if (scanMessage()) { <small role="status">{{ scanMessage() }}</small> }
           } @else if (touch()) {
             <div class="detail-actions" role="group" aria-labelledby="warranty-photo-label">
               <button class="button" type="button" (click)="cameraInput.click()"><svg lucideIcon="camera"></svg>Take photo</button>
@@ -71,6 +82,9 @@
             <input maxlength="120" [value]="retailer()" (input)="retailer.set(value($event))">
           </label>
         </div>
+        <label class="workflow-field"><span>Return by <small>· Optional</small></span>
+          <input type="date" [min]="purchasedOn()" [value]="returnBy()" (change)="returnBy.set(value($event))">
+        </label>
         <div class="form-pair amount-pair">
           <label class="workflow-field"><span>Price paid <small>· Optional</small></span>
             <input inputmode="decimal" maxlength="12" placeholder="0.00" [value]="price()" (input)="price.set(value($event))">

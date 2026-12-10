@@ -16,8 +16,10 @@ from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
 from .admin import mount_admin
+from .account_sharing import mount_account_sharing
 from .config import Settings, get_settings
 from .credentials import MCP_PREFIX, mcp_credential, mount_credential_routes
+from .exports import mount_exports
 from .fx import REFERENCE_CURRENCIES, CurrencyConversion, currency_preferences, primary_conversion
 from .integration_api import mount_integration_api
 from .integration_reads import item_json
@@ -28,12 +30,18 @@ from .ledger import account_json, category_json, find_category, remember, rule_j
 from .mcp_actions import TOOL_SCOPE_KEY, DelegatedAction, McpAccess
 from .mcp_server import create_mcp
 from .plaid import Plaid, PlaidError
-from .reporting_ledger import effective_category, effective_ledger, income_part, valid_split_ids
+from .rate_limit import IntegrationRateLimit
+from .reporting_ledger import effective_category, effective_ledger, first_report_tag, income_part, report_tag_filter, valid_split_ids
 from .security import COOKIE_NAME, SESSION_HOURS, create_oauth, create_session, csrf_token, digest, is_admin_session, oidc_claims, require_csrf, require_profile, signed_in
 
 
 class ViewerRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
+    can_edit: bool | None = None
+
+
+class ViewerRole(BaseModel):
+    can_edit: bool
 
 
 class CategoryAssignment(BaseModel):
@@ -43,6 +51,10 @@ class CategoryAssignment(BaseModel):
 
 class AccountNickname(BaseModel):
     nickname: str | None = Field(max_length=120)
+
+
+class AccountArchive(BaseModel):
+    archived: bool
 
 
 class CurrencyPreferences(BaseModel):
@@ -115,9 +127,17 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
 
     ReadUser = Annotated[User, Depends(read_user)]
     WriteUser = Annotated[User, Depends(write_user)]
+    integration_limit = IntegrationRateLimit()
 
     @app.middleware("http")
     async def privacy(request, call_next):
+        path = request.url.path.rstrip("/")
+        if path in {"/mcp", "/api/v1"} or path.startswith("/api/v1/"):
+            retry = integration_limit.check(request.client.host if request.client else "",
+                                            request.headers.get("Authorization", ""))
+            if retry:
+                return JSONResponse({"detail": "Too many integration requests"}, status_code=429,
+                                    headers={"Retry-After": str(retry), "Cache-Control": "no-store"})
         if request.url.path == "/mcp":
             bearer = request.headers.get("Authorization", "")
             access = None
@@ -175,13 +195,15 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
 
     @app.get("/api/session")
     def session(request: Request, db: Database, user: ReadUser):
-        profiles = db.scalars(select(Profile).where(
-            (Profile.owner_id == user.id) | Profile.id.in_(select(Viewer.profile_id).where(Viewer.user_id == user.id))
+        profiles = db.execute(select(Profile, Viewer.can_edit).outerjoin(Viewer, and_(
+            Viewer.profile_id == Profile.id, Viewer.user_id == user.id,
+        )).where(
+            (Profile.owner_id == user.id) | Viewer.user_id.is_not(None)
         ).order_by((Profile.owner_id != user.id), Profile.name, Profile.id))
         return {"user": {"id": user.id, "name": user.name}, "admin": is_admin_session(request, db, user),
                 "currencyDisplay": currency_preferences(user),
-                "profiles": [{"id": profile.id, "name": profile.name, "owner": profile.owner_id == user.id}
-                             for profile in profiles],
+                "profiles": [{"id": profile.id, "name": profile.name, "owner": profile.owner_id == user.id,
+                              "canEdit": profile.owner_id == user.id or bool(can_edit)} for profile, can_edit in profiles],
                 "csrfToken": csrf_token(settings, request.cookies[COOKIE_NAME]),
                 "plaidEnvironment": settings.plaid_environment,
                 "plaidConfigured": bool(settings.plaid_client_id and settings.plaid_secret)}
@@ -236,12 +258,13 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         categories = db.scalars(select(Category).where(Category.profile_id == profile_id,
                                 Category.archived_at.is_(None)).order_by(Category.position, Category.id))
         rules = list(db.scalars(select(Rule).where(Rule.profile_id == profile_id).order_by(Rule.phrase))) if owner else []
-        viewers = list(db.scalars(select(User).join(Viewer).where(Viewer.profile_id == profile_id).order_by(User.name))) if owner else []
+        viewers = list(db.execute(select(User, Viewer.can_edit).join(Viewer).where(
+            Viewer.profile_id == profile_id).order_by(User.name))) if owner else []
         return {"id": profile.id, "name": profile.name, "owner": owner, "accounts": accounts,
                 "transactions": [transaction_json(row, include_import_details=owner, conversion=conversion) for row in rows],
                 "categories": [category_json(row) for row in categories], "rules": [rule_json(row) for row in rules],
                 "connections": [{"id": item.id, **item_json(item)} for item in items],
-                "viewers": [{"id": person.id, "name": person.name} for person in viewers]}
+                "viewers": [{"id": person.id, "name": person.name, "canEdit": can_edit} for person, can_edit in viewers]}
 
     @app.get("/api/profiles/{profile_id}/transactions")
     def history(profile_id: str, db: Database, user: ReadUser, request: Request, limit: int = Query(100, ge=1, le=100),
@@ -250,11 +273,14 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 currency: str = Query("", max_length=12), posted_only: bool = False,
                 start: date | None = None, end: date | None = None,
                 merchant: str = Query("", max_length=250), exact_merchant: str = Query("", max_length=250),
+                tag: str = Query("", max_length=32), primary_tag: str | None = Query(None, max_length=32),
                 flow: Literal["income", "spending"] | None = None,
                 after: str = Query("", max_length=47)):
         profile = require_profile(db, user, profile_id)
         access = request.scope.get(TOOL_SCOPE_KEY)
         include_private = profile.owner_id == user.id and (access is None or access.access.can_write)
+        if (tag or primary_tag is not None) and not include_private:
+            raise HTTPException(403, "Transaction tags are private to the profile owner")
         conditions = [Transaction.profile_id == profile_id]
         if start and end and end < start:
             raise HTTPException(422, "Choose an end date after the start date")
@@ -271,6 +297,11 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             conditions.append(merchant_name.icontains(merchant.strip(), autoescape=True))
         if exact_merchant:
             conditions.append(merchant_name == exact_merchant)
+        if tag.strip():
+            conditions.append(report_tag_filter(db, Transaction.tags, tag))
+        if primary_tag is not None:
+            first = first_report_tag(Transaction.tags)
+            conditions.append(first == func.lower(primary_tag) if primary_tag else first.is_(None))
         choices = select(Category.id).where(Category.profile_id == profile_id,
                                            or_(Category.id == category, Category.parent_id == category))
         ledger_category = effective_category()
@@ -364,6 +395,18 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         db.commit()
         return account_json(account, item)
 
+    @app.put("/api/profiles/{profile_id}/accounts/{account_id}/archive")
+    def archive_account(profile_id: str, account_id: str, body: AccountArchive, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        account = db.scalar(select(Account).where(Account.profile_id == profile_id, Account.id == account_id))
+        if account is None:
+            raise HTTPException(404, "Account not found")
+        if body.archived != (account.archived_at is not None):
+            account.archived_at = now() if body.archived else None
+        item = db.get(BankItem, account.item_id)
+        db.commit()
+        return account_json(account, item)
+
     def dispatch(background, item_id):
         if settings.broker_url:
             from celery import Celery
@@ -404,6 +447,21 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         dispatch(background, item.id)
         return {"id": item.id, **item_json(item)}
 
+    @app.delete("/api/profiles/{profile_id}/connections/{item_id}", status_code=204)
+    def disconnect(profile_id: str, item_id: str, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        item = db.scalar(select(BankItem).where(
+            BankItem.id == item_id, BankItem.profile_id == profile_id,
+            BankItem.environment.in_((settings.plaid_environment, IBKR_SOURCE)),
+        ))
+        if item is None:
+            raise HTTPException(404, "Connection not found")
+        if item.status != "disconnected":
+            if item.environment == settings.plaid_environment:
+                plaid.remove(plaid.open(item.token_ciphertext))
+            item.status, item.token_ciphertext, item.cursor, item.error_code = "disconnected", "", None, None
+            db.commit()
+
     @app.post("/api/profiles/{profile_id}/links", status_code=201)
     def launch_link(profile_id: str, db: Database, user: WriteUser, body: LinkRequest | None = None):
         require_profile(db, user, profile_id, owner=True, lock=True)
@@ -412,7 +470,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         if item_id:
             item = db.scalar(select(BankItem).where(BankItem.id == item_id, BankItem.profile_id == profile_id,
                                                     BankItem.environment == settings.plaid_environment))
-            if not item:
+            if not item or item.status == "disconnected":
                 raise HTTPException(404, "Bank connection not found")
             if item.status != "reconnect":
                 raise HTTPException(409, "This bank connection does not need reconnecting")
@@ -446,7 +504,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             item = db.scalar(select(BankItem).where(BankItem.id == row.reconnect_item_id,
                                                     BankItem.profile_id == profile_id,
                                                     BankItem.environment == settings.plaid_environment))
-            if not item:
+            if not item or item.status == "disconnected":
                 raise HTTPException(404, "Bank connection not found")
             if not plaid.restored(plaid.open(item.token_ciphertext), item.provider_id):
                 return {"state": "closed"}
@@ -479,7 +537,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         require_profile(db, user, profile_id, owner=True, lock=True)
         items = list(db.scalars(select(BankItem).where(
             BankItem.profile_id == profile_id, BankItem.environment.in_((settings.plaid_environment, IBKR_SOURCE)),
-            BankItem.status != "reconnect")))
+            BankItem.status.not_in(("reconnect", "disconnected")))))
         for item in items:
             item.status, item.next_sync_at = "queued", now()
         db.commit()
@@ -496,10 +554,14 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         if len(targets) != 1:
             raise HTTPException(404, "No matching verified Daymark user")
         target = targets[0]
-        if not db.get(Viewer, (profile_id, target.id)):
-            db.add(Viewer(profile_id=profile_id, user_id=target.id))
+        grant = db.get(Viewer, (profile_id, target.id))
+        if grant is None:
+            grant = Viewer(profile_id=profile_id, user_id=target.id, can_edit=bool(body.can_edit))
+            db.add(grant)
+        elif body.can_edit is not None:
+            grant.can_edit = body.can_edit
         db.commit()
-        return {"id": target.id, "name": target.name}
+        return {"id": target.id, "name": target.name, "canEdit": grant.can_edit}
 
     @app.delete("/api/profiles/{profile_id}/viewers/{viewer_id}", status_code=204)
     def revoke(profile_id: str, viewer_id: str, db: Database, user: WriteUser):
@@ -509,9 +571,20 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             db.delete(viewer)
         db.commit()
 
+    @app.put("/api/profiles/{profile_id}/viewers/{viewer_id}", status_code=204)
+    def update_viewer_role(profile_id: str, viewer_id: str, body: ViewerRole, db: Database, user: WriteUser):
+        require_profile(db, user, profile_id, owner=True, lock=True)
+        viewer = db.get(Viewer, (profile_id, viewer_id))
+        if not viewer:
+            raise HTTPException(404, "Profile member not found")
+        viewer.can_edit = body.can_edit
+        db.commit()
+
     @app.patch("/api/profiles/{profile_id}/transactions/{transaction_id}")
     def set_category(profile_id: str, transaction_id: str, body: CategoryAssignment, db: Database, user: WriteUser):
-        require_profile(db, user, profile_id, owner=True, lock=True)
+        profile = require_profile(db, user, profile_id, editor=True, lock=True)
+        if body.remember and profile.owner_id != user.id:
+            raise HTTPException(403, "Only the owner can save a new categorization rule")
         row = db.scalar(select(Transaction).where(Transaction.profile_id == profile_id, Transaction.id == transaction_id))
         if not row:
             raise HTTPException(404, "Transaction not found")
@@ -526,6 +599,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         return {"transaction": transaction_json(row), "remembered": remembered}
 
     mount_credential_routes(app, Database, ReadUser, WriteUser)
+    mount_account_sharing(app, Database, ReadUser, WriteUser)
+    mount_exports(app, Database, ReadUser, factory)
     mount_integration_api(app, Database)
     from .settings_routes import mount_settings_routes
     mount_settings_routes(app, Database, ReadUser, WriteUser)
@@ -548,11 +623,15 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .overview import mount_overview_routes
     from .portfolio import mount_portfolio
     from .recurring import mount_recurring_routes
+    from .notifications import mount_notifications
+    from .plaid_webhooks import mount_plaid_webhooks
+    from .push import mount_push
     from .refunds import mount_refunds
     from .reimbursements import mount_reimbursements
     from .reports import mount_reports_routes
     from .review import mount_review_routes
     from .warranties import mount_warranties
+    from .receipt_ocr import mount_receipt_ocr
 
     mount_budget_settings(app, Database, WriteUser)
     mount_card_rewards(app, Database, ReadUser, WriteUser)
@@ -568,10 +647,14 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_portfolio(app, Database, ReadUser, settings)
     mount_admin(app, Database, ReadUser, WriteUser, settings)
     mount_recurring_routes(app, Database, ReadUser, WriteUser)
+    mount_notifications(app, Database, ReadUser, WriteUser, settings)
+    mount_plaid_webhooks(app, Database, WriteUser, plaid, settings, dispatch)
+    mount_push(app, Database, ReadUser, WriteUser, settings)
     mount_refunds(app, Database, ReadUser, WriteUser)
     mount_reimbursements(app, Database, ReadUser, WriteUser)
     mount_reports_routes(app, Database, ReadUser, WriteUser)
     mount_warranties(app, Database, ReadUser, WriteUser, factory, receipt_storage)
+    mount_receipt_ocr(app, Database, ReadUser, WriteUser)
     mount_review_routes(app, Database, ReadUser, WriteUser)
     mcp = create_mcp(app, factory, settings.origin, settings.public_origin)
     app.router.routes.extend(mcp.streamable_http_app().routes)

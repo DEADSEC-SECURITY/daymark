@@ -18,6 +18,8 @@ from starlette.concurrency import run_in_threadpool
 from .db import Account, BalanceSnapshot, Category, Transaction
 from .ledger import classify, normalize, profile_rules
 from .manual_accounts import opening_dates
+from .ofx_import import statement_row, statement_transactions
+from .review import imported_tags
 from .security import require_profile
 
 
@@ -31,6 +33,7 @@ ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 class ImportRequest(BaseModel):
     kind: Literal["transactions", "balances"]
     csv: str = Field(min_length=1, max_length=MAX_CSV)
+    format: Literal["csv", "ofx"] = "csv"
     accounts: dict[str, str] = Field(default_factory=dict, max_length=100)
     preview_token: str = Field(default="", max_length=64)
     include_possible: set[int] = Field(default_factory=set, max_length=MAX_ROWS)
@@ -63,6 +66,19 @@ def money(text):
 
 
 def parse_rows(body):
+    if body.format == "ofx":
+        if body.kind != "transactions":
+            raise HTTPException(422, "OFX import supports transactions.")
+        currency, records = statement_transactions(body.csv, MAX_ROWS)
+        rows, invalid = [], {}
+        for number, record in enumerate(records, 1):
+            try:
+                day, amount, identifier, name, memo = statement_row(record)
+                rows.append(Entry(number, "", day, money(amount.removeprefix("+")), name, memo,
+                                  monarch_id="ofx:" + identifier, currency=currency))
+            except ValueError as error:
+                invalid[number] = {"row": number, "status": "invalid", "reason": str(error)}
+        return rows, invalid
     try:
         reader = csv.reader(io.StringIO(body.csv.removeprefix("\ufeff"), newline=""), strict=True)
         header = [part.strip().lower() for part in next(reader, ())]
@@ -205,10 +221,10 @@ def transaction_previews(db, profile_id, mapped, details, file_digest):
         key = keys[row.number]
         detail = details[row.number]
         if key in conflicting:
-            detail.update(status="conflict", reason="This Monarch transaction ID has different amounts, dates, or descriptions in the CSV.")
+            detail.update(status="conflict", reason="This transaction ID has different amounts, dates, or descriptions in the file.")
             continue
         if key in imported or key in processed:
-            detail.update(status="duplicate", reason="Already imported." if key in imported else "Repeated Monarch transaction ID in this file.")
+            detail.update(status="duplicate", reason="Already imported." if key in imported else "Repeated transaction ID in this file.")
             continue
         processed.add(key)
         matches = overlaps[(account.id, row.day, row.amount, account.currency)]
@@ -263,7 +279,7 @@ def balance_previews(db, profile_id, mapped, details):
 
 
 def preview_token(settings, profile_id, body, result):
-    data = json.dumps(["daymark-monarch-preview", profile_id, body.kind, body.csv, body.accounts, result],
+    data = json.dumps(["daymark-monarch-preview", profile_id, body.kind, body.format, body.csv, body.accounts, result],
                       sort_keys=True, separators=(",", ":")).encode()
     return hmac.digest(settings.session_secret.get_secret_value().encode(), data, "sha256").hex()
 
@@ -287,6 +303,7 @@ def write_import(db, profile_id, body, result, specs):
                 merchant=row.merchant, description=row.statement or row.merchant, amount=row.amount, currency=account.currency,
                 pending=False, transfer=(category is not None and category.kind == "transfer") or
                 normalize(row.category) in {"transfer", "credit card payment", "balance adjustments"},
+                tags=imported_tags(row.tags),
                 monarch_details={"category": row.category, "notes": row.notes, "tags": row.tags},
             )
             if category:
@@ -314,9 +331,9 @@ async def read_import(request):
     try:
         body = ImportRequest.model_validate_json(payload)
     except ValidationError:
-        raise HTTPException(422, "The import request is invalid. Choose a CSV under 2 MB.") from None
+        raise HTTPException(422, "The import request is invalid. Choose a file under 2 MB.") from None
     if len(body.csv.encode()) > MAX_CSV:
-        raise HTTPException(413, "Choose a CSV under 2 MB.")
+        raise HTTPException(413, "Choose a file under 2 MB.")
     return body
 
 
@@ -332,7 +349,7 @@ def mount_monarch_routes(app, settings, Database, ReadUser, WriteUser):
         if not hmac.compare_digest(body.preview_token.encode(), token.encode()):
             raise HTTPException(409, "The file, mapping, or ledger has changed. Refresh the preview before importing.")
         if result["counts"]["unmapped"]:
-            raise HTTPException(422, "Map every CSV account before importing.")
+            raise HTTPException(422, "Map every account before importing.")
         return write_import(db, profile_id, body, result, specs)
 
     @app.post(prefix + "/imports/monarch/preview")

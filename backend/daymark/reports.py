@@ -9,7 +9,7 @@ from sqlalchemy import extract, func, select
 from .db import Account, Category, SavedReport, Transaction, now
 from .fx import REFERENCE_CURRENCIES, CurrencyConversion
 from .recurring import CURRENCY_PATTERN
-from .reporting_ledger import cash_flow_query, effective_ledger, totals
+from .reporting_ledger import cash_flow_query, effective_ledger, first_report_tag, report_tag_filter, totals
 from .security import require_profile
 
 
@@ -20,8 +20,9 @@ class ReportInput(BaseModel):
     account_id: str | None = Field(default=None, max_length=36)
     category_id: str | None = Field(default=None, max_length=36)
     merchant: str = Field(default="", max_length=250)
+    tag: str = Field(default="", max_length=32)
     convert_currency: bool = False
-    group: Literal["category", "category_group", "account", "merchant"] = "category"
+    group: Literal["category", "category_group", "account", "merchant", "tag"] = "category"
 
 
 class ReportPresentation(BaseModel):
@@ -50,7 +51,7 @@ def validate_report(profile_id, body, db):
             raise HTTPException(422, "Choose a category from this profile")
 
 
-def report_filters(profile_id, body, ledger):
+def report_filters(db, profile_id, body, ledger):
     if body.account_id:
         yield ledger.c.account_id == body.account_id
     if body.category_id == "uncategorized":
@@ -61,19 +62,26 @@ def report_filters(profile_id, body, ledger):
         yield ledger.c.category_id.in_(fields)
     if body.merchant.strip():
         yield ledger.c.merchant.icontains(body.merchant.strip(), autoescape=True)
+    if body.tag.strip():
+        yield report_tag_filter(db, ledger.c.tags, body.tag)
+
+
+def report_dimension(ledger, group):
+    return {"account": ledger.c.account_id, "category": ledger.c.category_id, "merchant": ledger.c.merchant,
+            "category_group": func.coalesce(Category.parent_id, ledger.c.category_id),
+            "tag": first_report_tag(ledger.c.tags)}[group]
 
 
 def converted_report(db, profile_id, body, previous_start, previous_end):
     conversion = CurrencyConversion(body.currency, now().date())
     ledger = effective_ledger(profile_id, previous_start, body.end)
-    dimension = {"account": ledger.c.account_id, "category": ledger.c.category_id, "merchant": ledger.c.merchant,
-                 "category_group": func.coalesce(Category.parent_id, ledger.c.category_id)}[body.group]
+    dimension = report_dimension(ledger, body.group)
     query = cash_flow_query(ledger, ledger.c.date, ledger.c.currency, dimension)
     groups, months = {}, {}
     missing_dates = set()
     previous = {"start": previous_start, "end": previous_end, **totals(0, 0)}
     for day, source, key, income, spending in db.execute(
-            query.where(*report_filters(profile_id, body, ledger)).order_by(ledger.c.date)):
+            query.where(*report_filters(db, profile_id, body, ledger)).order_by(ledger.c.date)):
         factor = conversion.value(1, source, day)
         if factor is None:
             if income or spending:
@@ -119,7 +127,9 @@ def mount_reports_routes(app, Database, ReadUser, WriteUser):
 
     @app.post(prefix + "/reports/query")
     def report(profile_id: str, body: ReportInput, db: Database, user: ReadUser):
-        require_profile(db, user, profile_id)
+        profile = require_profile(db, user, profile_id)
+        if (body.tag or body.group == "tag") and profile.owner_id != user.id:
+            raise HTTPException(403, "Report tags are private to the profile owner")
         validate_report(profile_id, body, db)
         width = (body.end - body.start).days + 1
         previous_start, previous_end = body.start - timedelta(days=width), body.start - timedelta(days=1)
@@ -130,9 +140,8 @@ def mount_reports_routes(app, Database, ReadUser, WriteUser):
                 raise HTTPException(422, "Choose a supported display currency.")
             return {**converted_report(db, profile_id, body, previous_start, previous_end), "currencies": currencies}
         ledger = effective_ledger(profile_id, body.start, body.end, body.currency)
-        conditions = tuple(report_filters(profile_id, body, ledger))
-        dimension = {"account": ledger.c.account_id, "category": ledger.c.category_id, "merchant": ledger.c.merchant,
-                     "category_group": func.coalesce(Category.parent_id, ledger.c.category_id)}[body.group]
+        conditions = tuple(report_filters(db, profile_id, body, ledger))
+        dimension = report_dimension(ledger, body.group)
         rows = [{"key": key, **totals(income, spending)}
                 for key, income, spending in db.execute(cash_flow_query(ledger, dimension).where(*conditions))]
         current = totals(sum(row["income"] for row in rows), sum(row["spending"] for row in rows))
@@ -148,7 +157,7 @@ def mount_reports_routes(app, Database, ReadUser, WriteUser):
             point["groups"].append({"key": key, **group})
         previous = effective_ledger(profile_id, previous_start, previous_end, body.currency)
         income, spending = db.execute(
-            cash_flow_query(previous).where(*report_filters(profile_id, body, previous))).one()
+            cash_flow_query(previous).where(*report_filters(db, profile_id, body, previous))).one()
         return {"current": current, "previous": {"start": previous_start, "end": previous_end,
                                                  **totals(income, spending)},
                 "rows": sorted(rows, key=lambda row: (-abs(row["spending"]), -abs(row["income"]), row["key"] or "")),
@@ -156,9 +165,10 @@ def mount_reports_routes(app, Database, ReadUser, WriteUser):
 
     @app.get(prefix + "/saved-reports")
     def list_views(profile_id: str, db: Database, user: ReadUser):
-        require_profile(db, user, profile_id)
+        profile = require_profile(db, user, profile_id)
         return [view_json(row) for row in db.scalars(select(SavedReport).where(
-            SavedReport.profile_id == profile_id).order_by(SavedReport.name, SavedReport.id))]
+            SavedReport.profile_id == profile_id).order_by(SavedReport.name, SavedReport.id))
+            if profile.owner_id == user.id or not (row.configuration.get("tag") or row.configuration.get("group") == "tag")]
 
     def save_view(profile_id, body, db, report_id=None):
         validate_report(profile_id, body.filters, db)

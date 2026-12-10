@@ -1,11 +1,13 @@
 import asyncio
 import base64
+import csv
 import json
 from contextlib import asynccontextmanager
 import os
 from datetime import date, datetime, time, timedelta, timezone
 from importlib import import_module
-from io import BytesIO
+from io import BytesIO, StringIO
+from hashlib import sha256
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -14,7 +16,11 @@ import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from joserfc import jwk, jwt
 from PIL import Image
+from pydantic import SecretStr
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
@@ -76,6 +82,201 @@ async def api_client(app, origin):
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(base_url=origin, transport=httpx.ASGITransport(app=app)) as client:
             yield client
+
+
+@pytest.mark.asyncio
+async def test_browser_push_subscription_encrypts_and_delivers_only_once(runtime, monkeypatch):
+    from requests import Response, Session
+    from daymark.push import deliver_push
+
+    def encode(data):
+        return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+    settings, factory = runtime
+    key = ec.generate_private_key(ec.SECP256R1())
+    browser_key = ec.generate_private_key(ec.SECP256R1())
+    settings = settings.model_copy(update={
+        "broker_url": SecretStr("redis://127.0.0.1:6379/0"),
+        "push_private_key": SecretStr(encode(key.private_numbers().private_value.to_bytes(32))),
+        "push_contact_email": "ops@example.test",
+    })
+    owner, other = [login((settings, factory), name) for name in ("push-owner", "push-other")]
+    with factory.begin() as db:
+        db.add(BankItem(profile_id=owner[2], environment="sandbox", provider_id="push-fixture",
+                        token_ciphertext="fixture", institution="Synthetic Bank", status="reconnect"))
+    endpoint = "https://fcm.googleapis.com/fcm/send/example-device"
+    data = {"endpoint": endpoint, "keys": {
+        "p256dh": encode(browser_key.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)),
+        "auth": encode(os.urandom(16)),
+    }}
+    sends = []
+
+    def send(_session, url, **kwargs):
+        assert url == endpoint and kwargs["allow_redirects"] is False
+        assert kwargs["headers"]["content-encoding"] == "aes128gcm"
+        assert b"Synthetic Bank" not in kwargs["data"]
+        sends.append(url)
+        response = Response()
+        response.status_code = 201
+        return response
+
+    monkeypatch.setattr(Session, "post", send)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        path = f"/api/profiles/{owner[2]}/push"
+        use_identity(client, owner)
+        assert (await client.get(path)).json()["publicKey"]
+        assert (await client.put(path, headers=owner[1], json={
+            **data, "endpoint": "https://fcm.googleapis.com@127.0.0.1/unsafe",
+        })).status_code == 422
+        assert (await client.put(path, headers=owner[1], json=data)).status_code == 204
+        digest_id = sha256(endpoint.encode()).hexdigest()
+        assert (await client.get(path, params={"device": digest_id})).json()["active"]
+        use_identity(client, other)
+        assert (await client.get(path, params={"device": digest_id})).status_code == 404
+        assert (await client.put(f"/api/profiles/{other[2]}/push", headers=other[1], json=data)).status_code == 409
+        deliver_push(factory, settings)
+        deliver_push(factory, settings)
+        assert sends == [endpoint]
+        use_identity(client, owner)
+        assert (await client.request("DELETE", path, headers=owner[1], json={"endpoint": endpoint})).status_code == 204
+        assert not (await client.get(path, params={"device": digest_id})).json()["active"]
+
+
+@pytest.mark.asyncio
+async def test_plaid_signed_webhook_dispatches_once_and_validates_body(runtime, monkeypatch):
+    settings, factory = runtime
+    settings = settings.model_copy(update={"origin": "https://daymark.example.test", "plaid_webhooks": True,
+                                           "plaid_country_codes": ("US", "PT")})
+    owner = login((settings, factory), "webhook-owner")
+    key = jwk.generate_key("EC", "P-256", parameters={"kid": "example-key"})
+    signature_header = {"alg": "ES256", "kid": "example-key"}
+    public_key = {**key.as_dict(), **signature_header, "expired_at": None}
+    dispatches = []
+
+    def provider(request):
+        body = json.loads(request.content)
+        if request.url.path == "/link/token/create":
+            assert body["country_codes"] == ["US", "PT"]
+            assert body["webhook"] == settings.origin + "/api/webhooks/plaid"
+            return httpx.Response(200, json={"link_token": "fixture"})
+        assert request.url.path == "/webhook_verification_key/get" and body["key_id"] == "example-key"
+        return httpx.Response(200, json={"key": public_key})
+
+    plaid = Plaid(settings, transport=httpx.MockTransport(provider))
+    assert plaid.start_link(owner[2])["link_token"] == "fixture"
+    with factory.begin() as db:
+        row = BankItem(profile_id=owner[2], environment="sandbox", provider_id="fixture-item",
+                       token_ciphertext="fixture", institution="Bank", status="ready",
+                       next_sync_at=now() + timedelta(hours=1))
+        db.add(row)
+        db.flush()
+        item_id = row.id
+
+    def run_sync(_factory, _plaid, key):
+        dispatches.append(key)
+
+    monkeypatch.setattr("daymark.app.sync_connection", run_sync)
+    body = b'{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"fixture-item"}'
+
+    def sign(issued):
+        token = jwt.encode(signature_header, {
+            "iat": issued, "request_body_sha256": sha256(body).hexdigest(),
+        }, key, algorithms=["ES256"])
+        return {"Plaid-Verification": token}
+
+    async with api_client(create_app(settings, factory=factory, plaid=plaid), settings.origin) as client:
+        path = "/api/webhooks/plaid"
+        issued = int(now().timestamp())
+        assert (await client.post(path, content=body)).status_code == 401
+        assert (await client.post(path, content=body + b" ", headers=sign(issued))).status_code == 401
+        assert (await client.post(path, content=body, headers=sign(issued - 400))).status_code == 401
+        assert (await client.post(path, content=body, headers=sign(issued))).status_code == 204
+        assert (await client.post(path, content=body, headers=sign(issued))).status_code == 204
+    assert dispatches == [item_id]
+
+
+@pytest.mark.asyncio
+async def test_disconnect_archive_export_and_remove_manual_entry(runtime):
+    settings, factory = runtime
+    owner = login(runtime, "archive-owner")
+    other = login(runtime, "archive-other")
+    calls = []
+
+    def provider(request):
+        calls.append(request.url.path)
+        assert request.url.path == "/item/remove"
+        assert json.loads(request.content)["access_token"] == "fixture-bank-token"
+        return httpx.Response(200, json={"request_id": "fixture"})
+
+    plaid = Plaid(settings, transport=httpx.MockTransport(provider))
+    today = now().date()
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment="sandbox", provider_id="fixture-bank",
+                        token_ciphertext=plaid.seal("fixture-bank-token"), institution="Fixture Bank")
+        db.add(item)
+        db.flush()
+        bank_id = item.id
+        account = Account(profile_id=owner[2], item_id=item.id, provider_id="checking", name="Fixture Checking",
+                          kind="checking", currency="USD", balance=5300)
+        db.add(account)
+        db.flush()
+        account_id = account.id
+        entry = Transaction(profile_id=owner[2], item_id=bank_id, account_id=account_id, provider_id="synced",
+                            date=today, merchant="=1+1", description="Original statement",
+                            amount=-295, currency="USD", pending=False)
+        db.add(entry)
+
+    base = "/api/profiles/" + owner[2]
+    async with api_client(create_app(settings, plaid=plaid, factory=factory), settings.origin) as client:
+        use_identity(client, other)
+        assert (await client.delete(base + "/connections/" + bank_id, headers=other[1])).status_code == 404
+        assert (await client.get(base + "/export/transactions.csv")).status_code == 404
+        use_identity(client, owner)
+        for _ in range(2):
+            assert (await client.delete(base + "/connections/" + bank_id, headers=owner[1])).status_code == 204
+        assert calls == ["/item/remove"]
+        assert (await client.post(base + "/sync", headers=owner[1])).json() == {"queued": 0}
+        with factory() as db:
+            item = db.get(BankItem, bank_id)
+            assert item.status == "disconnected" and item.token_ciphertext == ""
+
+        for archived in (True, False):
+            result = await client.put(base + f"/accounts/{account_id}/archive", headers=owner[1], json={"archived": archived})
+            assert result.json()["archived"] is archived and result.json()["balance"] == 5300
+        export = await client.get(base + "/export/transactions.csv")
+        assert "attachment" in export.headers["content-disposition"]
+        row, = csv.DictReader(StringIO(export.text))
+        assert row["Merchant"] == "'=1+1" and row["Amount"] == "-2.95" and row["Currency"] == "USD"
+
+        grant = {"account_id": account_id, "email": "archive-other@example.test"}
+        assert (await client.post(base + "/account-shares", headers=owner[1], json=grant)).status_code == 204
+        use_identity(client, other)
+        shared = "/api/profiles/" + other[2] + "/shared-accounts"
+        assert (await client.get(shared)).json() == [{"id": account_id, "name": "Fixture Checking",
+                                                     "owner": "Archive-Owner", "balance": 5300, "currency": "USD"}]
+        shared_row, = (await client.get(shared + f"/{account_id}/transactions")).json()["rows"]
+        assert shared_row["amount"] == -295 and "description" not in shared_row
+        assert (await client.get(base + "/snapshot")).status_code == 404
+        use_identity(client, owner)
+        assert (await client.delete(base + f"/account-shares/{account_id}/{other[3]}", headers=owner[1])).status_code == 204
+        use_identity(client, other)
+        assert (await client.get(shared + f"/{account_id}/transactions")).status_code == 404
+        use_identity(client, owner)
+
+        created = await client.post(base + "/accounts/manual", headers=owner[1], json={
+            "request_id": str(uuid4()), "name": "Fixture Cash", "kind": "checking",
+            "currency": "USD", "opening_date": today.isoformat(), "opening_balance": 2000,
+        })
+        account_path = base + "/accounts/" + created.json()["id"]
+        receipt = await client.post(account_path + "/manual-entries", headers=owner[1], json={
+            "request_id": str(uuid4()), "kind": "expense", "date": today.isoformat(),
+            "amount": 400, "description": "Sample expense",
+        })
+        id_ = receipt.json()["transaction"]["id"]
+        assert (await client.delete(account_path + f"/manual-entries/{id_}", headers=owner[1])).status_code == 204
+        assert (await client.get(base + f"/transactions/{id_}")).status_code == 404
+        snapshot = (await client.get(base + "/snapshot")).json()
+        assert next(row for row in snapshot["accounts"] if row["name"] == "Fixture Cash")["balance"] == 2000
 
 
 def use_identity(client, identity):
@@ -157,11 +358,26 @@ async def test_sharing_revocation_and_read_only_mcp(runtime):
         assert {tool["name"] for tool in tools} >= {
             "list_accounts", "list_transactions", "spending_summary", "sync_status",
             "search_accounts", "get_account", "search_transactions", "get_budget",
+            "reimbursements", "warranties",
         }
         assert "set_budget" not in {tool["name"] for tool in tools}
         assert all(tool["annotations"]["readOnlyHint"] for tool in tools)
         result = (await request_mcp(client, "tools/call", {"name": "list_accounts", "arguments": {}}, token["token"])).json()
         assert result["result"]["structuredContent"]["result"] == []
+        use_identity(client, owner)
+        role = url + "/viewers/" + viewer[3]
+        assert (await client.put(role, headers=owner[1], json={"can_edit": True})).status_code == 204
+        use_identity(client, viewer)
+        goal_body = {"name": "Household savings", "currency": "USD", "target": 10_000}
+        assert (await client.post(url + "/goals", headers=viewer[1], json=goal_body)).status_code == 201
+        assert (await client.delete(role, headers=viewer[1])).status_code == 403
+        assert (await client.get(url + "/mcp-tokens")).status_code == 403
+        assert (await client.get(url + "/export/transactions.csv")).status_code == 403
+        assert (await client.post(url + "/sync", headers=viewer[1])).status_code == 403
+        use_identity(client, owner)
+        assert (await client.put(role, headers=owner[1], json={"can_edit": False})).status_code == 204
+        use_identity(client, viewer)
+        assert (await client.post(url + "/goals", headers=viewer[1], json=goal_body)).status_code == 403
         use_identity(client, owner)
         assert (await client.delete(url + "/viewers/" + viewer[3], headers=owner[1])).status_code == 204
         assert (await client.delete(url + "/mcp-tokens/" + token["id"], headers=owner[1])).status_code == 204
@@ -1464,8 +1680,25 @@ async def test_monarch_preview_commit_replay_and_history(runtime):
         assert [row["merchant"] for row in results["rows"]] == ["Transit", "Transit"]
         older = (await client.get(url + "/transactions", params={"month": "2024-01", "after": results["nextAfter"]})).json()
         assert older["rows"][0]["monarchDetails"]["notes"] == "line one\nline two"
+        assert older["rows"][0]["tags"] == ["food"]
         assert older["rows"][0]["categorySource"] == "manual"
         assert (await client.get(url + "/transactions", params={"query": "Store #20"})).json()["rows"][0]["merchant"] == "Market"
+
+        ofx = {"kind": "transactions", "format": "ofx", "accounts": {"": account_id}, "csv": """
+OFXHEADER:100
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>
+<CURDEF>USD
+<BANKTRANLIST><STMTTRN>
+<DTPOSTED>20240103150000.000[-5:EST]
+<TRNAMT>-9.99
+<FITID>fixture-reference
+<NAME>Book &amp; Supply
+</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"""}
+        parsed = (await client.post(route + "preview", headers=owner[1], json=ofx)).json()
+        assert parsed["counts"]["ready"] == 1 and parsed["rows"][0]["merchant"] == "Book & Supply"
+        assert (await client.post(route + "commit", headers=owner[1],
+                                  json={**ofx, "preview_token": parsed["previewToken"]})).json()["imported"] == 1
+        assert (await client.post(route + "preview", headers=owner[1], json=ofx)).json()["counts"]["duplicate"] == 1
 
         balances = {"kind": "balances", "accounts": {"": account_id}, "csv":
                     'Date,Balance\n2024-01-01,"1,020.45"\n2024-01-01,"1,020.45"\n2024-01-02,20\n2024-01-02,30\n'}
@@ -1536,6 +1769,33 @@ async def test_recurring_review_splits_planning_goals_and_reports(runtime):
                                   json={"detection_key": detected[0]["detection_key"], "accept": True})).status_code == 204
         recurring = (await client.get(recurring_url)).json()
         assert recurring["events"][0]["amount"] == -1600 and recurring["suggestions"] == []
+        assert recurring["series"][0]["annual_amount"] == -83_200
+        assert recurring["forecast"][0]["starting"] == 25_000
+        assert recurring["forecast"][0]["ending"] == 18_600
+        prior = today - timedelta(days=1)
+        with factory.begin() as db:
+            transaction = db.get(Transaction, purchase)
+            transaction.date = prior
+            transaction.amount = -6500
+        event_body = {"name": "Market", "amount": -6000, "currency": "USD", "cadence": "monthly",
+                      "anchor": prior.isoformat()}
+        result = await client.post(recurring_url, headers=headers, json=event_body)
+        assert result.status_code == 201
+        event_id = result.json()["id"]
+        events = (await client.get(recurring_url, params={"start": prior.isoformat()})).json()["events"]
+        match = next(row for row in events if row["id"] == event_id and row["date"] == prior.isoformat())
+        assert match["payment_status"] == "paid"
+        assert match["payment"] == {"id": purchase, "date": prior.isoformat(), "amount": -6500, "price_changed": True}
+        notices = (await client.get(url + "/notifications")).json()
+        assert any(row["type"] == "price" and row["title"] == "Market" for row in notices["items"])
+        assert not notices["alerts"] and not notices["emailAvailable"]
+        assert (await client.put(url + "/notifications", headers=headers,
+                                 json={"digest": True, "alerts": False})).status_code == 409
+        assert (await client.delete(recurring_url + "/" + event_id, headers=headers)).status_code == 204
+        with factory.begin() as db:
+            transaction = db.get(Transaction, purchase)
+            transaction.date = date(2025, 10, 5)
+            transaction.amount = -6000
         overview = (await client.get(url + "/overview-insights")).json()
         assert len(overview["history"]["USD"]) == 2 and overview["review"]["count"] == 2
         review_url = url + "/review"
@@ -1558,13 +1818,18 @@ async def test_recurring_review_splits_planning_goals_and_reports(runtime):
         assert (await client.post(url + "/saved-reports", headers=headers,
                                   json={"name": "Groceries", "filters": period})).status_code == 201
         assert (await client.get(url + "/saved-reports")).json()[0]["filters"] == {
-            **period, "account_id": None, "merchant": ""}
+            **period, "account_id": None, "merchant": "", "tag": ""}
         chart_period = {**period, "category_id": None, "group": "category_group"}
         result = (await client.post(url + "/reports/query", headers=headers, json=chart_period)).json()
         assert result["current"] == {"income": 0, "spending": 11500, "net": -11500}
         assert {group["key"]: group["spending"] for group in result["trend"][0]["groups"]} == {
             categories["Food & Dining"]: 4000, categories["Other"]: 2000, None: 5500,
         }
+        tags = {**chart_period, "group": "tag", "tag": "ERRANDS"}
+        result = (await client.post(url + "/reports/query", headers=headers, json=tags)).json()
+        assert result["rows"] == [{"key": "errands", "income": 0, "spending": 6000, "net": -6000}]
+        response = await client.get(url + "/transactions", params={"primary_tag": "errands", "tag": "ERRANDS"})
+        assert [row["id"] for row in response.json()["rows"]] == [purchase]
         params = {key: period[key] for key in ("start", "end", "currency")}
         for category, ids in ((categories["Food & Dining"], [purchase]), ("uncategorized", [other])):
             response = await client.get(url + "/transactions", params={**params, "flow": "spending", "category": category})
@@ -2456,6 +2721,22 @@ async def test_reimbursement_groups_purchases_and_suggests_incoming_credits(runt
         assert (await client.put(groups + "/" + str(uuid4()), headers=headers, json=body)).status_code == 409
         data = (await client.get(group)).json()
         assert data["received"] == 0 and {row["id"] for row in data["purchases"]} == {lunch, tickets}
+        assert (await client.put(group + "/share", headers=headers, json={"enabled": True})).status_code == 422
+        person_path = base + "/people/" + data["personId"]
+        assert (await client.put(person_path, headers=headers, json={
+            "name": "Alex", "email": "reimbursement-viewer@example.test",
+        })).status_code == 204
+        assert (await client.put(group + "/share", headers=headers, json={"enabled": True})).status_code == 204
+        use_identity(client, viewer)
+        shared_path = f"/api/profiles/{viewer[2]}/reimbursements/shared"
+        shared, = (await client.get(shared_path)).json()
+        assert shared["remaining"] == 10_000 and "purchases" not in shared and "payments" not in shared
+        assert (await client.get(group)).status_code == 403
+        use_identity(client, owner)
+        assert (await client.put(person_path, headers=headers, json={"name": "Alex", "email": None})).status_code == 204
+        use_identity(client, viewer)
+        assert (await client.get(shared_path)).json() == []
+        use_identity(client, owner)
         assert [(candidate["id"], candidate["pending"]) for candidate in data["candidates"]] == [
             (exact, False), (near, False), (pending, True),
         ]
@@ -2835,7 +3116,7 @@ async def test_warranties_link_purchases_and_keep_owner_only_files(runtime, phot
     document_url, photo_url, next_photo_url = [warranty_url + "/files/" + str(uuid4()) for _ in range(3)]
     body = {"name": "  Laptop ", "description": "Work laptop", "serial_number": "SN-1", "retailer": "Laptop Shop",
             "purchased_on": "2026-03-02", "price": 199_900, "currency": "USD", "term_length": 1, "term_unit": "year",
-            "transaction_id": purchases[0]}
+            "return_by": "2026-04-01", "transaction_id": purchases[0]}
     contract = b"%PDF-1.4\n% Synthetic warranty terms."
     async with api_client(create_app(settings, factory=factory, receipt_storage=photo_storage), settings.origin) as client:
         use_identity(client, owner)
@@ -2844,6 +3125,7 @@ async def test_warranties_link_purchases_and_keep_owner_only_files(runtime, phot
         assert (await client.put(warranty_url, json=body)).status_code == 403
         assert (await client.put(warranty_url, headers=headers, json={**body, "term_unit": None})).status_code == 422
         assert (await client.put(warranty_url, headers=headers, json={**body, "currency": None})).status_code == 422
+        assert (await client.put(warranty_url, headers=headers, json={**body, "return_by": "2026-03-01"})).status_code == 422
         assert (await client.put(warranty_url, headers=headers, json={**body, "purchased_on": "2999-01-01"})).status_code == 422
         assert (await client.put(warranty_url, headers=headers, json={**body, "transaction_id": purchases[1]})).status_code == 404
         assert (await client.get(url + "/warranties")).json() == []
@@ -2852,6 +3134,7 @@ async def test_warranties_link_purchases_and_keep_owner_only_files(runtime, phot
                                      content=receipt_fixture())).json()["id"]
         row, = (await client.get(url + "/warranties")).json()
         assert row["name"] == "Laptop" and row["serialNumber"] == "SN-1" and row["expiresOn"] == "2027-03-02"
+        assert row["returnBy"] == "2026-04-01"
         assert row["transaction"] == {"id": purchases[0], "date": "2026-03-02", "merchant": "Laptop Shop",
                                       "amount": -199_900, "currency": "USD", "account": "Checking", "photos": [receipt]}
         assert row["photo"] is None and row["documents"] == []

@@ -45,6 +45,7 @@ export class WarrantyEditor implements OnInit, OnDestroy {
   readonly serial = signal('');
   readonly retailer = signal('');
   readonly purchasedOn = signal(this.today);
+  readonly returnBy = signal('');
   readonly price = signal('');
   readonly currency = signal('USD');
   readonly preset = signal<Preset>('1');
@@ -54,6 +55,10 @@ export class WarrantyEditor implements OnInit, OnDestroy {
   readonly photoFile = signal<File | null>(null);
   readonly photoPreview = signal('');
   readonly photoRemoved = signal(false);
+  readonly scanAvailable = signal(false);
+  readonly scanning = signal(false);
+  readonly scanned = signal<{amount: number | null; purchasedOn: string | null} | null>(null);
+  readonly scanMessage = signal('');
   readonly pending = signal<PendingFile[]>([]);
   readonly saving = signal(false);
   readonly error = signal('');
@@ -104,6 +109,7 @@ export class WarrantyEditor implements OnInit, OnDestroy {
       this.serial.set(row.serialNumber);
       this.retailer.set(row.retailer);
       this.purchasedOn.set(row.purchasedOn);
+      this.returnBy.set(row.returnBy ?? '');
       if (row.price !== null && row.currency) {
         this.price.set((row.price / 100).toFixed(2));
         this.currency.set(row.currency);
@@ -205,6 +211,12 @@ export class WarrantyEditor implements OnInit, OnDestroy {
     this.photoPreview.set(URL.createObjectURL(file));
     this.photoRemoved.set(false);
     this.error.set('');
+    this.scanned.set(null);
+    this.scanMessage.set('');
+    if (this.store.live) {
+      void this.store.api.profile<{available: boolean}>(this.store.activeId(), 'GET', '/receipt-ocr')
+        .then(result => this.scanAvailable.set(result.available), () => this.scanAvailable.set(false));
+    }
   }
 
   clearPhoto(): void {
@@ -212,6 +224,37 @@ export class WarrantyEditor implements OnInit, OnDestroy {
     this.photoFile.set(null);
     this.photoPreview.set('');
     this.photoRemoved.set(true);
+    this.scanned.set(null);
+    this.scanMessage.set('');
+  }
+
+  async scanReceipt(): Promise<void> {
+    const file = this.photoFile();
+    if (!file || this.scanning() || this.linked()) return;
+    const profile = this.store.activeId();
+    this.scanning.set(true);
+    this.scanned.set(null);
+    this.scanMessage.set('');
+    try {
+      const result = await this.store.api.profile<{amount: number | null; purchasedOn: string | null}>(
+        profile, 'POST', '/receipt-ocr', await preparePhoto(file));
+      if (this.photoFile() !== file || this.store.activeId() !== profile) return;
+      if (result.amount !== null || result.purchasedOn) this.scanned.set(result);
+      else this.scanMessage.set('Could not read a total or an unambiguous date.');
+    } catch (error) {
+      this.scanMessage.set(errorText(error));
+    } finally {
+      this.scanning.set(false);
+    }
+  }
+
+  applyReceipt(): void {
+    const result = this.scanned();
+    if (!result || this.linked()) return;
+    if (result.amount !== null) this.price.set((result.amount / 100).toFixed(2));
+    if (result.purchasedOn) this.purchasedOn.set(result.purchasedOn);
+    this.scanned.set(null);
+    this.scanMessage.set('Details filled in. Check the amount, date, and currency before saving.');
   }
 
   chooseFiles(input: HTMLInputElement): void {
@@ -270,6 +313,7 @@ export class WarrantyEditor implements OnInit, OnDestroy {
         name: this.name().trim(), description: this.description(), serial_number: this.serial(),
         retailer: this.retailer(), purchased_on: this.purchasedOn(), price, currency: price === null ? null : this.currency(),
         term_length: term.length, term_unit: term.unit, transaction_id: this.linked()?.id ?? null,
+        return_by: this.returnBy() || null,
       });
       const row = this.warranty();
       const photo = this.photoFile();

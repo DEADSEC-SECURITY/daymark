@@ -8,7 +8,8 @@ export interface WarrantyDocument { id: string; name: string; contentType: strin
 export interface Warranty {
   id: string; name: string; description: string; serialNumber: string; retailer: string; purchasedOn: string;
   price: number | null; currency: string | null; termLength: number | null; termUnit: TermUnit | null;
-  expiresOn: string | null; transaction: WarrantyTransaction | null; photo: string | null; documents: WarrantyDocument[];
+  expiresOn: string | null; returnBy: string | null;
+  transaction: WarrantyTransaction | null; photo: string | null; documents: WarrantyDocument[];
 }
 
 export const endingSoonDays = 90;

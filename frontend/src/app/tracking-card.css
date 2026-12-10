@@ -53,7 +53,7 @@
 .tracking-covers strong { font-weight: 620; }
 .tracking-covers .text-action { justify-self: start; min-block-size: 0; text-align: start; }
 .tracking-stop { display: grid; gap: 10px; margin: 0 -16px -16px; padding: 14px 16px; border-radius: 0 0 11px 11px;
-  background: #fbeeeb; color: #7c2a1f; }
+  background: light-dark(#fbeeeb, #3e2724); color: light-dark(#7c2a1f, #f4b3a8); }
 .tracking-stop > span { display: grid; gap: 1px; }
 .tracking-stop small { color: inherit; }
 .refund-card .form-stack { margin-block-start: 0; }

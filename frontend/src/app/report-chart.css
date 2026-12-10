@@ -1,5 +1,5 @@
 :host { display: block; min-width: 0; }
-.chart-empty { background: #f6f7f4; padding: 45px 18px; text-align: center; color: var(--muted); border-radius: 9px; }
+.chart-empty { background: light-dark(#f6f7f4, #1a201c); padding: 45px 18px; text-align: center; color: var(--muted); border-radius: 9px; }
 .chart-label { display: flex; align-items: baseline; gap: 8px; width: 100%; padding-block: 6px; min-width: 0; }
 .chart-label i { align-self: center; width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .chart-label span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -7,7 +7,7 @@
 a.chart-label:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .sankey-figure { display: grid; grid-template-columns: min(31%, 13rem) minmax(0, 1fr) min(31%, 13rem);
   grid-template-rows: auto var(--flow-height); gap: 6px 0;
-  border: 1px solid var(--line); border-radius: 9px; padding: clamp(8px, 1.6vw, 18px); background: #f8f9f6; }
+  border: 1px solid var(--line); border-radius: 9px; padding: clamp(8px, 1.6vw, 18px); background: light-dark(#f8f9f6, #1a201c); }
 .sankey-plot { grid-row: 2; grid-column: 2; display: block; width: 100%; height: var(--flow-height); }
 .flow-ribbon { opacity: .47; }
 .flow-guide { fill: none; stroke-width: 1; opacity: .7; vector-effect: non-scaling-stroke; }
@@ -40,7 +40,7 @@ a.chart-label:hover span { text-decoration: underline; text-underline-offset: 3p
 .donut svg a:hover circle { stroke-width: 30; }
 .donut-labels li + li { border-top: 1px solid var(--line); }
 .ranked-chart { display: grid; gap: 10px; }
-.rank-track { height: 8px; border-radius: 8px; background: #eef1ed; }
+.rank-track { height: 8px; border-radius: 8px; background: light-dark(#eef1ed, #303a33); }
 .rank-track i { display: block; height: 100%; border-radius: 8px; background: var(--teal); max-width: 100%; }
 .treemap { position: relative; height: clamp(194px, 29vw, 292px); background: var(--panel); }
 .tile { position: absolute; padding: 1.5px; min-height: 0; min-width: 0; }
@@ -58,7 +58,7 @@ a.chart-label:hover span { text-decoration: underline; text-underline-offset: 3p
 .trend-periods { display: flex; gap: clamp(9px, 1.5vw, 22px); }
 .trend-periods li { flex: 1 0 53px; min-width: 0; display: grid; grid-template-rows: auto auto; text-align: center; gap: 6px; }
 .trend-area { height: var(--plot-height); display: flex; justify-content: center; gap: 3px; position: relative;
-  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), #edf0ed calc(25% - 1px) 25%); }
+  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), light-dark(#edf0ed, #303a33) calc(25% - 1px) 25%); }
 .trend-area::before { content: ''; position: absolute; inset: auto 0 var(--zero) 0; border-bottom: 1px solid #bbc7bf; }
 .trend-track { position: relative; display: block; width: min(40%, 34px); min-width: 0; }
 .trend-area.stacked .trend-track { position: absolute; height: 100%; }

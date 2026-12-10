@@ -151,7 +151,7 @@ function validMonth(value: string): boolean {
       </daymark-modal>
     }
     @if (amountEdit(); as entry) {
-      <daymark-manual-amount-editor [row]="entry" (closed)="amountEdit.set(null)" (saved)="amountSaved($event)" />
+      <daymark-manual-amount-editor [row]="entry" (closed)="amountEdit.set(null)" (saved)="amountSaved($event)" (removed)="manualRemoved()" />
     }
     @if (reimbursementDialog(); as dialog) {
       <daymark-reimbursement-dialog [purchases]="dialog.purchases"
@@ -186,7 +186,7 @@ function validMonth(value: string): boolean {
           }
           <dl class="detail-facts">
             <div><dt>Category</dt><dd>
-              @if (store.isOwner() && row.categorySource !== 'refund' && !editing()) {
+              @if (store.canEdit() && row.categorySource !== 'refund' && !editing()) {
                 <button type="button" class="button category-button" [attr.aria-label]="'Change category, currently ' + categoryText"
                   (click)="startCategoryEdit(row.categoryId)">
                   <daymark-category-symbol [category]="categoryEntry(row.categoryId)" />{{ categoryText }}<svg lucideIcon="chevron-down"></svg>
@@ -221,7 +221,7 @@ function validMonth(value: string): boolean {
           } @else if (row.categorySource === 'manual') {
             <p class="category-reason secondary">Set manually</p>
           }
-          @if (store.isOwner() && row.categorySource !== 'refund' && editing()) {
+          @if (store.canEdit() && row.categorySource !== 'refund' && editing()) {
               <form class="category-edit" data-defer-pwa-update (submit)="saveCategory($event, row.id, categoryChoice(), remember())">
                 <label class="select-field"><span class="sr-only">Assign category</span>
                   <daymark-select>
@@ -233,7 +233,7 @@ function validMonth(value: string): boolean {
                     </select>
                   </daymark-select>
                 </label>
-                @if (row.merchant && !row.transfer && categoryChoice() && categoryChoice() !== row.categoryId) {
+                @if (store.isOwner() && row.merchant && !row.transfer && categoryChoice() && categoryChoice() !== row.categoryId) {
                   <label class="category-remember">
                     <input type="checkbox" [checked]="remember()" (change)="remember.set(!remember())">
                     <span>Remember for future transactions from {{ row.merchant }}</span>
@@ -283,6 +283,8 @@ export default class Transactions {
   readonly reportEnd = signal(this.route.snapshot.queryParamMap.get('end') ?? '');
   readonly reportMerchant = signal(this.route.snapshot.queryParamMap.get('merchant') ?? '');
   readonly reportExactMerchant = signal(this.route.snapshot.queryParamMap.get('exact_merchant') ?? '');
+  readonly reportTag = signal(this.route.snapshot.queryParamMap.get('tag') ?? '');
+  readonly reportPrimaryTag = signal(this.route.snapshot.queryParamMap.get('primary_tag'));
   readonly reportFlow = signal(this.route.snapshot.queryParamMap.get('flow') ?? '');
   readonly sheetLayout = viewportMatches('(max-width: 860px)');
   readonly selection = signal<string | null>(this.route.snapshot.queryParamMap.get('selected'));
@@ -300,15 +302,16 @@ export default class Transactions {
     account: this.account(), category: this.category(), query: this.query().trim(), month: this.period(),
     currency: this.reportCurrency(), posted_only: this.reportCurrency() || this.routeParams().get('posted_only') === 'true' ? 'true' : 'false',
     start: this.reportStart(), end: this.reportEnd(), merchant: this.reportMerchant(), exact_merchant: this.reportExactMerchant(),
-    flow: this.reportFlow(),
-  }).filter(([, value]) => value)).toString());
+    tag: this.reportTag(), flow: this.reportFlow(),
+    ...(this.reportPrimaryTag() === null ? {} : {primary_tag: this.reportPrimaryTag() ?? ''}),
+  }).filter(([key, value]) => value || key === 'primary_tag')).toString());
   private readonly historyKey = computed(() => [this.store.activeId(), this.store.primaryCurrency(), this.historyFilter()].join('?'));
   readonly loaded = computed(() => {
     const page = this.history();
     return page?.key === this.historyKey() ? page : null;
   });
   private profileId = this.store.profile().id;
-  readonly context = computed(() => [this.store.isOwner() ? '' : 'Shared · View only',
+  readonly context = computed(() => [this.store.isOwner() ? '' : this.store.canEdit() ? 'Household editor' : 'Shared · View only',
     this.reportStart() && this.reportEnd() ? this.dateLabel(this.reportStart(), true) + ' – ' + this.dateLabel(this.reportEnd(), true) : '',
   ].filter(Boolean).join(' · '));
   readonly periods = computed(() => [...new Set(this.store.profile().transactions.map((row) => row.date.slice(0, 7)))].sort().reverse());
@@ -354,10 +357,14 @@ export default class Transactions {
   });
 
   private matchesSampleReport(profile: Profile, row: Transaction): boolean {
+    const tags = (row.tags ?? []).map(tag => tag.toLowerCase());
+    const tag = this.reportTag().trim().toLowerCase();
+    const first = this.reportPrimaryTag();
     if (row.pending || (row.currency ?? 'USD') !== this.reportCurrency() ||
       (this.reportStart() && row.date < this.reportStart()) || (this.reportEnd() && row.date > this.reportEnd()) ||
       !row.merchant.toLowerCase().includes(this.reportMerchant().trim().toLowerCase()) ||
-      (this.reportExactMerchant() && row.merchant !== this.reportExactMerchant())) return false;
+      (this.reportExactMerchant() && row.merchant !== this.reportExactMerchant()) ||
+      (tag && !tags.includes(tag)) || (first !== null && (tags[0] ?? '') !== first)) return false;
     const validSplit = row.splits?.length && row.splits.reduce((sum, part) => sum + part.amount, 0) === row.amount;
     return (validSplit ? row.splits! : [row]).some(part => {
       const entry = profile.categories.find(candidate => candidate.id === part.categoryId);
@@ -502,6 +509,13 @@ export default class Transactions {
     this.updateRow(row);
   }
 
+  manualRemoved(): void {
+    this.pick(null);
+    this.linkedRow.set(null);
+    void this.store.refresh();
+    void this.loadHistory();
+  }
+
   showReimbursements(): void {
     this.reimbursementDialog.set({purchases: []});
   }
@@ -569,6 +583,8 @@ export default class Transactions {
     this.reportEnd.set('');
     this.reportMerchant.set('');
     this.reportExactMerchant.set('');
+    this.reportTag.set('');
+    this.reportPrimaryTag.set(null);
     this.reportFlow.set('');
     this.pick(null);
   }

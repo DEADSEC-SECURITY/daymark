@@ -56,18 +56,22 @@ def require_csrf(request, settings):
         raise HTTPException(403, "Invalid request origin")
 
 
-def require_profile(db, user, profile_id, *, owner=False, lock=False):
+def require_profile(db, user, profile_id, *, owner=False, editor=False, lock=False):
     query = select(Profile).where(Profile.id == profile_id)
     profile = db.scalar(query.with_for_update() if lock else query)
-    if not profile or (profile.owner_id != user.id and not db.get(Viewer, (profile_id, user.id))):
+    if not profile:
         raise HTTPException(404, "Profile not found")
-    if owner and profile.owner_id != user.id:
-        raise HTTPException(403, "This profile is view-only")
+    if profile.owner_id != user.id:
+        grant = db.get(Viewer, (profile_id, user.id))
+        if not grant:
+            raise HTTPException(404, "Profile not found")
+        if owner or (editor and not grant.can_edit):
+            raise HTTPException(403, "This profile does not allow that action")
     return profile
 
 
-def lock_owned_profile(db, user, profile_id):
-    require_profile(db, user, profile_id, owner=True, lock=True)
+def lock_owned_profile(db, user, profile_id, *, allow_editor=False):
+    require_profile(db, user, profile_id, owner=not allow_editor, editor=allow_editor, lock=True)
     if db.bind.dialect.name == "sqlite":
         # SQLite ignores SELECT FOR UPDATE. Take the writer lock before reading mutable state.
         db.execute(update(Profile).where(Profile.id == profile_id).values(name=Profile.name))

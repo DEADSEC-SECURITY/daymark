@@ -171,7 +171,7 @@ def sync_connection(factory, plaid, item_id):
     with factory.begin() as db:
         db.scalar(select(Profile).where(Profile.id == profile_id).with_for_update())
         item = db.scalar(select(BankItem).where(BankItem.id == item_id).with_for_update())
-        if not item or not due(item):
+        if not item or item.status == "disconnected" or not due(item):
             return False
         credential = item.token_ciphertext
         lease = now() + timedelta(minutes=3)
