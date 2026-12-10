@@ -53,6 +53,25 @@ export interface Account {
   due?: string;
 }
 
+export const accountKindLabels = {checking: 'Checking', savings: 'Savings', investment: 'Investments',
+  other: 'Other', car: 'Vehicles', credit: 'Credit cards', loan: 'Loans'};
+
+export type AssetSplits = Record<string, {physical: number; vehicles: number}>;
+
+export function assetParts(accounts: readonly Account[], splits: AssetSplits = {}) {
+  const amounts = new Map<string, number>();
+  const add = (label: string, amount: number) => amounts.set(label, (amounts.get(label) ?? 0) + amount);
+  for (const account of accounts) {
+    if (account.balance === null || account.kind === 'credit' || account.kind === 'loan') continue;
+    const {physical = 0, vehicles = 0} = splits[account.id] ?? {};
+    if (physical) add('Physical assets', physical);
+    if (vehicles) add(accountKindLabels.car, vehicles);
+    const label = account.isCrypto ? 'Crypto' : accountKindLabels[account.kind];
+    add(label, account.balance - physical - vehicles);
+  }
+  return [...amounts].filter(([, amount]) => amount !== 0).sort((a, b) => b[1] - a[1]);
+}
+
 export interface RefundBadge {
   status: 'due' | 'paused' | 'refunded' | 'linked' | 'possible';
   remaining?: number;

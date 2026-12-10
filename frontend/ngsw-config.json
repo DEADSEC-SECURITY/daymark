@@ -11,7 +11,7 @@
     }
   ],
   "navigationUrls": [
-    "/", "/overview", "/accounts", "/investments", "/transactions", "/cash-flow", "/budget", "/reports", "/taxes",
+    "/", "/overview", "/accounts", "/physical-assets", "/investments", "/investments/company/**", "/transactions", "/cash-flow", "/budget", "/reports", "/taxes",
     "/recurring", "/review", "/goals", "/goals/**", "/debts", "/categories", "/sharing", "/settings", "/settings/**", "/admin", "/sign-in"
   ]
 }

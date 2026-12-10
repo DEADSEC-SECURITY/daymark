@@ -47,6 +47,9 @@ READ_ROUTES = (
 )
 
 PRIVATE_READ_ROUTES = (
+    ("list_physical_assets", "GET", "/physical-assets", "Read the owner's physical asset inventory and valuations."),
+    ("get_physical_asset", "GET", "/physical-assets/{account_id}/{holding_id}", "Read a physical asset's value history, lots, sales, and linked evidence."),
+    ("find_physical_asset_links", "GET", "/physical-assets/links", "Find purchase transactions and warranties to link to a physical asset."),
     ("get_transaction_review", "GET", "/review", "Read the private transaction review inbox."),
     ("preview_category_rule", "GET", "/rules/{rule_id}/preview", "Preview the transactions a category rule would change."),
     ("get_transaction_details", "GET", "/transactions/{transaction_id}/details", "Read the private note and receipt IDs for a transaction."),
@@ -57,6 +60,9 @@ PRIVATE_READ_ROUTES = (
 )
 
 WRITE_ROUTES = (
+    ("record_physical_asset_activity", "PUT", "/physical-assets/{account_id}/{holding_id}/movements/{movement_id}", "Record a purchase, assign opening units to an existing purchase, or record a sale using FIFO. Supply a UUID for the movement and an amount in the holding currency. No bank transaction is created."),
+    ("save_physical_asset_appraisal", "PUT", "/physical-assets/{account_id}/{holding_id}/appraisal", "Record a dated per-unit appraisal in the holding currency and choose whether net worth uses it."),
+    ("link_physical_asset_records", "PUT", "/physical-assets/{account_id}/{holding_id}/links", "Link or unlink an owner's purchase transaction and warranty."),
     ("set_vehicle_value", "PUT", "/vehicles/{account_id}/value", "Record an owner-provided car value in account currency minor units for a specific date. This does not create a transaction."),
     ("rename_account", "PATCH", "/accounts/{account_id}", "Set or clear the account nickname."),
     ("create_manual_account", "POST", "/accounts/manual", "Create a manually tracked account."),

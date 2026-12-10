@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     session_secret: SecretStr
     encryption_key: SecretStr
     oidc_issuer: str
+    oidc_recovery_path: str | None = None
+    oidc_email_verification_path: str | None = None
     oidc_client_id: str
     oidc_client_secret: SecretStr
     sso_environment_only: bool = False
@@ -66,6 +68,7 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_sender_email: str | None = None
     smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    smtp_ca_bundle: str | None = None
     push_private_key: SecretStr | None = None
     push_contact_email: str | None = None
     finnhub_api_key: SecretStr | None = None
@@ -111,8 +114,11 @@ class Settings(BaseSettings):
             raise ValueError("DAYMARK_SMTP_* settings: " + smtp)
         if issuer.scheme != "https" and not (issuer.scheme == "http" and issuer.hostname in {"localhost", "127.0.0.1"}):
             raise ValueError("The OIDC issuer needs HTTPS outside loopback")
-        if issuer.username or issuer.query or issuer.fragment:
+        if issuer.username is not None or issuer.query or issuer.fragment or not issuer.hostname:
             raise ValueError("The OIDC issuer cannot include credentials, query parameters, or fragments")
+        for path in (self.oidc_recovery_path, self.oidc_email_verification_path):
+            if path and not re.fullmatch(r"/if/flow/[a-z0-9-]+/", path):
+                raise ValueError("OIDC recovery and email verification paths must point to Authentik flows")
         if len(self.session_secret.get_secret_value()) < 32:
             raise ValueError("Use at least 32 random characters for DAYMARK_SESSION_SECRET")
         storage = (self.receipt_s3_endpoint, self.receipt_s3_bucket,
@@ -130,6 +136,12 @@ class Settings(BaseSettings):
     @property
     def secure_cookie(self):
         return self.origin.startswith("https://")
+
+    def oidc_flow_url(self, path):
+        if not path:
+            return None
+        issuer = urlsplit(self.oidc_issuer)
+        return f"{issuer.scheme}://{issuer.netloc}{path}"
 
     @property
     def plaid_webhook_url(self):

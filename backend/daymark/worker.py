@@ -1,16 +1,20 @@
-from datetime import timedelta
+from datetime import date, timedelta
 
 from celery import Celery
+from celery.schedules import crontab
 from sqlalchemy import delete, select
 
+from .account_email import deliver_account_emails
 from .config import get_settings
 from .db import BankItem, BrowserSession, IntegrationUsage, LinkSession, now, session_factory
 from .ibkr import IBKR_SOURCE, sync_connection
 from .integration_usage import RETENTION_DAYS
 from .manual_holdings import refresh_scheduled_quotes
 from .market_credentials import finnhub_key
+from .market_research import MARKET_ZONE, RESEARCH_ZONE, company_cache
 from .notifications import deliver_notifications
 from .plaid import Plaid
+from .portfolio import held_research_instruments
 from .push import deliver_push
 from .receipt_storage import ReceiptStorage, clean_receipt_objects
 from .runtime_integrations import provider_value
@@ -23,11 +27,13 @@ celery = Celery("daymark", broker=settings.broker_url.get_secret_value() if sett
 celery.conf.update(
     task_ignore_result=True, task_serializer="json", accept_content=["json"],
     task_acks_late=True, task_reject_on_worker_lost=True,
-    worker_prefetch_multiplier=1,
+    worker_prefetch_multiplier=1, timezone=RESEARCH_ZONE,
     beat_schedule={
         "daymark-due-items": {"task": "daymark.sweep", "schedule": 900.0},
+        "daymark-company-research": {"task": "daymark.refresh_held_research", "schedule": crontab(hour=0, minute=0)},
         "daymark-market-quotes": {"task": "daymark.refresh_market_quotes", "schedule": 14400.0},
         "daymark-notifications": {"task": "daymark.deliver_notifications", "schedule": 3600.0},
+        "daymark-account-email": {"task": "daymark.deliver_account_emails", "schedule": 60.0},
     },
 )
 
@@ -45,10 +51,34 @@ def refresh_market_quotes():
     refresh_scheduled_quotes(factory, key, crypto_key)
 
 
+@celery.task(name="daymark.refresh_held_research")
+def refresh_held_research():
+    with factory() as db:
+        if not finnhub_key(db, settings):
+            return
+        instruments = held_research_instruments(db)
+    night = now().astimezone(MARKET_ZONE).date().isoformat()
+    for symbol, currency in sorted(instruments):
+        refresh_company.delay(symbol, currency, night)
+
+
+@celery.task(name="daymark.refresh_company", rate_limit="5/m")
+def refresh_company(symbol, currency, night):
+    with factory() as db:
+        key = finnhub_key(db, settings)
+        if key:
+            company_cache(db, symbol, currency, key, nightly=date.fromisoformat(night))
+
+
 @celery.task(name="daymark.deliver_notifications")
 def notify():
     deliver_notifications(factory, settings)
     deliver_push(factory, settings)
+
+
+@celery.task(name="daymark.deliver_account_emails")
+def account_email():
+    deliver_account_emails(factory, settings)
 
 
 @celery.task(name="daymark.sweep")

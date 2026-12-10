@@ -1,4 +1,5 @@
 import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { dateLabel, formatDecimal, money, type Account } from './finance';
 import { Icon } from './icon';
 import { FormSelect } from './form-select';
@@ -9,14 +10,20 @@ import { Modal } from './ui';
 import { dateKey, errorText, WorkflowResource } from './workflow-tools';
 
 type TrackedKind = 'trading_card' | 'watch' | 'crypto' | 'motorcycle' | 'rv' | 'real_estate';
-type AssetType = 'equity' | 'commodity' | 'custom' | 'coin' | TrackedKind;
+type ManualAssetKind = TrackedKind | 'custom' | 'physical';
+type AssetType = 'equity' | 'commodity' | 'coin' | ManualAssetKind;
 type Pricing = 'market' | 'manual' | 'metal';
 type Metal = 'gold' | 'silver';
 
-interface CoinMatch { slug: string; name: string; metal: Metal; fineOunces: string }
+function isTrackedKind(kind: ManualAssetKind): kind is TrackedKind {
+  return kind !== 'custom' && kind !== 'physical';
+}
+
+interface CoinMatch { slug: string; name: string; metal: Metal; fineOunces: string; source?: 'royal-mint' | 'bullion-price-check'; sourceUrl?: string; }
 interface CoinDetails {
   metal: Metal; fineOunces: string; weight?: string; unit?: 'g' | 'ozt'; purity?: string;
   slug?: string; name?: string; spotAsOf: string;
+  source?: CoinMatch['source']; sourceUrl?: string;
 }
 interface DealerOffers {
   currency: string;
@@ -55,6 +62,8 @@ interface Position {
   pricing: Pricing | 'crypto'; assetType: AssetType; valuationDate: string; marketUnit?: string; fxRateDate?: string;
   coin?: CoinDetails;
   asset?: {kind: TrackedKind} & Record<string, string | number | boolean>;
+  appraisal?: {active: boolean};
+  referenceValuation?: {quote: string};
 }
 
 interface Match { symbol: string; name: string; currency: string; kind: 'equity'; exchange: string }
@@ -66,7 +75,7 @@ interface Draft { id: string; position?: Position }
 
 @Component({
   selector: 'daymark-manual-holdings',
-  imports: [Icon, Modal, FormSelect, FormSwitch],
+  imports: [Icon, Modal, FormSelect, FormSwitch, RouterLink],
   templateUrl: './manual-holdings.html',
   styleUrl: './manual-holdings.css',
 })
@@ -81,12 +90,14 @@ export class ManualHoldings {
   readonly draft = signal<Draft | null>(null);
   readonly remove = signal<Position | null>(null);
   readonly pricing = signal<Pricing>('manual');
-  readonly assetKind = signal<TrackedKind | 'custom'>('custom');
+  readonly assetKind = signal<ManualAssetKind>('custom');
   readonly trackedAssets = TRACKED_ASSETS;
   readonly assetKinds = Object.keys(TRACKED_ASSETS) as TrackedKind[];
+  readonly inPhysicalInventory = (position: Position) => position.pricing === 'metal' ||
+    ['coin', 'trading_card', 'watch', 'real_estate', 'physical'].includes(position.assetType);
   readonly selectedAsset = computed(() => {
     const kind = this.assetKind();
-    return kind === 'custom' ? null : TRACKED_ASSETS[kind];
+    return isTrackedKind(kind) ? TRACKED_ASSETS[kind] : null;
   });
   readonly assetConfigured = computed(() => this.resource.data()?.assetProviders?.[this.assetKind() as TrackedKind] === true);
   readonly autoCrypto = signal(false);
@@ -163,13 +174,15 @@ export class ManualHoldings {
     this.clearSearch();
     this.resetEstimate();
     this.draft.set({id: position?.id ?? crypto.randomUUID(), position});
-    this.assetKind.set(position?.asset?.kind ?? (this.account().isCrypto ? 'crypto' : 'custom'));
+    this.assetKind.set(position?.asset?.kind ?? (position?.assetType === 'physical' ? 'physical'
+      : this.account().isCrypto ? 'crypto' : 'custom'));
     this.autoCrypto.set(position?.pricing === 'crypto');
     this.pricing.set(this.account().isCrypto || position?.pricing === 'crypto' ? 'manual'
       : position?.pricing ?? (this.canPriceDraft() ? 'market' : 'manual'));
     this.selectedCoin.set(position?.coin?.slug ? {
       slug: position.coin.slug, name: position.coin.name ?? position.description,
       metal: position.coin.metal, fineOunces: position.coin.fineOunces,
+      source: position.coin.source, sourceUrl: position.coin.sourceUrl,
     } : null);
     this.choice.set(position?.pricing === 'market' && this.canPriceDraft() ? {
       symbol: position.symbol, name: position.description, currency: position.marketUnit ?? position.currency, kind: 'equity', exchange: '',
@@ -190,7 +203,7 @@ export class ManualHoldings {
   }
 
   setAssetKind(kind: string): void {
-    this.assetKind.set(kind as TrackedKind | 'custom');
+    this.assetKind.set(kind as ManualAssetKind);
     this.autoCrypto.set(false);
     this.resetEstimate();
   }
@@ -217,7 +230,7 @@ export class ManualHoldings {
 
   async previewAsset(form: HTMLFormElement): Promise<void> {
     const kind = this.assetKind();
-    if (kind === 'custom' || !this.assetConfigured() || this.estimating()) return;
+    if (!isTrackedKind(kind) || !this.assetConfigured() || this.estimating()) return;
     this.resetEstimate();
     const request = this.estimateRequest;
     this.estimating.set(true);
@@ -330,7 +343,7 @@ export class ManualHoldings {
     const kind = this.assetKind();
     if (!draft || this.resource.saving() || (market && (!this.canPriceDraft() || !match))) return;
     const fields = new FormData(form);
-    const asset = !market && !metal && kind !== 'custom' ? this.assetInput(fields, kind) : null;
+    const asset = !market && !metal && isTrackedKind(kind) ? this.assetInput(fields, kind) : null;
     const quoted = market || metal || asset?.['auto_price'] === true;
     const selected = this.selectedCoin();
     const coin = metal ? selected ? {catalog_slug: selected.slug} : {

@@ -1,25 +1,18 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { dateLabel, formatDecimal, formatPrice, money, priceFormatter } from './finance';
 import { NetWorthChart } from './net-worth-chart';
 import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
+import { Holding, HoldingAmount, HoldingFacts, researchCurrency } from './holding-facts';
 import { WorkflowResource } from './workflow-tools';
 
 const allocationColors = [1, 2, 3, 4, 5, 6, 7].map(step => `var(--series-${step})`);
 
-type HoldingAmount = 'marketValue' | 'quote' | 'costBasis' | 'unrealizedPnl';
 type PrimaryGains = Record<string, string> | null;
 
-interface Holding {
-  id: string; account: string; accountName: string; symbol: string; description: string; currency: string;
-  quantity: string; quote: string | null; marketValue: string; costBasis: string | null;
-  unrealizedPnl: string | null; asOf: string; marketUnit?: string; fxRateDate?: string;
-  display?: Record<HoldingAmount, string | null> & {currency: string};
-  originalValue?: {amount: string; currency: string; recordedAt: string; rateDate: string | null};
-  pricing?: 'manual' | 'market'; assetType?: 'equity' | 'commodity' | 'custom';
-}
 interface Point { date: string; balance: number; }
 interface Portfolio {
   accounts: {id: string; name: string}[];
@@ -33,24 +26,29 @@ interface Portfolio {
   earliestTrade: string | null;
   coverage: {account: string; name: string; manual: boolean; holdingsDate: string | null; tradesThrough: string | null; issue: string | null}[];
 }
-interface Company {
-  companyName: string; industry?: string; exchangeFullName?: string; country?: string; ipoDate?: string; website?: string;
+interface SearchResult {
+  matches: {symbol: string; name: string; currency: string}[];
+  stale: boolean;
 }
-type CompanyResult = {status: 'available' | 'unconfigured' | 'unavailable'; profile: Company | null};
 
 @Component({
   selector: 'daymark-investments',
-  imports: [FormSelect, Modal, NetWorthChart, PageTitle, RouterLink],
+  imports: [FormSelect, HoldingFacts, Modal, NetWorthChart, NgTemplateOutlet, PageTitle, RouterLink],
   templateUrl: './investments.html',
   styleUrl: './investments.css',
 })
 export default class Investments {
   readonly store = inject(PreviewStore);
-  readonly account = signal('');
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly accountFromRoute = this.route.snapshot.queryParamMap.get('account') ?? '';
+  readonly account = signal(this.accountFromRoute);
   readonly range = signal(90);
   readonly activeHolding = signal<Holding | null>(null);
-  readonly company = signal<CompanyResult | null>(null);
-  readonly companyLoading = signal(false);
+  readonly searchQuery = signal('');
+  readonly companies = new WorkflowResource<SearchResult>(this.store,
+    () => '/investments/company-search?' + new URLSearchParams({query: this.searchQuery()}));
+  readonly researchCurrency = researchCurrency;
   readonly detail = new WorkflowResource<Portfolio>(this.store, () => this.path());
   readonly accounts = computed(() => this.store.profile().accounts.filter(account => account.hasInvestmentFeed));
   readonly data = this.detail.data;
@@ -103,8 +101,9 @@ export default class Investments {
       this.store.bankStatus().find(item => item.environment === 'ibkr')?.lastImportAt;
       untracked(() => {
         if (profile !== this.profileId) {
+          this.account.set(this.profileId ? '' : this.accountFromRoute);
           this.profileId = profile;
-          this.account.set('');
+          this.searchQuery.set('');
           this.closeHolding();
         }
         if (owner) void this.detail.load();
@@ -115,6 +114,7 @@ export default class Investments {
   chooseAccount(id: string): void {
     this.closeHolding();
     this.account.set(id);
+    void this.router.navigate([], {relativeTo: this.route, queryParams: {account: id || null}, replaceUrl: true});
     if (this.store.isOwner()) void this.detail.load();
   }
 
@@ -125,25 +125,17 @@ export default class Investments {
 
   closeHolding(): void {
     this.activeHolding.set(null);
-    this.company.set(null);
-    this.companyLoading.set(false);
   }
 
-  async loadCompany(): Promise<void> {
-    const holding = this.activeHolding();
-    const profile = this.store.activeId();
-    if (!holding || this.companyLoading()) return;
-    this.companyLoading.set(true);
-    try {
-      const currency = holding.fxRateDate && holding.marketUnit ? holding.marketUnit : holding.currency;
-      const params = new URLSearchParams({symbol: holding.symbol, currency});
-      const result = await this.store.api.profile<CompanyResult>(profile, 'GET', '/investments/company?' + params);
-      if (this.activeHolding() === holding) this.company.set(result);
-    } catch {
-      if (this.activeHolding() === holding) this.company.set({status: 'unavailable', profile: null});
-    } finally {
-      if (this.activeHolding() === holding) this.companyLoading.set(false);
+  searchCompanies(event: Event, value: string): void {
+    event.preventDefault();
+    const query = value.trim();
+    if (!query) {
+      this.searchQuery.set('');
+      return;
     }
+    this.searchQuery.set(query);
+    void this.companies.load();
   }
 
   /** A holding's share of the positive holdings in its own currency, as a percentage. */
@@ -178,10 +170,6 @@ export default class Investments {
     return priceFormatter(currency, true).formatToParts(Number(value))
       .filter(part => part.type !== 'currency' && part.type !== 'literal')
       .map(part => part.value).join('');
-  }
-
-  companySummary(profile: Company): string {
-    return [profile.exchangeFullName, profile.industry, profile.country].filter(Boolean).join(' · ');
   }
 
   private path(): string {

@@ -32,8 +32,9 @@ class SmtpConfig:
     port: int
     security: str
     username: str | None
-    password: str | None
+    password: str | None = field(repr=False)
     sender: str
+    ca_bundle: str | None = None
 
     @property
     def problem(self):
@@ -67,7 +68,9 @@ def saved_smtp(db, settings):
 
 
 def save_smtp(db, settings, config):
-    ciphertext = cipher(settings).encrypt(json.dumps(asdict(config)).encode()).decode()
+    values = asdict(config)
+    values.pop("ca_bundle")
+    ciphertext = cipher(settings).encrypt(json.dumps(values).encode()).decode()
     stored = db.get(InstanceSecret, SMTP_CONFIG)
     if stored is None:
         db.add(InstanceSecret(name=SMTP_CONFIG, ciphertext=ciphertext))
@@ -83,6 +86,7 @@ def server_smtp(settings):
         username=settings.smtp_username or None,
         password=settings.smtp_password.get_secret_value() if settings.smtp_password else None,
         sender=settings.smtp_sender_email,
+        ca_bundle=settings.smtp_ca_bundle,
     )
 
 
@@ -105,6 +109,8 @@ def notification_email_available(db, settings):
 def connect(config):
     """Open an authenticated SMTP session. The caller closes it."""
     context = ssl.create_default_context()
+    if config.ca_bundle:
+        context.load_verify_locations(cafile=config.ca_bundle)
     if config.security == "tls":
         client = smtplib.SMTP_SSL(config.host, config.port, timeout=TIMEOUT, context=context)
     else:

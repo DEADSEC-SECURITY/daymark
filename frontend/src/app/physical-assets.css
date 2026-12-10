@@ -1,0 +1,35 @@
+.asset-inventory { display: grid; gap: 22px; grid-template-columns: minmax(230px, .75fr) minmax(0, 2fr); align-items: start; }
+.asset-panel { padding: clamp(16px, 2.3vw, 28px); }
+.asset-panel h2, .asset-panel h3, .asset-panel .secondary { margin: 0; }
+.asset-panel > h2 + p { margin: 10px 0; }
+.asset-directory ul { margin: 12px -8px 0; padding: 0; list-style: none; }
+.asset-entry { display: flex; width: 100%; align-items: center; justify-content: space-between; text-align: left;
+  gap: 10px; padding: 12px 8px; min-height: 54px; border: 0; border-radius: 8px; font: inherit; background: transparent; color: inherit; }
+.asset-entry:hover, .asset-entry[aria-pressed="true"] { background: var(--teal-soft); }
+.asset-entry span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.asset-entry small { display: block; margin-top: 3px; }
+.asset-entry span:last-child { flex: none; font-variant-numeric: tabular-nums; }
+.asset-content { display: grid; gap: 16px; min-width: 0; }
+.asset-summary, .asset-value-options { display: grid; gap: 12px 20px; margin: 18px 0 0; }
+.asset-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block: 14px; border-block: 1px solid var(--line); }
+.asset-summary dt { color: var(--muted); font-size: .85rem; }
+.asset-summary dd { margin: 6px 0 0; font-size: clamp(1rem, 2vw, 1.3rem); font-weight: 650; font-variant-numeric: tabular-nums; }
+.asset-value-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.asset-value-options div { display: grid; gap: 4px; justify-items: start; align-content: start; }
+.asset-value-options .text-action { margin-top: 4px; }
+.asset-history-change { display: grid; gap: 4px; margin: 18px 0 0; }
+.asset-history-list { margin-top: 12px; }
+.asset-evidence-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+daymark-net-worth-chart { display: block; margin: 16px 0 26px; }
+.asset-form { display: grid; gap: 13px; }
+.asset-form-row, .asset-link-results { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.asset-search-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.asset-link-results { max-height: 260px; overflow-y: auto; }
+@media (max-width: 760px) {
+  .asset-inventory { grid-template-columns: 1fr; gap: 15px; }
+  .asset-directory ul { max-height: 230px; overflow: auto; }
+}
+@media (max-width: 410px) {
+  .asset-value-options, .asset-link-results { grid-template-columns: 1fr; }
+  .asset-summary { gap: 8px; }
+}

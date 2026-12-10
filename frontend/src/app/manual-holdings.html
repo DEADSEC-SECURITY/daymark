@@ -32,12 +32,17 @@
           <small>{{ position.pricing === 'market' ? position.symbol + ' · ' : '' }}{{ decimal(position.quantity) }}
             {{ position.coin ? (position.quantity === '1' ? 'coin' : 'coins') : position.quantity === '1' ? 'unit' : 'units' }}
             @if (position.asset; as details) { · {{ trackedAssets[details.kind].label }} }
-            · {{ position.coin ? 'Metal value' : position.fxRateDate ? 'USD quote converted to EUR' : position.pricing === 'market' || position.pricing === 'crypto' ? 'Market quote' : 'Manual value' }}
+            @if (position.assetType === 'physical') { · Physical asset }
+            · {{ position.appraisal?.active ? 'Appraised value' : position.coin ? 'Metal value' : position.fxRateDate ? 'USD quote converted to EUR' : position.pricing === 'market' || position.pricing === 'crypto' ? 'Market quote' : 'Manual value' }}
             · {{ date(position.valuationDate, true) }}
             @if (position.originalValue; as original) {
               @if (original.currency !== position.currency) { · Entered in {{ original.currency }} }
             }</small>
-          @if (position.coin?.slug) {
+          @if (inPhysicalInventory(position)) {
+            <a class="text-action dealer-link" routerLink="/physical-assets" [queryParams]="{holding: position.id}"
+              [attr.aria-label]="'View inventory record for ' + position.description">View asset details</a>
+          }
+          @if (position.coin?.slug && position.coin?.source !== 'royal-mint') {
             <button type="button" class="text-action dealer-link" (click)="showDealers(position)"
               [attr.aria-label]="'Dealer prices for ' + position.description">Dealer prices</button>
           }
@@ -129,13 +134,17 @@
               <span><strong>{{ selected.name }}</strong><small>{{ decimal(selected.fineOunces) }} troy oz fine {{ selected.metal }}</small></span>
               <button type="button" class="text-action" [disabled]="resource.saving()" (click)="selectedCoin.set(null)">Change coin</button>
             </div>
-            <p class="holding-note">Coin data by <a href="https://bullionpricecheck.com/developers/" target="_blank" rel="noopener noreferrer">Bullion Price Check</a>.</p>
+            @if (selected.source === 'royal-mint' && selected.sourceUrl) {
+              <p class="holding-note">Coin specifications from <a [href]="selected.sourceUrl" target="_blank" rel="noopener noreferrer">The Royal Mint</a>.</p>
+            } @else {
+              <p class="holding-note">Coin data by <a href="https://bullionpricecheck.com/developers/" target="_blank" rel="noopener noreferrer">Bullion Price Check</a>.</p>
+            }
           } @else {
             <label class="workflow-field" for="holding-coin-search">Find a coin</label>
             <div class="asset-search">
               <div class="search-input">
                 <svg lucideIcon="search" aria-hidden="true"></svg>
-                <input id="holding-coin-search" #coinQuery type="search" placeholder="e.g. Silver Eagle or Krugerrand" maxlength="80"
+                <input id="holding-coin-search" #coinQuery type="search" placeholder="e.g. George V or Silver Eagle" maxlength="80"
                   (keydown.enter)="$event.preventDefault(); searchCoins(coinQuery.value)">
               </div>
               <button type="button" class="button" [disabled]="searching()" (click)="searchCoins(coinQuery.value)">
@@ -150,12 +159,12 @@
               <ul class="asset-results" aria-label="Matching coins">
                 @for (coin of coinResults(); track coin.slug) {
                   <li><button type="button" class="asset-match" (click)="selectCoin(coin)">
-                    <span><strong>{{ coin.name }}</strong><small>{{ decimal(coin.fineOunces) }} troy oz fine {{ coin.metal }}</small></span>
+                    <span><strong>{{ coin.name }}</strong><small>{{ decimal(coin.fineOunces) }} troy oz fine {{ coin.metal }}@if (coin.source === 'royal-mint') { · Royal Mint specs }</small></span>
                     <svg lucideIcon="arrow-right" aria-hidden="true"></svg>
                   </button></li>
                 }
               </ul>
-              <p class="holding-note">Catalog by <a href="https://bullionpricecheck.com/developers/" target="_blank" rel="noopener noreferrer">Bullion Price Check</a>.</p>
+              <p class="holding-note">Dealer catalog by <a href="https://bullionpricecheck.com/developers/" target="_blank" rel="noopener noreferrer">Bullion Price Check</a>.</p>
             }
             <div class="coin-specs">
               <label class="workflow-field">Coin name
@@ -185,12 +194,13 @@
               </div>
             </div>
           }
-          <p class="holding-fx">Net worth uses the EUR spot price and fine metal content. Matched coins also show U.S. dealer asking prices.</p>
+          <p class="holding-fx">Daymark calculates the EUR metal value automatically. No API key is needed. U.S. dealer prices are available for coins covered by Bullion Price Check.</p>
         } @else {
           @if (!account().isCrypto) {
             <label class="workflow-field">Asset type
               <daymark-select><select #assetType (change)="setAssetKind(assetType.value)">
                 <option value="custom" [selected]="assetKind() === 'custom'">Custom asset</option>
+                <option value="physical" [selected]="assetKind() === 'physical'">Physical asset</option>
                 @for (kind of assetKinds; track kind) {
                   <option [value]="kind" [selected]="assetKind() === kind">{{ trackedAssets[kind].label }}</option>
                 }
@@ -274,7 +284,7 @@
           <div class="manual-unit">
             <label class="workflow-field">Value per unit
               <input name="price" type="number" min="0" max="1000000000" step="any" inputmode="decimal"
-                [value]="entry.position?.originalValue?.amount ?? entry.position?.quote ?? ''" required>
+                [value]="entry.position?.originalValue?.amount ?? entry.position?.referenceValuation?.quote ?? entry.position?.quote ?? ''" required>
             </label>
             <div class="workflow-field">
               <label class="sr-only" for="holding-value-currency">Value currency</label>
@@ -316,7 +326,9 @@
 @if (dealerPosition(); as position) {
   <daymark-modal title="Dealer prices" [context]="position.description" (dismissed)="closeDealers()">
     <div class="coin-dealer-prices">
-      <p><strong>{{ holdingValue(position) }}</strong> metal value for the holding <span class="secondary">· {{ date(position.valuationDate, true) }}</span></p>
+      @if (!position.appraisal?.active) {
+        <p><strong>{{ holdingValue(position) }}</strong> metal value for the holding <span class="secondary">· {{ date(position.valuationDate, true) }}</span></p>
+      }
       <p class="secondary">U.S. dealer asking prices per coin in USD, before shipping and tax.</p>
       @if (dealerLoading()) { <p role="status">Loading dealer offers…</p> }
       @if (dealerError()) {

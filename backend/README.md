@@ -6,6 +6,10 @@ Daymark uses FastAPI, PostgreSQL, Alembic, and Celery. Use the [root setup guide
 
 Use an OAuth2/OpenID Connect application with a confidential client, authorization code flow, PKCE, and strict redirect matching. Match `DAYMARK_OIDC_ISSUER` to the issuer emitted by Authentik’s discovery document. Request `openid profile email`. Restrict the Authentik application to the people or groups you intend to admit. Daymark identifies people by issuer and subject and creates an empty personal profile on first sign-in.
 
+Configure Authentik recovery and set `DAYMARK_OIDC_RECOVERY_PATH` to its flow path, for example `/if/flow/default-recovery-flow/`. Daymark shows the link on its sign-in page. If you have a separate email verification flow, set `DAYMARK_OIDC_EMAIL_VERIFICATION_PATH` so users can start it from Settings → Notifications. Both links use the issuer host. Authentik owns the reset and verification email delivery.
+
+With a running worker and an outgoing mail transport, Daymark queues a welcome message after a new account first signs in with a verified email, then sends a notice for each successful sign-in. Each email includes the registered address and sign-in time. Delivery uses the OIDC provider's verified address and retries for up to a day without holding up sign-in.
+
 For sharing, the recipient first signs in and must have a verified email claim. Configure Authentik to emit `email_verified` for addresses your provider has verified. A display name or unverified address never grants access. Invitees enter their own profiles by default and can select profiles explicitly shared with them.
 
 ## Plaid and background sync
@@ -32,7 +36,7 @@ Set `DAYMARK_PLAID_COUNTRY_CODES` to a JSON array of the regions enabled for you
 Daymark uses the first mail service configured, in this order:
 
 1. SMTP settings a site administrator saves in **Admin → Email**. They are encrypted in the `instance_secrets` table, and the API and worker read them without restarting.
-2. SMTP from the environment. Set `DAYMARK_SMTP_HOST` and `DAYMARK_SMTP_SENDER_EMAIL` on the API and worker. `DAYMARK_SMTP_PORT` defaults to `587` and `DAYMARK_SMTP_SECURITY` to `starttls`. Use `tls` for a TLS-only port such as 465. `none` is accepted only for `localhost`, `127.0.0.1`, or `::1`. Set `DAYMARK_SMTP_USERNAME` and `DAYMARK_SMTP_PASSWORD` together, or leave both unset for a server that needs no sign-in.
+2. SMTP from the environment. Set `DAYMARK_SMTP_HOST` and `DAYMARK_SMTP_SENDER_EMAIL` on the API and worker. `DAYMARK_SMTP_PORT` defaults to `587` and `DAYMARK_SMTP_SECURITY` to `starttls`. Use `tls` for a TLS-only port such as 465. `none` is accepted only for `localhost`, `127.0.0.1`, or `::1`. Set `DAYMARK_SMTP_USERNAME` and `DAYMARK_SMTP_PASSWORD` together, or leave both unset for a server that needs no sign-in. For a private relay, set `DAYMARK_SMTP_CA_BUNDLE` to a mounted PEM file. Daymark adds the private CA to the system trust roots and still checks the relay hostname.
 3. Brevo's HTTP API. Set `DAYMARK_BREVO_API_KEY` and `DAYMARK_BREVO_SENDER_EMAIL`, with a verified sender in Brevo. [Brevo transactional email](https://developers.brevo.com/reference/send-transac-email)
 
 Daymark verifies the SMTP server certificate against the system trust store and waits up to 10 seconds for the server. **Send test email** in **Admin → Email** sends a short message from the API process to the administrator's own sign-in address.

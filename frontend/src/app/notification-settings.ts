@@ -10,6 +10,7 @@ interface NotificationSettings {
   digest: boolean;
   alerts: boolean;
   emailAvailable: boolean;
+  emailVerificationUrl?: string | null;
   items: {id: string; label: string; title: string; due: string | null; path: string; urgent: boolean}[];
 }
 interface PushSettings {publicKey: string | null; active: boolean}
@@ -28,8 +29,11 @@ interface PushSettings {publicKey: string | null; active: boolean}
           <header class="panel-heading settings-heading">
             <div><h2 id="notify-email">Email</h2>
               <p class="secondary">{{ data.emailAvailable
-                ? 'Daymark sends these to the verified email on your sign-in account.'
-                : 'Email needs a verified sign-in address and a configured mail service.' }}</p></div>
+                ? 'Sign-in alerts and enabled reminders go to the verified email on your account.'
+                : 'Email delivery needs a verified sign-in address and a configured mail service.' }}</p>
+              @if (data.emailVerificationUrl) {
+                <p><a class="text-action" [href]="data.emailVerificationUrl">Verify your account email</a></p>
+              }</div>
           </header>
           <div class="settings-row settings-toggle">
             <span><strong id="weekly-digest">Weekly digest</strong>

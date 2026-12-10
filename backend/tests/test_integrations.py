@@ -1501,11 +1501,16 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
     import hashlib
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
+    from daymark.db import AccountEmail
 
     settings, factory = runtime
     internal_origin = "https://daymark.internal.test"
     public_origin = "https://daymark.example.test"
-    settings = settings.model_copy(update={"origin": internal_origin, "public_origin": public_origin})
+    settings = settings.model_copy(update={
+        "origin": internal_origin, "public_origin": public_origin,
+        "oidc_recovery_path": "/if/flow/daymark-recovery/",
+        "broker_url": SecretStr("redis://127.0.0.1:6379/0"),
+    })
     browser_origin = public_origin if public else internal_origin
     issuer = settings.oidc_issuer.rstrip("/")
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -1532,6 +1537,8 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
 
     oauth.client_kwargs["transport"] = httpx.MockTransport(authentik_fixture)
     async with api_client(create_app(settings, factory=factory, oauth=oauth), browser_origin) as client:
+        options = await client.get("/api/auth/options")
+        assert options.json() == {"passwordRecoveryUrl": "https://auth.example.test/if/flow/daymark-recovery/"}
         redirect = await client.get("/api/auth/login", headers={"X-Forwarded-Host": "unexpected.test"})
         assert redirect.status_code == 302
         auth_params.update(parse_qs(urlsplit(redirect.headers["location"]).query))
@@ -1547,6 +1554,10 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
         assert session["admin"] is True
         replay = await client.get("/api/auth/callback", params={"code": "test-auth-code", "state": auth_params["state"][0]})
         assert replay.status_code == 401
+        with factory() as db:
+            assert [(email.recipient, email.welcome) for email in db.scalars(select(AccountEmail))] == [
+                ("signed@example.test", True),
+            ]
         headers = {"X-Daymark-CSRF": session["csrfToken"]}
         other_origin = internal_origin if public else public_origin
         denied = await client.post("/api/logout", headers={**headers, "Origin": other_origin})
@@ -2073,6 +2084,7 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
             "currency": "USD", "cash": 68140, "cards": -7000, "netWorth": 75140, "rateDate": latest.isoformat(),
             "accountBalances": {account_ids["checking"]: 40000, account_ids["card"]: -7000,
                                 account_ids["personal"]: 16940, account_ids["research"]: 11200},
+            "assetSplits": {},
             "history": [
                 {"date": second.isoformat(), "balance": 49000},
                 {"date": third.isoformat(), "balance": 59000},
@@ -2088,6 +2100,56 @@ async def test_overview_combines_native_currencies_at_dated_reference_rates(runt
         fallback = (await client.get(url)).json()
         assert fallback["combined"] is None
         assert fallback["history"] == data["history"]
+
+
+@pytest.mark.asyncio
+async def test_overview_splits_physical_holdings_and_vehicles_from_investments(runtime, monkeypatch):
+    from decimal import Decimal
+    from daymark import fx, overview
+    from daymark.db import InvestmentSnapshot
+
+    settings, factory = runtime
+    owner = login(runtime, "asset-owner")
+    today = now().date()
+    rates = fx.ReferenceRates({today: {"EUR": Decimal(1), "USD": Decimal("1.25")}})
+    monkeypatch.setattr(overview, "reference_rates", lambda _: rates)
+    profile = f"/api/profiles/{owner[2]}"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        account = await client.post(profile + "/accounts/manual", headers=owner[1], json={
+            "request_id": str(uuid4()), "name": "Mixed holdings", "kind": "investment", "currency": "USD",
+            "opening_date": today.isoformat(), "opening_balance": 40000,
+        })
+        assert account.status_code == 201, account.text
+        account_id = account.json()["id"]
+        with factory.begin() as db:
+            holdings = [
+                {"assetType": "coin", "currency": "EUR", "marketValue": "100.00", "accountValue": {"amount": 12500}},
+                {"assetType": "watch", "marketValue": "20"},
+                {"assetType": "trading_card", "marketValue": "10"},
+                {"assetType": "real_estate", "marketValue": "50"},
+                {"assetType": "motorcycle", "marketValue": "30"},
+                {"assetType": "rv", "marketValue": "20"},
+                {"assetType": "equity", "marketValue": "125"},
+            ]
+            db.add(InvestmentSnapshot(profile_id=owner[2], account_id=account_id, holdings=[
+                {**row, "id": str(uuid4()), "symbol": row["assetType"]} for row in holdings
+            ]))
+        holding = await client.put(profile + f"/accounts/{account_id}/manual-holdings/{uuid4()}", headers=owner[1],
+                                   json={"name": "Artwork", "asset_type": "physical", "quantity": "1", "unit_price": "25"})
+        assert holding.status_code == 200, holding.text
+        assert holding.json()["assetType"] == "physical"
+        data = (await client.get(profile + "/overview-insights")).json()
+        assert data["assetSplits"] == {account_id: {"physical": 23000, "vehicles": 5000}}
+        assert data["combined"]["assetSplits"] == {account_id: {"physical": 18400, "vehicles": 4000}}
+        assert data["combined"]["accountBalances"] == {account_id: 34000}
+        assert data["combined"]["netWorth"] == 34000
+        assert (await client.put("/api/preferences/currency", headers=owner[1], json={
+            "currency": "USD", "enabled": True,
+        })).status_code == 200
+        same_currency = (await client.get(profile + "/overview-insights")).json()
+        assert same_currency["combined"] is None
+        assert same_currency["assetSplits"] == data["assetSplits"]
 
 
 @pytest.mark.asyncio
@@ -3245,6 +3307,29 @@ async def test_tracked_assets_keep_estimates_separate_and_refresh_crypto(runtime
         assert (await client.get(wallet)).json()["holdingsValue"] == 60000
 
 
+def test_george_v_presets_are_searchable_and_valuable_without_the_dealer_catalog(monkeypatch):
+    from decimal import Decimal
+    from daymark import coin_prices, manual_holdings
+
+    def offline():
+        raise coin_prices.CoinPricesUnavailable
+
+    monkeypatch.setattr(coin_prices, "coin_catalog", offline)
+    matches = coin_prices.find_coins("George five gold coins")
+    assert [coin["name"] for coin in matches] == ["George V Full Sovereign", "George V Half-Sovereign"]
+    assert coin_prices.find_coins("George V United Kingdom one pound coins") == matches[:1]
+    assert coin_prices.find_coins("George V UK £1") == matches[:1]
+    assert coin_prices.find_coins("George V half") == matches[1:]
+    assert Decimal(matches[0]["fineOunces"]).quantize(Decimal("0.00001")) == Decimal("0.23542")
+    assert Decimal(matches[1]["fineOunces"]).quantize(Decimal("0.00001")) == Decimal("0.11771")
+    selection = manual_holdings.CoinInput(catalog_slug=matches[0]["slug"])
+    saved = manual_holdings.coin_details(selection, {})
+    assert saved["source"] == "royal-mint"
+    assert manual_holdings.coin_details(selection, saved) == saved
+    valued = manual_holdings.value_coin({"coin": saved, "quantity": "2", "costBasis": None}, (Decimal(2000), now()))
+    assert valued["marketValue"] == "941.68"
+
+
 @pytest.mark.asyncio
 async def test_coin_holdings_track_eur_metal_value_and_separate_dealer_offers(runtime, monkeypatch):
     from decimal import Decimal
@@ -3311,8 +3396,14 @@ async def test_coin_holdings_track_eur_metal_value_and_separate_dealer_offers(ru
         assert (await client.get(custom.request.url.path + "/dealer-offers")).status_code == 404
         totals = (await client.get(path)).json()
         assert totals["cashBalance"] == 10000 and totals["holdingsValue"] == 131250
+        inventory_url = base + f"/physical-assets/{account_id}/" + position["id"]
+        appraisal = {"date": observed.date().isoformat(), "unit_value": "40", "active": True}
+        assert (await client.put(inventory_url + "/appraisal", headers=owner[1], json=appraisal)).status_code == 204
         prices["silver"] = Decimal("30")
         manual_holdings.refresh_scheduled_quotes(factory, None)
+        priced = (await client.get(inventory_url)).json()["holding"]
+        assert (priced["marketValue"], priced["referenceValuation"]["marketValue"]) == ("80.00", "60.00")
+        assert (await client.put(inventory_url + "/appraisal", headers=owner[1], json={**appraisal, "active": False})).status_code == 204
         totals = (await client.get(path)).json()
         assert totals["holdingsValue"] == 132500
         prices.clear()
@@ -3320,8 +3411,111 @@ async def test_coin_holdings_track_eur_metal_value_and_separate_dealer_offers(ru
         assert (await client.get(path)).json()["holdingsValue"] == 132500
         with factory() as db:
             assert db.get(Account, account_id).balance == 142500
+        prices["gold"] = Decimal("2000")
+        presets = (await client.get(path + "/coins", params={"query": "George V"})).json()
+        sovereign = await client.put(path + "/" + str(uuid4()), headers=owner[1], json={
+            "asset_type": "coin", "quantity": "2", "coin": {"catalog_slug": presets[0]["slug"]},
+        })
+        assert sovereign.status_code == 200, sovereign.text
+        assert sovereign.json()["coin"]["source"] == "royal-mint"
+        assert (await client.get(sovereign.request.url.path + "/dealer-offers")).status_code == 404
     coin_prices.cached_catalog.cache_clear()
     coin_prices.cached_dealer_offers.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_physical_inventory_tracks_lots_values_and_private_evidence(runtime, photo_storage, monkeypatch):
+    from daymark import physical_asset_records
+
+    settings, factory = runtime
+    owner = login(runtime, "asset-owner")
+    outsider = login(runtime, "asset-outsider")
+    base = "/api/profiles/" + owner[2]
+    inventory = base + "/physical-assets"
+    today = now().date()
+    earlier = today - timedelta(days=7)
+    headers = owner[1]
+    async with api_client(create_app(settings, factory=factory, receipt_storage=photo_storage), settings.origin) as client:
+        use_identity(client, owner)
+        account = await client.post(base + "/accounts/manual", headers=headers, json={
+            "request_id": str(uuid4()), "name": "Stash", "kind": "investment", "currency": "EUR",
+            "opening_date": earlier.isoformat(), "opening_balance": 0,
+        })
+        assert account.status_code == 201, account.text
+        account_url = base + "/accounts/" + account.json()["id"]
+        holding_id = str(uuid4())
+        position = {"asset_type": "watch", "name": "Mechanical watch", "quantity": "10", "unit_price": "100",
+                    "cost_basis": "400", "asset": {"kind": "watch"}}
+        holding_url = account_url + "/manual-holdings/" + holding_id
+        holding = await client.put(holding_url, headers=headers, json=position)
+        assert holding.status_code == 200, holding.text
+        assert holding.json()["marketValue"] == "1000.00"
+        asset, = (await client.get(inventory)).json()
+        asset_url = inventory + "/" + asset["accountId"] + "/" + holding_id
+
+        async def move(kind, quantity, amount, *, date=today, identity=None):
+            response = await client.put(asset_url + "/movements/" + str(identity or uuid4()), headers=headers,
+                                        json={"kind": kind, "date": date.isoformat(), "quantity": quantity, "amount": amount})
+            assert response.status_code == 204, response.text
+
+        await move("existing_purchase", "4", "120", date=earlier)
+        detail = (await client.get(asset_url)).json()
+        assert (detail["holding"]["quantity"], detail["holding"]["costBasis"]) == ("10", "360.00")
+        request_id = uuid4()
+        await move("purchase", "2", "160", identity=request_id)
+        await move("purchase", "2", "160", identity=request_id)
+        await move("sale", "2", "250")
+        detail = (await client.get(asset_url)).json()
+        assert (detail["holding"]["quantity"], detail["holding"]["costBasis"]) == ("10", "440.00")
+        assert [(sale["basis"], sale["gain"]) for sale in detail["sales"]] == [("80.00", "170.00")]
+        assert (await client.put(holding_url, headers=headers, json={**position, "quantity": "9"})).status_code == 409
+
+        observed = now() + timedelta(days=1)
+        monkeypatch.setattr(physical_asset_records, "now", lambda: observed)
+        appraisal = {"date": earlier.isoformat(), "unit_value": "130", "active": True}
+        priced = await client.put(asset_url + "/appraisal", headers=headers, json=appraisal)
+        assert priced.status_code == 204, priced.text
+        detail = (await client.get(asset_url)).json()
+        assert detail["holding"]["referenceValuation"]["marketValue"] == "1000.00"
+        assert [(row["date"], row["source"], row["value"]) for row in detail["history"]] == [
+            (today.isoformat(), "recorded", "1000.00"), (observed.date().isoformat(), "appraisal", "1300.00"),
+        ]
+        assert (await client.get(account_url + "/manual-holdings")).json()["holdingsValue"] == 130000
+        assert (await client.put(asset_url + "/appraisal", headers=headers, json={**appraisal, "active": False})).status_code == 204
+        assert (await client.get(account_url + "/manual-holdings")).json()["holdingsValue"] == 100000
+
+        with factory.begin() as db:
+            saved_account = db.get(Account, asset["accountId"])
+            transaction = Transaction(profile_id=owner[2], account_id=saved_account.id, item_id=saved_account.item_id,
+                                      provider_id="physical-purchase-fixture", date=earlier, merchant="Watch Shop",
+                                      description="Watch Shop", currency="EUR", amount=-12000, pending=False)
+            db.add(transaction)
+            db.flush()
+            purchase_id = transaction.id
+        warranty_id = str(uuid4())
+        warranty = await client.put(base + "/warranties/" + warranty_id, headers=headers, json={
+            "name": "Watch protection", "purchased_on": earlier.isoformat(), "price": 12000, "currency": "EUR",
+            "term_length": 1, "term_unit": "year", "transaction_id": purchase_id,
+        })
+        assert warranty.status_code == 204, warranty.text
+        results = (await client.get(inventory + "/links", params={"query": "watch"})).json()
+        assert results["purchases"][0]["id"] == purchase_id and results["warranties"][0]["id"] == warranty_id
+        assert (await client.put(asset_url + "/links", headers=headers, json={
+            "transaction_id": purchase_id, "warranty_id": warranty_id,
+        })).status_code == 204
+        file_url = asset_url + "/files/" + str(uuid4())
+        document = b"%PDF-1.7\n% Example appraisal"
+        uploaded = await client.put(file_url, headers={**headers, "X-Daymark-Filename": "Signed%20appraisal.pdf"}, content=document)
+        assert uploaded.status_code == 204, uploaded.text
+        assert (await client.get(file_url)).content == document
+        exported = (await client.get(inventory + "/export.csv")).text
+        assert all(value in exported for value in ("Mechanical watch", "Watch Shop", "Watch protection", "Signed appraisal.pdf"))
+        use_identity(client, outsider)
+        assert (await client.get(file_url)).status_code == 404
+        assert (await client.get(asset_url)).status_code == 404
+        use_identity(client, owner)
+        assert (await client.delete(file_url, headers=headers)).status_code == 204
+        assert (await client.get(file_url)).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -3629,6 +3823,52 @@ class FakeMailServer:
         return [(session["host"], message) for session in self.sessions for message in session["messages"]]
 
 
+def test_account_emails_wait_for_verification_and_retry_delivery(runtime, monkeypatch):
+    from daymark.account_email import deliver_account_emails
+    from daymark.db import AccountEmail
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={
+        "broker_url": SecretStr("redis://127.0.0.1:6379/0"),
+        "smtp_host": "smtp.example.test", "smtp_sender_email": "daymark@example.test",
+    })
+    claims = {"iss": settings.oidc_issuer, "sub": "new-user", "email": "registered@example.test"}
+    with factory.begin() as db:
+        create_session(db, settings, {**claims, "email_verified": False}, queue_email=True)
+        assert db.scalar(select(AccountEmail)) is None
+    mail = FakeMailServer(monkeypatch)
+    mail.down = True
+    with factory.begin() as db:
+        create_session(db, settings, {**claims, "email_verified": True}, queue_email=True)
+    deliver_account_emails(factory, settings)
+    with factory.begin() as db:
+        pending = db.scalar(select(AccountEmail))
+        assert pending.welcome
+        pending.next_attempt_at = now() - timedelta(seconds=1)
+    mail.down = False
+    deliver_account_emails(factory, settings)
+    deliver_account_emails(factory, settings)
+    assert [message["Subject"] for _, message in mail.messages] == ["Welcome to Daymark"]
+    assert mail.messages[0][1]["To"] == claims["email"]
+    assert claims["email"] in mail.messages[0][1].get_content()
+
+    with factory.begin() as db:
+        create_session(db, settings, {**claims, "email_verified": True}, queue_email=True)
+        create_session(db, settings, {**claims, "email": "updated@example.test", "email_verified": True}, queue_email=True)
+    deliver_account_emails(factory, settings)
+    assert [(message["Subject"], message["To"]) for _, message in mail.messages] == [
+        ("Welcome to Daymark", claims["email"]), ("New sign-in to Daymark", "updated@example.test"),
+    ]
+    with factory.begin() as db:
+        assert db.scalar(select(AccountEmail)) is None
+
+
+def test_password_recovery_uses_the_configured_identity_provider(runtime):
+    settings, _ = runtime
+    assert settings.oidc_flow_url(None) is None
+    assert settings.oidc_flow_url("/if/flow/daymark-recovery/") == "https://auth.example.test/if/flow/daymark-recovery/"
+
+
 def test_smtp_environment_settings_follow_the_validation_rules():
     from pydantic import ValidationError
 
@@ -3655,6 +3895,27 @@ def test_smtp_environment_settings_follow_the_validation_rules():
     ):
         with pytest.raises(ValidationError):
             Settings(**base, **invalid)
+
+
+def test_server_smtp_uses_a_private_ca_for_a_no_send_authentication(runtime, monkeypatch):
+    from unittest.mock import Mock
+    from daymark import email_delivery
+
+    settings, _ = runtime
+    settings = settings.model_copy(update={
+        "smtp_host": "smtp.example.test", "smtp_port": 465, "smtp_security": "tls",
+        "smtp_sender_email": "daymark@example.test", "smtp_username": "daymark",
+        "smtp_password": SecretStr("fixture-password"), "smtp_ca_bundle": "/run/daymark/private-ca.crt",
+    })
+    mail = FakeMailServer(monkeypatch)
+    context = Mock()
+    monkeypatch.setattr(email_delivery.ssl, "create_default_context", lambda: context)
+    config = email_delivery.server_smtp(settings)
+    email_delivery.verify_smtp(config)
+    context.load_verify_locations.assert_called_once_with(cafile="/run/daymark/private-ca.crt")
+    assert mail.sessions[0]["tls"]
+    assert mail.sessions[0]["login"] == ("daymark", "fixture-password")
+    assert not mail.messages and "fixture-password" not in repr(config)
 
 
 @pytest.mark.asyncio
@@ -4120,3 +4381,122 @@ async def test_tax_places_total_income_and_realized_results_in_their_own_currenc
         assert (await client.get(f"{profile}/taxes/{places['PT']}/items?year=2025")).status_code == 404
     with factory() as db:
         assert db.scalars(select(TaxRule)).all() == []
+
+
+@pytest.mark.asyncio
+async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
+    from daymark import market_prices, market_research
+    from daymark.db import InvestmentSnapshot
+    from daymark.portfolio import held_research_instruments
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={"finnhub_api_key": SecretStr("fixture-key")})
+    owner, other = (login(runtime, subject) for subject in ("research-owner", "research-other"))
+    base = "/api/profiles/"
+    owner_investments = f"{base}{owner[2]}/investments"
+    other_investments = f"{base}{other[2]}/investments"
+    clock = datetime(2026, 12, 10, 5, 3, tzinfo=timezone.utc)
+    calls = []
+    fault = False
+
+    def fetch(endpoint, api_key, **params):
+        calls.append((endpoint, params))
+        assert api_key == "fixture-key"
+        if endpoint == "search":
+            return {"result": [{"symbol": "JNJ", "description": "Johnson & Johnson", "type": "Common Stock"}]}
+        symbol = params["symbol"]
+        if endpoint == "stock/profile2":
+            if fault:
+                raise market_prices.MarketRateLimited
+            return {"ticker": symbol, "currency": "USD", "name": symbol + " Company", "marketCapitalization": 12345}
+        if endpoint == "quote":
+            return {"c": 100, "t": int(clock.timestamp())}
+        if endpoint == "stock/metric":
+            return {"metric": {"peTTM": 20, "ignored": "bad data"}}
+        if endpoint == "stock/price-target":
+            raise market_prices.MarketRestricted
+        if endpoint == "stock/financials-reported":
+            return {"data": [{"endDate": "2025-12-31 00:00:00", "report": {"ic": [
+                {"concept": "us-gaap_Revenues", "unit": "usd", "value": 123456},
+                {"concept": "us-gaap_NetIncomeLoss", "unit": "usd", "value": 0},
+                {"concept": "us-gaap_OperatingIncomeLoss", "unit": "shares", "value": 32},
+            ]}}]}
+        assert endpoint == "stock/ownership"
+        raise market_prices.MarketUnavailable
+
+    def fetch_rows(endpoint, api_key, **params):
+        calls.append((endpoint, params))
+        assert api_key == "fixture-key"
+        if endpoint == "stock/earnings":
+            return [{"period": "2026-09-30", "actual": 1.25, "estimate": 1.15}]
+        if endpoint == "company-news":
+            return [{"url": "javascript:unsafe", "headline": "Bad link", "datetime": 1}]
+        return []
+
+    monkeypatch.setattr(market_research, "now", lambda: clock)
+    monkeypatch.setattr(market_prices, "finnhub", fetch)
+    monkeypatch.setattr(market_prices, "finnhub_rows", fetch_rows)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        account = await client.post(f"{base}{owner[2]}/accounts/manual", headers=owner[1], json={
+            "request_id": str(uuid4()), "name": "Research test", "kind": "investment", "currency": "EUR",
+            "opening_date": clock.date().isoformat(), "opening_balance": 10000,
+        })
+        assert account.status_code == 201, account.text
+        with factory.begin() as db:
+            db.add(InvestmentSnapshot(profile_id=owner[2], account_id=account.json()["id"], holdings_date=clock.date(),
+                                      holdings=[{"id": "held", "symbol": "CVX", "currency": "EUR", "marketUnit": "USD",
+                                                 "pricing": "market", "assetType": "equity", "quantity": "3"},
+                                                {"id": "manual", "symbol": "CUSTOM", "currency": "EUR",
+                                                 "pricing": "manual", "assetType": "equity"}]))
+        params = {"symbol": "CVX", "currency": "USD"}
+        held = (await client.get(owner_investments + "/research", params=params)).json()
+        assert held["status"] == "pending" and held["positions"][0]["quantity"] == "3"
+        assert not calls
+
+        with factory() as db:
+            assert held_research_instruments(db) == {("CVX", "USD")}
+            for _ in range(2):
+                market_research.company_cache(db, "CVX", "USD", "fixture-key", nightly=clock.date())
+        assert len(calls) == 9
+        held = (await client.get(owner_investments + "/research", params=params)).json()
+        assert held["profile"]["companyName"] == "CVX Company" and held["metrics"] == {"peTTM": 20}
+        assert held["earnings"][0]["actual"] == 1.25 and held["news"] == []
+        assert held["coverage"]["targets"] == "restricted"
+        assert held["coverage"]["news"] == "missing"
+        assert held["coverage"]["ownership"] == "temporary"
+        assert held["reported"] == [{"date": "2025-12-31", "amounts": {
+            "revenue": {"value": 123456, "currency": "USD"},
+            "netIncome": {"value": 0, "currency": "USD"},
+        }}]
+        assert len(calls) == 9
+
+        for query in ("  Johnson   & Johnson  ", "johnson & johnson"):
+            result = await client.get(owner_investments + "/company-search", params={"query": query})
+            assert result.json()["matches"][0]["symbol"] == "JNJ"
+        assert [endpoint for endpoint, _ in calls].count("search") == 1
+
+        params["symbol"] = "JNJ"
+        fresh = (await client.get(owner_investments + "/research", params=params)).json()
+        assert fresh["status"] == "available" and fresh["positions"] == []
+        assert len(calls) == 19
+        use_identity(client, other)
+        assert (await client.get(owner_investments + "/research", params=params)).status_code in (403, 404)
+        assert (await client.get(other_investments + "/research", params=params)).json() == fresh
+        assert len(calls) == 19
+
+        clock += timedelta(hours=23, minutes=59)
+        assert (await client.get(other_investments + "/research", params=params)).json() == fresh
+        assert len(calls) == 19
+        clock += timedelta(minutes=1)
+        fault = True
+        for _ in range(2):
+            stale = (await client.get(other_investments + "/research", params=params)).json()
+            assert stale["stale"] and stale["profile"] == fresh["profile"]
+        assert len(calls) == 20
+
+        clock += market_research.RETRY_AFTER
+        fault = False
+        renewed = (await client.get(other_investments + "/research", params=params)).json()
+        assert not renewed["stale"] and renewed["updatedAt"] != fresh["updatedAt"]
+        assert len(renewed["prices"]) == 2

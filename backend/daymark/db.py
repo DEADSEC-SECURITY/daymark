@@ -29,6 +29,7 @@ class User(Base):
     subject: Mapped[str] = mapped_column(String(255))
     email: Mapped[str | None] = mapped_column(String(320), index=True)
     name: Mapped[str] = mapped_column(String(160))
+    needs_welcome_email: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     primary_currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")
     show_primary_currency: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     __table_args__ = (UniqueConstraint("issuer", "subject"),)
@@ -72,6 +73,16 @@ class BrowserSession(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     admin_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AccountEmail(Base):
+    __tablename__ = "account_emails"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    recipient: Mapped[str] = mapped_column(String(320))
+    welcome: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class InstanceSecret(Base):
@@ -232,6 +243,29 @@ class InvestmentSnapshot(Base):
     holdings: Mapped[list | None] = mapped_column(JSON)
     trades_through: Mapped[DateValue | None] = mapped_column(Date)
     report_issue: Mapped[str | None] = mapped_column(String(32))
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
+    )
+
+
+class PhysicalAssetRecord(Base):
+    __tablename__ = "physical_asset_records"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    holding_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
+    )
+
+
+class PhysicalAssetValuation(Base):
+    __tablename__ = "physical_asset_valuations"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    holding_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    date: Mapped[DateValue] = mapped_column(Date, primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON)
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
     )
@@ -401,6 +435,22 @@ class ReceiptObject(Base):
     __tablename__ = "receipt_objects"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class PhysicalAssetFile(Base):
+    __tablename__ = "physical_asset_files"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    holding_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(150))
+    content_type: Mapped[str] = mapped_column(String(24))
+    object_key: Mapped[str] = mapped_column(ForeignKey("receipt_objects.key"), unique=True)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id", "holding_id"],
+                             ["physical_asset_records.profile_id", "physical_asset_records.account_id",
+                              "physical_asset_records.holding_id"], ondelete="CASCADE"),
+    )
 
 
 class TransactionPhoto(Base):
@@ -655,6 +705,14 @@ class WarrantyFile(Base):
         ForeignKeyConstraint(["profile_id", "warranty_id"], ["warranties.profile_id", "warranties.id"], ondelete="CASCADE"),
         CheckConstraint("kind IN ('photo', 'document')", name="ck_warranty_files_kind"),
     )
+
+
+class MarketResearchCache(Base):
+    __tablename__ = "market_research_cache"
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    payload: Mapped[dict | None] = mapped_column(JSON)
+    refreshed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SavedReport(Base):

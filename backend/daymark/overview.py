@@ -4,9 +4,11 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import and_, func, or_, select
 
-from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Transaction, now
+from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, InvestmentSnapshot, Transaction, now
 from .fx import primary_conversion, reference_rates
 from .ledger import transaction_json
+from .manual_holdings import holding_value
+from .physical_asset_records import is_physical_holding
 from .recurring import list_series, upcoming
 from .review import needs_review_condition
 from .security import require_profile
@@ -54,13 +56,36 @@ def converted_total(values, rates, base):
     return int(amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def combined_net_worth(db, profile_id, today, native_history, base):
+def current_accounts(db, profile_id):
+    # Read the balance and the holdings already included in it in the same query.
+    return db.execute(select(Account.id, Account.currency, Account.kind, Account.balance, InvestmentSnapshot.holdings)
+        .select_from(Account).join(BankItem, BankItem.id == Account.item_id)
+        .outerjoin(InvestmentSnapshot, and_(InvestmentSnapshot.profile_id == Account.profile_id,
+                                          InvestmentSnapshot.account_id == Account.id,
+                                          Account.kind == "investment", BankItem.environment == MANUAL_SOURCE))
+        .where(Account.profile_id == profile_id, Account.balance.is_not(None))).all()
+
+
+def holding_asset_splits(accounts):
+    """Separate identifiable physical holdings in the currency used by their account balance."""
+    splits = {}
+    for account_id, _, _, _, holdings in accounts:
+        physical = vehicles = 0
+        for row in holdings or ():
+            kind = row.get("assetType")
+            if kind in {"motorcycle", "rv"}:
+                vehicles += holding_value(row)
+            elif is_physical_holding(row):
+                physical += holding_value(row)
+        if physical or vehicles:
+            splits[account_id] = {"physical": physical, "vehicles": vehicles}
+    return splits
+
+
+def combined_net_worth(accounts, today, native_history, base, native_splits):
     assets, liabilities = defaultdict(int), defaultdict(int)
     currencies, non_vehicle_currencies = set(), set()
-    accounts = db.execute(select(Account.id, Account.currency, Account.kind, Account.balance).where(
-        Account.profile_id == profile_id, Account.balance.is_not(None),
-    )).all()
-    for _, currency, kind, balance in accounts:
+    for _, currency, kind, balance, _ in accounts:
         currencies.add(currency)
         if kind != "car":
             non_vehicle_currencies.add(currency)
@@ -78,7 +103,14 @@ def combined_net_worth(db, profile_id, today, native_history, base):
     cash = converted_total(assets, rates, base)
     cards = converted_total(liabilities, rates, base)
     account_balances = {key: converted_total({currency: balance}, rates, base)
-                        for key, currency, _, balance in accounts}
+                        for key, currency, _, balance, _ in accounts}
+    asset_splits = {}
+    for key, currency, _, _, _ in accounts:
+        if split := native_splits.get(key):
+            physical = converted_total({currency: split["physical"]}, rates, base)
+            # Convert the two holdings totals together so their split cannot create an extra cent.
+            allocated = converted_total({currency: sum(split.values())}, rates, base)
+            asset_splits[key] = {"physical": physical, "vehicles": allocated - physical}
 
     changes = defaultdict(dict)
     for currency in currencies:
@@ -93,7 +125,7 @@ def combined_net_worth(db, profile_id, today, native_history, base):
             if reference:
                 points.append({"date": day, "balance": converted_total(balances, reference[1], base)})
     return {"currency": base, "cash": cash, "cards": cards, "netWorth": cash - cards,
-            "rateDate": rate_date, "history": points, "accountBalances": account_balances}
+            "rateDate": rate_date, "history": points, "accountBalances": account_balances, "assetSplits": asset_splits}
 
 
 def mount_overview_routes(app, Database, ReadUser):
@@ -102,14 +134,15 @@ def mount_overview_routes(app, Database, ReadUser):
         profile = require_profile(db, user, profile_id)
         today = now().date()
         native_history = history(db, profile_id, today)
+        accounts = current_accounts(db, profile_id)
+        native_splits = holding_asset_splits(accounts)
         conversion = primary_conversion(user, today)
         events = upcoming(list_series(db, profile_id), today, today + timedelta(days=30))[:5]
         if conversion:
             events = [{**event, "displayValue": conversion.minor(event["amount"], event["currency"], event["date"])}
                       for event in events]
-        result = {"history": native_history,
-                  "combined": combined_net_worth(db, profile_id, today, native_history,
-                                                 user.primary_currency),
+        result = {"history": native_history, "assetSplits": native_splits,
+                  "combined": combined_net_worth(accounts, today, native_history, user.primary_currency, native_splits),
                   "events": events, "review": None}
         if profile.owner_id == user.id:
             conditions = (Transaction.profile_id == profile_id, needs_review_condition())

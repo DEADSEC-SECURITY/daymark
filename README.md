@@ -145,6 +145,12 @@ Use **Accounts → Connections → Update connection** to replace an expired tok
 or authorize a changed query. This connection uses IBKR directly and consumes
 no Plaid connection. [IBKR Flex setup](https://www.interactivebrokers.com/docs/web-api/flex-web-service/introduction)
 
+## Research a company
+
+Open a listed holding in **Investments** for its company profile and your positions. Use **Find a company** to search U.S. tickers or company names, including investments you do not hold. Available Finnhub data includes quotes, valuation and financial ratios, dividends, quarterly EPS versus estimates, analyst recommendations and price targets, reported annual figures, share ownership, and recent news. The page labels missing values and sections that Finnhub restricts under the current key. Search and profile coverage vary by listing and Finnhub plan. The price chart builds from saved quotes.
+
+With Celery beat and a Finnhub key configured, Daymark refreshes distinct held listings at midnight America/New_York. Searches and unheld profiles refresh on demand after 24 hours. Public data is shared in the server database. Daymark sends lookup terms and ticker symbols to Finnhub. Position quantities, costs, account names, and profile IDs stay in Daymark.
+
 ## Track a manual account
 
 For investments, choose **Investment** and enter the cash available in the account. Open the account and use **Add holding** to look up a U.S. stock or ETF, or give an asset a name and set its value per unit. You can record the total cost basis to see unrealized gain or loss. Use a manual value for private shares or physical holdings, such as a collection of gold coins.
@@ -153,7 +159,7 @@ The Investments page includes manual and connected accounts in its portfolio sel
 
 Get a [Finnhub API key](https://finnhub.io/register) and save it from **Admin → API keys** or set `DAYMARK_FINNHUB_API_KEY` in `backend/.env` (or the server environment for the API and Celery). Finnhub powers company profiles, U.S. stock and ETF lookup, and quotes for USD and EUR manual investment accounts. U.S. quotes in EUR accounts are converted using the ECB reference rate for the quote date or the most recent rate before it. Custom assets, direct commodities, and assets outside that quote coverage can use manual values. Existing holdings keep their last recorded quotes when coverage or a refresh is unavailable. Use **Refresh quotes** in Accounts or run the Celery worker and scheduler to refresh eligible holdings every four hours.
 
-In a manual investment account, select **Add holding → Gold or silver coin**. Search the [Bullion Price Check catalog](https://bullionpricecheck.com/developers/) or enter a coin's gross weight in grams or troy ounces and its purity as a percentage. Daymark multiplies the fine metal content by the [Gold API](https://gold-api.com/docs) EUR spot price. The original holding value and optional cost basis are in EUR. Other account currencies use Daymark's dated ECB conversion for account totals. **Dealer prices** shows recent U.S. asking prices per coin separately. Both services work without API keys. Use **Refresh quotes** to update the valuation, or run the existing Celery worker and scheduler for automatic refreshes. If a quote is unavailable, Daymark keeps the last recorded value. Use **Manual value** for a collectible valuation that includes a premium.
+In a manual investment account, select **Add holding → Gold or silver coin**. Search the dealer catalog and built-in presets such as the George V Full Sovereign and Half-Sovereign, or enter a coin's gross weight in grams or troy ounces and its purity as a percentage. Daymark multiplies the fine metal content by the EUR spot price. The original holding value and optional cost basis are in EUR. Other account currencies use Daymark's dated ECB conversion for account totals. **Dealer prices** shows recent U.S. asking prices for coins in the dealer catalog. Coin search and spot pricing work without API keys. Use **Refresh quotes** to update the valuation, or run the existing Celery worker and scheduler for automatic refreshes. If a quote is unavailable, Daymark keeps the last recorded value. Use **Manual value** for a collectible valuation that includes a premium. [Bullion Price Check](https://bullionpricecheck.com/developers/), [Gold API](https://gold-api.com/docs), [The Royal Mint](https://www.royalmint.com/sovereign/weight/)
 
 In **Add holding → Manual value**, choose **Trading card**, **Watch**, **Crypto**, **Motorcycle**, **RV**, or **Real estate**. Each type accepts a manual value with the relevant details. Crypto is also available in a manual crypto wallet. Optional lookup keys can be set under **Admin → API keys** or through the server environment.
 
@@ -228,6 +234,7 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_SMTP_SECURITY` | `backend/.env` | `starttls` | `starttls`, `tls` for a TLS-only port such as 465, or `none`. `none` is accepted only for a loopback host. |
 | `DAYMARK_SMTP_USERNAME`, `DAYMARK_SMTP_PASSWORD` | `backend/.env` | Unset | SMTP sign-in. Set both, or leave both unset for a server that needs no sign-in. |
 | `DAYMARK_SMTP_SENDER_EMAIL` | `backend/.env` | Unset | From address for SMTP email. |
+| `DAYMARK_SMTP_CA_BUNDLE` | `backend/.env` | Unset | PEM file that adds a private CA for server-configured SMTP. TLS still verifies the server hostname. |
 | `DAYMARK_PUSH_PRIVATE_KEY` | `backend/.env` | Unset | Dedicated VAPID private key for browser notifications. |
 | `DAYMARK_PUSH_CONTACT_EMAIL` | `backend/.env` | Unset | VAPID contact address for the instance operator. |
 | `DAYMARK_ORIGIN` | `backend/.env` | `http://127.0.0.1:4200` | Browser-facing origin without a trailing slash. Use HTTPS outside loopback. |
@@ -235,6 +242,8 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_SESSION_SECRET` | `backend/.env` | Required, at least 32 characters | Random secret for sign-in state and CSRF protection. |
 | `DAYMARK_ENCRYPTION_KEY` | `backend/.env` | Required, generated Fernet key | Encrypts stored Plaid access credentials, the Finnhub key, and SMTP settings saved in Admin. |
 | `DAYMARK_OIDC_ISSUER` | `backend/.env` | Required | Exact issuer value from Authentik discovery. |
+| `DAYMARK_OIDC_RECOVERY_PATH` | `backend/.env` | Unset | Authentik flow path used for the password-reset link on the sign-in page. |
+| `DAYMARK_OIDC_EMAIL_VERIFICATION_PATH` | `backend/.env` | Unset | Authentik flow path used to confirm the registered address from Settings → Notifications. |
 | `DAYMARK_OIDC_CLIENT_ID` | `backend/.env` | Required | Authentik OAuth client ID. |
 | `DAYMARK_OIDC_CLIENT_SECRET` | `backend/.env` | Required | Authentik confidential-client secret. |
 | `DAYMARK_PLAID_ENVIRONMENT` | `backend/.env` | `sandbox`, or `production` | Selects the Plaid environment. |

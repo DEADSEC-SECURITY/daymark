@@ -10,19 +10,21 @@ import type { RecurringEvent } from './recurring';
 import { Shell } from './shell';
 import { TransactionTable } from './transaction-table';
 import { PageTitle } from './ui';
-import { categoryLabel, dateLabel, money, totals, type Account, type DisplayValue, type Transaction } from './finance';
+import { accountKindLabels, assetParts, categoryLabel, dateLabel, money, totals,
+  type Account, type AssetSplits, type DisplayValue, type Transaction } from './finance';
 import { dateKey, dayLabel, WorkflowResource } from './workflow-tools';
 
-const kindLabels = {checking: 'Checking', savings: 'Savings', investment: 'Investments', other: 'Other', car: 'Vehicles',
-  credit: 'Credit cards', loan: 'Loans'};
-const assetColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-7)'];
+const assetColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)',
+  'var(--series-5)', 'var(--series-6)', 'var(--series-7)'];
 const liabilityColors = ['#a2632d', '#d6a273', '#e6c9ae'];
 
 interface Point { date: string; balance: number }
 interface Balance { currency: string; cash: number; cards: number; netWorth: number }
-interface CombinedNetWorth extends Balance { rateDate: string; history: Point[]; accountBalances: Record<string, number> }
+interface CombinedNetWorth extends Balance {
+  rateDate: string; history: Point[]; accountBalances: Record<string, number>; assetSplits?: AssetSplits;
+}
 interface OverviewData { history: Record<string, Point[]>; combined: CombinedNetWorth | null; events: (RecurringEvent & {displayValue?: DisplayValue | null})[];
-  review: { count: number; rows: Omit<Transaction, 'icon'>[] } | null }
+  assetSplits?: AssetSplits; review: { count: number; rows: Omit<Transaction, 'icon'>[] } | null }
 
 @Component({
   selector: 'daymark-overview',
@@ -78,11 +80,24 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
                       <p class="overview-tile-head"><span>{{ side.label }}</span><strong>{{ money(side.total, false, row.currency) }}</strong></p>
                       @if (side.parts.length) {
                         <div class="overview-tile-bar" aria-hidden="true">
-                          @for (part of side.parts; track part.label) { <span [style.flex-grow]="part.amount" [style.background]="part.color"></span> }
+                          @for (part of side.parts; track part.label) {
+                            @if (part.amount > 0) {
+                              @if (part.label === 'Physical assets' && store.isOwner()) {
+                                <a class="asset-bar-link" routerLink="/physical-assets" tabindex="-1"
+                                  [style.flex-grow]="part.amount" [style.background]="part.color"></a>
+                              } @else { <span [style.flex-grow]="part.amount" [style.background]="part.color"></span> }
+                            }
+                          }
                         </div>
                         <ul class="overview-tile-legend">
                           @for (part of side.parts; track part.label) {
-                            <li><i [style.background]="part.color"></i>{{ part.label }} {{ money(part.amount, false, row.currency) }}</li>
+                            <li><i [style.background]="part.color"></i>
+                              @if (part.label === 'Physical assets' && store.isOwner()) {
+                                <a class="asset-drilldown" routerLink="/physical-assets">{{ part.label }} {{ money(part.amount, false, row.currency) }}</a>
+                              } @else {
+                                {{ part.label }} {{ money(part.amount, false, row.currency) }}
+                              }
+                            </li>
                           }
                         </ul>
                       }
@@ -177,6 +192,9 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
     </ng-template>
   `,
   styles: `
+    .asset-drilldown { text-decoration: underline; text-underline-offset: 3px; }
+    .asset-drilldown:hover { color: var(--teal-dark); }
+    .asset-bar-link { flex: 1 1 0; min-width: 3px; cursor: pointer; }
     .overview-fx { margin-top: 8px; font-size: .88rem; }
     .overview-fx a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
   `,
@@ -215,7 +233,8 @@ export default class Overview {
     const all = combined?.history ?? history?.[balance.currency] ?? [];
     const points = range ? all.filter(point => point.date >= dateKey(start)) : all;
     const change = points.length > 1 ? points.at(-1)!.balance - points[0].balance : 0;
-    return {balance, points, change, composition: this.composition(balance, combined?.accountBalances)};
+    const splits = combined ? combined.assetSplits : this.insights.data()?.assetSplits;
+    return {balance, points, change, composition: this.composition(balance, splits, combined?.accountBalances)};
   });
   private readonly today = dateKey();
   /** Card statements due in the next 30 days, merged into the recurring events by date. */
@@ -237,14 +256,15 @@ export default class Overview {
   });
   readonly accounts = computed(() => [...this.store.profile().accounts]
     .sort((a, b) => Number(this.owed(a)) - Number(this.owed(b)) || (b.balance ?? 0) - (a.balance ?? 0)).slice(0, 6));
-  private composition(row: Balance, converted?: Record<string, number>) {
+  private composition(row: Balance, splits?: AssetSplits, converted?: Record<string, number>) {
     const accounts = this.store.profile().accounts.flatMap(account => {
       const balance = converted ? converted[account.id] : account.balance;
       return balance == null ? [] : [{...account, balance}];
     });
     return [
-      {label: 'Assets', total: row.cash, parts: this.parts(accounts.filter(account => !this.owed(account)), assetColors)},
-      {label: 'Liabilities', total: row.cards, parts: this.parts(accounts.filter(account => this.owed(account)), liabilityColors)},
+      {label: 'Assets', total: row.cash,
+        parts: assetParts(accounts, splits).map(([label, amount], index) => ({label, amount, color: assetColors[index]}))},
+      {label: 'Liabilities', total: row.cards, parts: this.liabilityParts(accounts.filter(account => this.owed(account)))},
     ];
   }
   readonly recent = computed(() => this.store.profile().transactions.slice(0, 6));
@@ -261,14 +281,14 @@ export default class Overview {
 
   owed(account: Account): boolean { return account.kind === 'credit' || account.kind === 'loan'; }
 
-  private parts(accounts: Account[], colors: string[]) {
+  private liabilityParts(accounts: Account[]) {
     const sums = new Map<string, number>();
     for (const account of accounts) {
-      const label = account.isCrypto ? 'Crypto' : account.kind === 'credit' && !isCreditCard(account) ? kindLabels.loan : kindLabels[account.kind];
+      const label = account.kind === 'credit' && isCreditCard(account) ? accountKindLabels.credit : accountKindLabels.loan;
       sums.set(label, (sums.get(label) ?? 0) + (account.balance ?? 0));
     }
     return [...sums].filter(([, amount]) => amount > 0).sort((a, b) => b[1] - a[1])
-      .map(([label, amount], index) => ({label, amount, color: colors[Math.min(index, colors.length - 1)]}));
+      .map(([label, amount], index) => ({label, amount, color: liabilityColors[index]}));
   }
 
   categoryName(id: string): string { return categoryLabel(this.store.profile().categories, id); }
