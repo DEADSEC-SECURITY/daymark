@@ -11,7 +11,7 @@ from .fx import CurrencyConversion
 from .manual_holdings import is_manual_investment
 from .market_credentials import finnhub_key
 from .market_prices import SYMBOL, company_profile
-from .market_research import FRESH_FOR, company_cache, research_instrument, search_cache, serialize_company, utc
+from .market_research import FRESH_FOR, company_cache, peer_snapshots, research_instrument, search_cache, serialize_company, utc
 from .security import require_profile
 
 
@@ -210,7 +210,8 @@ def mount_portfolio(app, Database, ReadUser, settings):
         positions = [row for row in holding_positions(state, accounts) if research_instrument(row) == (symbol, currency)]
         api_key = finnhub_key(db, settings)
         row = company_cache(db, symbol, currency, api_key if not positions else None)
-        return {**serialize_company(row, configured=bool(api_key), held=bool(positions)), "positions": positions}
+        result = serialize_company(row, configured=bool(api_key), held=bool(positions))
+        return {**result, "positions": positions, "peerSnapshots": peer_snapshots(db, currency, result.get("peers", []))}
 
     @app.get("/api/profiles/{profile_id}/investments/company-search")
     def company_search(profile_id: str, db: Database, user: ReadUser, query: str = Query(min_length=1, max_length=80)):

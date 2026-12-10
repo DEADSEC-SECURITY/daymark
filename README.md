@@ -149,6 +149,8 @@ no Plaid connection. [IBKR Flex setup](https://www.interactivebrokers.com/docs/w
 
 Open a listed holding in **Investments** for its company profile and your positions. Use **Find a company** to search U.S. tickers or company names, including investments you do not hold. Available Finnhub data includes quotes, valuation and financial ratios, dividends, quarterly EPS versus estimates, analyst recommendations and price targets, reported annual figures, share ownership, and recent news. The page labels missing values and sections that Finnhub restricts under the current key. Search and profile coverage vary by listing and Finnhub plan. The price chart builds from saved quotes.
 
+The overview links to separate reports for valuation, growth forecasts, past performance, financial health, dividends, ownership and management, and news and filings. Past performance includes fiscal-year revenue and expense breakdowns, quarterly EPS comparisons, and free cash flow where the filing supplies the inputs. Peer multiples use Daymark’s saved company records.
+
 With Celery beat and a Finnhub key configured, Daymark refreshes distinct held listings at midnight America/New_York. Searches and unheld profiles refresh on demand after 24 hours. Public data is shared in the server database. Daymark sends lookup terms and ticker symbols to Finnhub. Position quantities, costs, account names, and profile IDs stay in Daymark.
 
 ## Track a manual account
