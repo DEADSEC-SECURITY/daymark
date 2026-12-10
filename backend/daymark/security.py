@@ -52,7 +52,7 @@ def require_csrf(request, settings):
     origin = request.headers.get("Origin")
     if not token or not hmac.compare_digest(csrf_token(settings, token), supplied):
         raise HTTPException(403, "Invalid CSRF token")
-    if origin and origin != settings.origin:
+    if origin and origin != settings.request_origin(request.headers.get("Host", "")):
         raise HTTPException(403, "Invalid request origin")
 
 

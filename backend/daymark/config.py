@@ -11,6 +11,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://daymark@127.0.0.1:5432/daymark"
     origin: str = "http://127.0.0.1:4200"
+    public_origin: str | None = None
     session_secret: SecretStr
     encryption_key: SecretStr
     oidc_issuer: str
@@ -35,6 +36,12 @@ class Settings(BaseSettings):
             raise ValueError("DAYMARK_ORIGIN must be an origin without a trailing slash")
         if origin.scheme != "https" and not (origin.scheme == "http" and origin.hostname in {"localhost", "127.0.0.1"}):
             raise ValueError("DAYMARK_ORIGIN needs HTTPS outside loopback")
+        if self.public_origin:
+            public = urlsplit(self.public_origin)
+            if (origin.scheme != "https" or public.scheme != "https" or not public.hostname
+                    or public.path or public.query or public.fragment or public.username is not None
+                    or public.hostname == origin.hostname):
+                raise ValueError("DAYMARK_PUBLIC_ORIGIN must be a separate HTTPS origin without a trailing slash")
         if issuer.scheme != "https" and not (issuer.scheme == "http" and issuer.hostname in {"localhost", "127.0.0.1"}):
             raise ValueError("The OIDC issuer needs HTTPS outside loopback")
         if issuer.username or issuer.query or issuer.fragment:
@@ -56,6 +63,11 @@ class Settings(BaseSettings):
     @property
     def secure_cookie(self):
         return self.origin.startswith("https://")
+
+    def request_origin(self, host: str) -> str:
+        if self.public_origin and host.lower() == urlsplit(self.public_origin).netloc.lower():
+            return self.public_origin
+        return self.origin
 
 
 @lru_cache
