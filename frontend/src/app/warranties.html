@@ -36,7 +36,7 @@
     <div class="warranty-bar">
       <label class="search-field warranty-search">
         <svg lucideIcon="search"></svg><span class="sr-only">Search warranties</span>
-        <input type="search" maxlength="120" placeholder="Search product, store or serial number" [value]="query()"
+        <input type="search" maxlength="120" placeholder="Search product, model, store or serial" [value]="query()"
           (input)="query.set($any($event.target).value)">
       </label>
       <div class="segments warranty-filter" role="group" aria-label="Show warranties">
@@ -87,7 +87,11 @@
       <small>{{ coverageText(row) }}</small>
     </span>
     <span class="warranty-left"><strong>{{ row.left }}</strong>
-      <span class="pill" [class.notice]="row.state === 'ending'" [class.done]="row.state === 'active'">{{ stateLabels[row.state] }}</span></span>
+      @if (row.claim.stage !== 'none') {
+        <span class="pill" [class.notice]="row.claim.stage === 'open'" [class.done]="row.claim.stage === 'settled'">{{ row.claim.label }}</span>
+      } @else {
+        <span class="pill" [class.notice]="row.state === 'ending'" [class.done]="row.state === 'active'">{{ stateLabels[row.state] }}</span>
+      }</span>
     <span class="warranty-count">
       @if (row.files) {
         <svg lucideIcon="paperclip" aria-hidden="true"></svg>{{ row.files }}<span class="sr-only"> {{ row.files === 1 ? 'receipt or document' : 'receipts and documents' }}</span>
@@ -110,10 +114,15 @@
             </div>
             @if (row.description) { <p class="warranty-note">{{ row.description }}</p> }
             <dl class="warranty-facts">
+              @if (row.modelNumber) {
+                <div><dt>Model number</dt><dd>{{ row.modelNumber }}
+                  <button class="icon-button" type="button" [attr.aria-label]="copied() === 'Model number' ? 'Model number copied' : 'Copy model number'"
+                    (click)="copy('Model number', row.modelNumber)"><svg [lucideIcon]="copied() === 'Model number' ? 'check' : 'copy'"></svg></button></dd></div>
+              }
               @if (row.serialNumber) {
                 <div><dt>Serial number</dt><dd>{{ row.serialNumber }}
-                  <button class="icon-button" type="button" [attr.aria-label]="copied() ? 'Serial number copied' : 'Copy serial number'"
-                    (click)="copySerial(row.serialNumber)"><svg [lucideIcon]="copied() ? 'check' : 'copy'"></svg></button></dd></div>
+                  <button class="icon-button" type="button" [attr.aria-label]="copied() === 'Serial number' ? 'Serial number copied' : 'Copy serial number'"
+                    (click)="copy('Serial number', row.serialNumber)"><svg [lucideIcon]="copied() === 'Serial number' ? 'check' : 'copy'"></svg></button></dd></div>
               }
               @if (figure(row)) { <div><dt>Price paid</dt><dd>{{ figure(row) }}</dd></div> }
               @if (row.retailer) { <div><dt>Bought from</dt><dd>{{ row.retailer }}</dd></div> }
@@ -132,6 +141,46 @@
               }
               <p>{{ period(row) }}</p>
             </div>
+
+            @if (row.claim.step === 0) {
+              <div class="warranty-block">
+                <h3>Claim</h3>
+                <button class="button warranty-dashed" type="button" [disabled]="resource.saving()" (click)="setClaim(row, 'filed')">
+                  <svg lucideIcon="plus"></svg>Start a claim</button>
+                <p class="secondary warranty-hint">If something goes wrong, follow the claim here until you get a refund or a replacement.</p>
+              </div>
+            } @else {
+              <section class="claim-card" aria-labelledby="warranty-claim-title">
+                <header class="claim-head">
+                  <h3 id="warranty-claim-title">Claim</h3>
+                  <span class="pill" [class.notice]="row.claim.stage === 'open'" [class.done]="row.claim.stage === 'settled'">{{ row.claim.label }}</span>
+                </header>
+                <ol class="claim-path">
+                  @for (column of claimPath; track column.step) {
+                    <li [class.reached]="row.claim.step >= column.step" [class.passed]="row.claim.step > column.step"
+                      [class.choosing]="column.step > 1 && viewedStep(row) === column.step">
+                      <button class="claim-step" type="button" [attr.aria-pressed]="viewedStep(row) === column.step"
+                        [disabled]="resource.saving()" (click)="pickStep(row, column.step)">
+                        <span class="claim-dot" aria-hidden="true">
+                          @if (row.claim.step > column.step || column.step === 3 && row.claim.stage === 'settled') {
+                            <svg lucideIcon="check"></svg>
+                          } @else { {{ column.step }} }
+                        </span>{{ column.label }}</button>
+                    </li>
+                  }
+                </ol>
+                @if (viewedStep(row) > 1) {
+                  <div class="segments claim-choices" role="group" [attr.aria-label]="claimPath[viewedStep(row) - 1].label">
+                    @for (option of claimPath[viewedStep(row) - 1].options; track option.id) {
+                      <button type="button" [attr.aria-pressed]="row.claimStatus === option.id" [attr.aria-label]="option.label"
+                        [disabled]="resource.saving()" (click)="setClaim(row, option.id)">{{ option.short }}</button>
+                    }
+                  </div>
+                }
+                <p class="claim-note" role="status">{{ claimNote(row) }}</p>
+                <button class="text-action claim-clear" type="button" [disabled]="resource.saving()" (click)="setClaim(row, 'none')">Clear claim</button>
+              </section>
+            }
 
             @if (row.transaction; as purchase) {
               <div class="warranty-block">

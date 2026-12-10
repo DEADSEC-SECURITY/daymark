@@ -143,3 +143,32 @@ a.warranty-link:hover { border-color: var(--strong-line); background: light-dark
   .warranty-filter { inline-size: 100%; }
   .warranty-filter button { flex: 1 1 auto; justify-content: center; padding-inline: 8px; }
 }
+
+/* Claim tracker in the warranty dialog: three steps across, with the choices for one step under them. */
+.claim-card { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--background); }
+.claim-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.claim-path { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.claim-path > li { position: relative; min-width: 0; }
+/* The line from one step's dot to the next. */
+.claim-path > li:not(:last-child)::before { content: ''; position: absolute; inset-block-start: 17px;
+  inset-inline-start: calc(50% + 19px); inline-size: calc(100% - 38px); block-size: 2px; border-radius: 2px; background: var(--strong-line); }
+.claim-path > li.passed:not(:last-child)::before { background: var(--teal); }
+.claim-step { display: grid; justify-items: center; gap: 6px; inline-size: 100%; min-block-size: 44px; padding: 6px 2px 4px; border: 0;
+  background: none; color: var(--muted); font-size: .8rem; font-weight: 620; }
+.reached > .claim-step { color: var(--ink); }
+.claim-step[aria-pressed="true"] { color: var(--teal-dark); }
+.claim-dot { display: grid; place-items: center; inline-size: 24px; block-size: 24px; border: 1.5px solid var(--strong-line);
+  border-radius: 50%; background: var(--panel); color: var(--muted); font-size: .76rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.claim-dot svg { width: 14px; height: 14px; }
+.claim-step:where(:not(:disabled)):hover .claim-dot { border-color: var(--teal); }
+.claim-step[aria-pressed="true"] .claim-dot { border-color: var(--teal); color: var(--teal-dark); box-shadow: 0 0 0 3px #17604b29; }
+.reached .claim-dot, .reached .claim-step[aria-pressed="true"] .claim-dot { border-color: var(--primary-fill); background: var(--primary-fill); color: var(--on-primary, white); }
+/* A notch joining the choices to the step they belong to. */
+.claim-path > li.choosing::after { content: ''; position: absolute; inset-block-end: -18px; inset-inline-start: calc(50% - 6px);
+  inline-size: 11px; block-size: 11px; rotate: 45deg; border: 1px solid var(--line); border-block-end: 0; border-inline-end: 0;
+  background: var(--panel); }
+.claim-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--panel); }
+.claim-choices button { min-block-size: 40px; padding-inline: 4px; }
+.claim-note { color: var(--muted); font-size: .85rem; }
+.claim-clear { justify-self: start; min-height: 32px; font-size: .85rem; }

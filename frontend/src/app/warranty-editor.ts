@@ -42,6 +42,7 @@ export class WarrantyEditor implements OnInit, OnDestroy {
   readonly today = dateKey();
   readonly name = signal('');
   readonly description = signal('');
+  readonly model = signal('');
   readonly serial = signal('');
   readonly retailer = signal('');
   readonly purchasedOn = signal(this.today);
@@ -106,6 +107,7 @@ export class WarrantyEditor implements OnInit, OnDestroy {
     if (row) {
       this.name.set(row.name);
       this.description.set(row.description);
+      this.model.set(row.modelNumber ?? '');
       this.serial.set(row.serialNumber);
       this.retailer.set(row.retailer);
       this.purchasedOn.set(row.purchasedOn);
@@ -310,7 +312,7 @@ export class WarrantyEditor implements OnInit, OnDestroy {
     this.error.set('');
     try {
       await this.store.api.profile(profile, 'PUT', '/warranties/' + this.id, {
-        name: this.name().trim(), description: this.description(), serial_number: this.serial(),
+        name: this.name().trim(), description: this.description(), model_number: this.model(), serial_number: this.serial(),
         retailer: this.retailer(), purchased_on: this.purchasedOn(), price, currency: price === null ? null : this.currency(),
         term_length: term.length, term_unit: term.unit, transaction_id: this.linked()?.id ?? null,
         return_by: this.returnBy() || null,

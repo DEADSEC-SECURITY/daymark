@@ -1,18 +1,47 @@
 export type TermUnit = 'day' | 'month' | 'year';
 export type WarrantyState = 'active' | 'ending' | 'expired';
+export type ClaimStatus = 'none' | 'filed' | 'awaiting_return' | 'awaiting_refund' | 'awaiting_replacement'
+  | 'rejected' | 'refunded' | 'replaced';
+/** A claim is open while something is still owed, settled once the money or a replacement arrived. */
+export type ClaimStage = 'none' | 'open' | 'settled' | 'rejected';
 
 export interface WarrantyTransaction {
   id: string; date: string; merchant: string; amount: number; currency: string; account: string; photos: string[];
 }
 export interface WarrantyDocument { id: string; name: string; contentType: string }
 export interface Warranty {
-  id: string; name: string; description: string; serialNumber: string; retailer: string; purchasedOn: string;
+  id: string; name: string; description: string; modelNumber: string; serialNumber: string; retailer: string; purchasedOn: string;
+  claimStatus: ClaimStatus; claimUpdatedAt: string | null;
   price: number | null; currency: string | null; termLength: number | null; termUnit: TermUnit | null;
   expiresOn: string | null; returnBy: string | null;
   transaction: WarrantyTransaction | null; photo: string | null; documents: WarrantyDocument[];
 }
 
 export const endingSoonDays = 90;
+
+/**
+ * `step` places a status on the claim's path: 1 reported, 2 waiting, 3 outcome. `short` is the label used where the
+ * step's heading already says the rest, such as "Refund" under "Waiting for".
+ */
+export const claimSteps: {id: ClaimStatus; label: string; short: string; step: 0 | 1 | 2 | 3; stage: ClaimStage; hint: string}[] = [
+  {id: 'none', label: 'No claim', short: 'No claim', step: 0, stage: 'none', hint: 'Nothing has gone wrong with it yet.'},
+  {id: 'filed', label: 'Claim filed', short: 'Claim filed', step: 1, stage: 'open',
+    hint: 'You reported the problem and are waiting to hear back.'},
+  {id: 'awaiting_return', label: 'Awaiting return', short: 'Return', step: 2, stage: 'open',
+    hint: 'The product still has to get back to the seller.'},
+  {id: 'awaiting_refund', label: 'Awaiting refund', short: 'Refund', step: 2, stage: 'open',
+    hint: 'A refund was agreed and the money is on its way.'},
+  {id: 'awaiting_replacement', label: 'Awaiting replacement', short: 'Replacement', step: 2, stage: 'open',
+    hint: 'A replacement was agreed and is on its way.'},
+  {id: 'refunded', label: 'Refunded', short: 'Refunded', step: 3, stage: 'settled', hint: 'You got your money back.'},
+  {id: 'replaced', label: 'Replaced', short: 'Replaced', step: 3, stage: 'settled', hint: 'You got a replacement.'},
+  {id: 'rejected', label: 'Claim rejected', short: 'Rejected', step: 3, stage: 'rejected',
+    hint: 'The seller or maker turned the claim down.'},
+];
+
+export function claimStep(status: ClaimStatus | undefined) {
+  return claimSteps.find(step => step.id === status) ?? claimSteps[0];
+}
 
 function parts(day: string): [number, number, number] {
   const [year, month, date] = day.split('-').map(Number);

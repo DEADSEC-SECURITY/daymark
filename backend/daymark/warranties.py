@@ -1,6 +1,6 @@
 """Product warranties with an optional purchase link, a product photo and documents."""
 from calendar import monthrange
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from typing import Annotated, Literal
 from urllib.parse import quote, unquote
 from uuid import UUID
@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from .db import Account, Transaction, TransactionPhoto, Warranty, WarrantyFile
+from .db import Account, Transaction, TransactionPhoto, Warranty, WarrantyFile, now
 from .debt_documents import upload_body
 from .debts import valid_recorded_date
 from .receipt_storage import clean_receipt_objects, lock_receipt_object, reserve_receipt_object
@@ -20,11 +20,15 @@ MAX_WARRANTIES = 500
 MAX_DOCUMENTS = 10
 MAX_PRICE = 9_999_999_999
 TERM_LIMITS = {"day": 36_500, "month": 1_200, "year": 100}
+# "none" is a warranty nobody has claimed on. A claim ends rejected, refunded or replaced.
+ClaimStatus = Literal["none", "filed", "awaiting_return", "awaiting_refund", "awaiting_replacement",
+                      "rejected", "refunded", "replaced"]
 
 
 class WarrantyInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=2000)
+    model_number: str = Field(default="", max_length=80)
     serial_number: str = Field(default="", max_length=80)
     retailer: str = Field(default="", max_length=120)
     purchased_on: date
@@ -37,6 +41,10 @@ class WarrantyInput(BaseModel):
     transaction_id: str | None = Field(default=None, min_length=1, max_length=36)
 
 
+class ClaimInput(BaseModel):
+    status: ClaimStatus
+
+
 def warranty_end(start, length, unit):
     """Return the last covered day, or None for a lifetime warranty."""
     if unit is None:
@@ -46,6 +54,13 @@ def warranty_end(start, length, unit):
     months = start.month - 1 + length * (12 if unit == "year" else 1)
     year, month = start.year + months // 12, months % 12 + 1
     return date(year, month, min(start.day, monthrange(year, month)[1]))
+
+
+def claim_time(row):
+    stamp = row.claim_updated_at
+    if stamp is None:
+        return None
+    return stamp.astimezone(timezone.utc) if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
 
 
 def mount_warranties(app, Database, ReadUser, WriteUser, factory, storage):
@@ -73,7 +88,8 @@ def mount_warranties(app, Database, ReadUser, WriteUser, factory, storage):
         rows = list(db.scalars(select(Warranty).where(Warranty.profile_id == profile_id).order_by(Warranty.name, Warranty.id)))
         transactions = linked_transactions(db, profile_id, {row.transaction_id for row in rows if row.transaction_id})
         return [{
-            "id": row.id, "name": row.name, "description": row.description, "serialNumber": row.serial_number,
+            "id": row.id, "name": row.name, "description": row.description, "modelNumber": row.model_number,
+            "serialNumber": row.serial_number, "claimStatus": row.claim_status, "claimUpdatedAt": claim_time(row),
             "retailer": row.retailer, "purchasedOn": row.purchased_on, "price": row.price, "currency": row.currency,
             "termLength": row.term_length, "termUnit": row.term_unit, "expiresOn": row.expires_on,
             "returnBy": row.return_by,
@@ -113,6 +129,7 @@ def mount_warranties(app, Database, ReadUser, WriteUser, factory, storage):
             row = Warranty(profile_id=profile_id, id=key[1])
             db.add(row)
         row.name, row.description, row.serial_number = name, body.description.strip(), body.serial_number.strip()
+        row.model_number = body.model_number.strip()
         row.retailer, row.purchased_on = body.retailer.strip(), body.purchased_on
         row.price, row.currency = body.price, body.currency
         row.term_length, row.term_unit = body.term_length, body.term_unit
@@ -120,6 +137,17 @@ def mount_warranties(app, Database, ReadUser, WriteUser, factory, storage):
         row.return_by = return_by
         row.transaction_id = body.transaction_id
         db.commit()
+
+    @app.put(prefix + "/{warranty_id}/claim", status_code=204)
+    def set_claim(profile_id: str, warranty_id: UUID, body: ClaimInput, db: Database, user: WriteUser):
+        lock_owned_profile(db, user, profile_id)
+        row = db.get(Warranty, (profile_id, str(warranty_id)))
+        if row is None:
+            raise HTTPException(404, "Warranty not found.")
+        if row.claim_status != body.status:
+            row.claim_status = body.status
+            row.claim_updated_at = None if body.status == "none" else now()
+            db.commit()
 
     @app.delete(prefix + "/{warranty_id}", status_code=204)
     def remove_warranty(profile_id: str, warranty_id: UUID, db: Database, user: WriteUser):

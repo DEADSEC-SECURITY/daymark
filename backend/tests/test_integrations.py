@@ -3114,7 +3114,8 @@ async def test_warranties_link_purchases_and_keep_owner_only_files(runtime, phot
             purchases.append(row.id)
     warranty_url = url + "/warranties/" + str(uuid4())
     document_url, photo_url, next_photo_url = [warranty_url + "/files/" + str(uuid4()) for _ in range(3)]
-    body = {"name": "  Laptop ", "description": "Work laptop", "serial_number": "SN-1", "retailer": "Laptop Shop",
+    body = {"name": "  Laptop ", "description": "Work laptop", "model_number": " A2442 ", "serial_number": "SN-1",
+            "retailer": "Laptop Shop",
             "purchased_on": "2026-03-02", "price": 199_900, "currency": "USD", "term_length": 1, "term_unit": "year",
             "return_by": "2026-04-01", "transaction_id": purchases[0]}
     contract = b"%PDF-1.4\n% Synthetic warranty terms."
@@ -3138,6 +3139,19 @@ async def test_warranties_link_purchases_and_keep_owner_only_files(runtime, phot
         assert row["transaction"] == {"id": purchases[0], "date": "2026-03-02", "merchant": "Laptop Shop",
                                       "amount": -199_900, "currency": "USD", "account": "Checking", "photos": [receipt]}
         assert row["photo"] is None and row["documents"] == []
+        assert row["modelNumber"] == "A2442" and row["claimStatus"] == "none" and row["claimUpdatedAt"] is None
+
+        claim_url = warranty_url + "/claim"
+        assert (await client.put(claim_url, json={"status": "filed"})).status_code == 403
+        assert (await client.put(claim_url, headers=headers, json={"status": "lost"})).status_code == 422
+        assert (await client.put(url + "/warranties/" + str(uuid4()) + "/claim", headers=headers,
+                                 json={"status": "filed"})).status_code == 404
+        assert (await client.put(claim_url, headers=headers, json={"status": "awaiting_refund"})).status_code == 204
+        row, = (await client.get(url + "/warranties")).json()
+        assert row["claimStatus"] == "awaiting_refund" and row["claimUpdatedAt"].startswith("20")
+        assert (await client.put(claim_url, headers=headers, json={"status": "none"})).status_code == 204
+        assert (await client.get(url + "/warranties")).json()[0]["claimUpdatedAt"] is None
+        assert (await client.put(claim_url, headers=headers, json={"status": "refunded"})).status_code == 204
 
         named = {**headers, "X-Daymark-Filename": "Warranty%20terms.pdf"}
         assert (await client.put(document_url, headers=named, content=b"<html>")).status_code == 422
@@ -3168,6 +3182,8 @@ async def test_warranties_link_purchases_and_keep_owner_only_files(runtime, phot
             "name": "Laptop", "purchased_on": "2024-02-29", "term_length": 1, "term_unit": "year"})).status_code == 204
         row, = (await client.get(url + "/warranties")).json()
         assert row["expiresOn"] == "2025-02-28" and row["transaction"] is None and row["price"] is None
+        # Editing the product leaves its claim where it stands.
+        assert row["claimStatus"] == "refunded" and row["modelNumber"] == ""
         assert (await client.put(warranty_url, headers=headers, json=body | {"term_length": None, "term_unit": None})).status_code == 204
         assert (await client.get(url + "/warranties")).json()[0]["expiresOn"] is None
 
@@ -3175,6 +3191,7 @@ async def test_warranties_link_purchases_and_keep_owner_only_files(runtime, phot
         assert (await client.get(url + "/warranties")).status_code == 403
         assert (await client.get(document_url)).status_code == 403
         assert (await client.delete(warranty_url, headers=viewer[1])).status_code == 403
+        assert (await client.put(warranty_url + "/claim", headers=viewer[1], json={"status": "filed"})).status_code == 403
 
         use_identity(client, owner)
         with factory.begin() as db:

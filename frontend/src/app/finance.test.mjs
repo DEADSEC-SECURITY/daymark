@@ -158,3 +158,17 @@ test('reimbursement changes relabel purchases, linked payments and suggested pay
   });
   assert.deepEqual(reimbursementBadges(settled, null), { buy: null, match: null });
 });
+
+test('warranty claims move from open to a settled or rejected end', async () => {
+  const { claimStep, claimSteps } = await import('./warranty-data.ts');
+  assert.equal(claimStep('none').stage, 'none');
+  assert.equal(claimStep(undefined).id, 'none');
+  assert.equal(claimStep('awaiting_refund').label, 'Awaiting refund');
+  assert.deepEqual(claimSteps.filter(step => step.stage === 'open').map(step => step.id),
+    ['filed', 'awaiting_return', 'awaiting_refund', 'awaiting_replacement']);
+  assert.deepEqual(claimSteps.filter(step => step.stage === 'settled').map(step => step.id), ['refunded', 'replaced']);
+  assert.equal(claimStep('rejected').stage, 'rejected');
+  // Every status sits on one of the three steps of the claim path, and "no claim" on none of them.
+  assert.deepEqual(claimSteps.map(step => step.step), [0, 1, 2, 2, 2, 3, 3, 3]);
+  assert.equal(claimStep('awaiting_replacement').short, 'Replacement');
+});
