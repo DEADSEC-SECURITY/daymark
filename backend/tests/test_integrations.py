@@ -4013,3 +4013,105 @@ async def test_notification_email_is_sent_by_saved_smtp_then_server_smtp_then_br
     deliver_notifications(factory, server.model_copy(update={"broker_url": None}))
     assert len(mail.messages) == 2 and len(posts) == 1
 
+
+
+@pytest.mark.asyncio
+async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
+    from daymark import market_prices, market_research
+    from daymark.db import InvestmentSnapshot
+    from daymark.portfolio import held_research_instruments
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={"finnhub_api_key": SecretStr("fixture-key")})
+    owner, other = (login(runtime, subject) for subject in ("research-owner", "research-other"))
+    base = "/api/profiles/"
+    owner_investments = f"{base}{owner[2]}/investments"
+    other_investments = f"{base}{other[2]}/investments"
+    clock = datetime(2026, 12, 10, 5, 3, tzinfo=timezone.utc)
+    calls = []
+    fault = False
+
+    def fetch(endpoint, api_key, **params):
+        calls.append((endpoint, params))
+        assert api_key == "fixture-key"
+        if endpoint == "search":
+            return {"result": [{"symbol": "JNJ", "description": "Johnson & Johnson", "type": "Common Stock"}]}
+        symbol = params["symbol"]
+        if endpoint == "stock/profile2":
+            if fault:
+                raise market_prices.MarketRateLimited
+            return {"ticker": symbol, "currency": "USD", "name": symbol + " Company", "marketCapitalization": 12345}
+        if endpoint == "quote":
+            return {"c": 100, "t": int(clock.timestamp())}
+        assert endpoint == "stock/metric"
+        return {"metric": {"peTTM": 20, "ignored": "bad data"}}
+
+    def fetch_rows(endpoint, api_key, **params):
+        calls.append((endpoint, params))
+        assert api_key == "fixture-key"
+        if endpoint == "stock/earnings":
+            return [{"period": "2026-09-30", "actual": 1.25, "estimate": 1.15}]
+        if endpoint == "company-news":
+            return [{"url": "javascript:unsafe", "headline": "Bad link", "datetime": 1}]
+        return []
+
+    monkeypatch.setattr(market_research, "now", lambda: clock)
+    monkeypatch.setattr(market_prices, "finnhub", fetch)
+    monkeypatch.setattr(market_prices, "finnhub_rows", fetch_rows)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        account = await client.post(f"{base}{owner[2]}/accounts/manual", headers=owner[1], json={
+            "request_id": str(uuid4()), "name": "Research test", "kind": "investment", "currency": "EUR",
+            "opening_date": clock.date().isoformat(), "opening_balance": 10000,
+        })
+        assert account.status_code == 201, account.text
+        with factory.begin() as db:
+            db.add(InvestmentSnapshot(profile_id=owner[2], account_id=account.json()["id"], holdings_date=clock.date(),
+                                      holdings=[{"id": "held", "symbol": "CVX", "currency": "EUR", "marketUnit": "USD",
+                                                 "pricing": "market", "assetType": "equity", "quantity": "3"},
+                                                {"id": "manual", "symbol": "CUSTOM", "currency": "EUR",
+                                                 "pricing": "manual", "assetType": "equity"}]))
+        params = {"symbol": "CVX", "currency": "USD"}
+        held = (await client.get(owner_investments + "/research", params=params)).json()
+        assert held["status"] == "pending" and held["positions"][0]["quantity"] == "3"
+        assert not calls
+
+        with factory() as db:
+            assert held_research_instruments(db) == {("CVX", "USD")}
+            for _ in range(2):
+                market_research.company_cache(db, "CVX", "USD", "fixture-key", nightly=clock.date())
+        assert len(calls) == 6
+        held = (await client.get(owner_investments + "/research", params=params)).json()
+        assert held["profile"]["companyName"] == "CVX Company" and held["metrics"] == {"peTTM": 20}
+        assert held["earnings"][0]["actual"] == 1.25 and held["news"] == []
+        assert len(calls) == 6
+
+        for query in ("  Johnson   & Johnson  ", "johnson & johnson"):
+            result = await client.get(owner_investments + "/company-search", params={"query": query})
+            assert result.json()["matches"][0]["symbol"] == "JNJ"
+        assert [endpoint for endpoint, _ in calls].count("search") == 1
+
+        params["symbol"] = "JNJ"
+        fresh = (await client.get(owner_investments + "/research", params=params)).json()
+        assert fresh["status"] == "available" and fresh["positions"] == []
+        assert len(calls) == 13
+        use_identity(client, other)
+        assert (await client.get(owner_investments + "/research", params=params)).status_code in (403, 404)
+        assert (await client.get(other_investments + "/research", params=params)).json() == fresh
+        assert len(calls) == 13
+
+        clock += timedelta(hours=23, minutes=59)
+        assert (await client.get(other_investments + "/research", params=params)).json() == fresh
+        assert len(calls) == 13
+        clock += timedelta(minutes=1)
+        fault = True
+        for _ in range(2):
+            stale = (await client.get(other_investments + "/research", params=params)).json()
+            assert stale["stale"] and stale["profile"] == fresh["profile"]
+        assert len(calls) == 14
+
+        clock += market_research.RETRY_AFTER
+        fault = False
+        renewed = (await client.get(other_investments + "/research", params=params)).json()
+        assert not renewed["stale"] and renewed["updatedAt"] != fresh["updatedAt"]
+        assert len(renewed["prices"]) == 2

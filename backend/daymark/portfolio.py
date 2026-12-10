@@ -11,6 +11,7 @@ from .fx import CurrencyConversion
 from .manual_holdings import is_manual_investment
 from .market_credentials import finnhub_key
 from .market_prices import SYMBOL, company_profile
+from .market_research import FRESH_FOR, company_cache, research_instrument, search_cache, serialize_company, utc
 from .security import require_profile
 
 
@@ -131,8 +132,7 @@ def portfolio(db, profile_id, accounts, manual_ids, conversion=None):
     names = {account.id: account.nickname or account.name for account in accounts}
     state = {row.account_id: row for row in db.scalars(select(InvestmentSnapshot).where(
         InvestmentSnapshot.profile_id == profile_id, InvestmentSnapshot.account_id.in_(ids)))}
-    holdings = [{**holding, "account": key, "accountName": names[key], "asOf": holding.get("valuationDate", snap.holdings_date)}
-                for key, snap in state.items() for holding in (snap.holdings or [])]
+    holdings = holding_positions(state, names)
     trades = list(db.scalars(select(InvestmentTrade).where(
         InvestmentTrade.profile_id == profile_id, InvestmentTrade.account_id.in_(ids))))
     series = value_history(db, profile_id, accounts, manual_ids)
@@ -160,6 +160,22 @@ def portfolio(db, profile_id, accounts, manual_ids, conversion=None):
     return result
 
 
+def holding_positions(state, names):
+    return [{**holding, "account": key, "accountName": names[key],
+             "asOf": holding.get("valuationDate", snap.holdings_date)}
+            for key, snap in state.items() for holding in (snap.holdings or [])]
+
+
+def held_research_instruments(db):
+    snapshots = db.scalars(select(InvestmentSnapshot).join(Account, and_(
+        Account.id == InvestmentSnapshot.account_id, Account.profile_id == InvestmentSnapshot.profile_id,
+    )).join(BankItem, BankItem.id == Account.item_id).where(or_(
+        BankItem.environment == "ibkr", and_(BankItem.environment == MANUAL_SOURCE, Account.kind == "investment"),
+    )))
+    return {instrument for snapshot in snapshots for row in snapshot.holdings or []
+            if (instrument := research_instrument(row)) is not None}
+
+
 def mount_portfolio(app, Database, ReadUser, settings):
     @app.get("/api/profiles/{profile_id}/investments")
     def investments(profile_id: str, db: Database, user: ReadUser, account: str | None = Query(None, max_length=36)):
@@ -179,7 +195,32 @@ def mount_portfolio(app, Database, ReadUser, settings):
         api_key = finnhub_key(db, settings)
         if not api_key:
             return {"status": "unconfigured", "profile": None}
-        if not re.fullmatch(SYMBOL, symbol):
-            return {"status": "unavailable", "profile": None}
-        result = company_profile(symbol, currency, api_key)
+        result = company_profile(symbol, currency, api_key) if re.fullmatch(SYMBOL, symbol) else None
         return {"status": "available" if result else "unavailable", "profile": result}
+
+    @app.get("/api/profiles/{profile_id}/investments/research")
+    def research(profile_id: str, db: Database, user: ReadUser,
+                 symbol: str = Query(min_length=1, max_length=24), currency: str = Query(pattern=r"^[A-Z]{3}$")):
+        require_profile(db, user, profile_id, owner=True)
+        if not re.fullmatch(SYMBOL, symbol):
+            return {"status": "unavailable", "profile": None, "positions": []}
+        accounts = {row.id: row.nickname or row.name for row, _ in brokerage_accounts(db, profile_id)}
+        state = {row.account_id: row for row in db.scalars(select(InvestmentSnapshot).where(
+            InvestmentSnapshot.profile_id == profile_id, InvestmentSnapshot.account_id.in_(accounts)))}
+        positions = [row for row in holding_positions(state, accounts) if research_instrument(row) == (symbol, currency)]
+        api_key = finnhub_key(db, settings)
+        row = company_cache(db, symbol, currency, api_key if not positions else None)
+        return {**serialize_company(row, configured=bool(api_key), held=bool(positions)), "positions": positions}
+
+    @app.get("/api/profiles/{profile_id}/investments/company-search")
+    def company_search(profile_id: str, db: Database, user: ReadUser, query: str = Query(min_length=1, max_length=80)):
+        require_profile(db, user, profile_id, owner=True)
+        query = " ".join(query.casefold().split())
+        if not query:
+            return {"matches": [], "stale": False}
+        api_key = finnhub_key(db, settings)
+        row = search_cache(db, query, api_key)
+        if row is not None and row.payload is not None:
+            return {**row.payload, "stale": utc(row.refreshed_at) + FRESH_FOR <= now()}
+        raise HTTPException(503, "Company search is temporarily unavailable." if api_key else
+                            "Company search requires a Finnhub key in Daymark Admin.")

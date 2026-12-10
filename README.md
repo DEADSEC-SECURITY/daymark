@@ -141,6 +141,12 @@ Use **Accounts → Connections → Update connection** to replace an expired tok
 or authorize a changed query. This connection uses IBKR directly and consumes
 no Plaid connection. [IBKR Flex setup](https://www.interactivebrokers.com/docs/web-api/flex-web-service/introduction)
 
+## Research a company
+
+Open a listed holding in **Investments** for its company profile and your positions. Use **Find a company** to search U.S. tickers or company names, including investments you do not hold. Available Finnhub data includes quotes, valuation and financial ratios, dividends, quarterly EPS versus estimates, analyst recommendation counts, and recent news. Search and profile coverage vary by listing and Finnhub plan. The price chart builds from saved quotes.
+
+With Celery beat and a Finnhub key configured, Daymark refreshes distinct held listings at midnight America/New_York. Searches and unheld profiles refresh on demand after 24 hours. Public data is shared in the server database. Daymark sends lookup terms and ticker symbols to Finnhub. Position quantities, costs, account names, and profile IDs stay in Daymark.
+
 ## Track a manual account
 
 For investments, choose **Investment** and enter the cash available in the account. Open the account and use **Add holding** to look up a U.S. stock or ETF, or give an asset a name and set its value per unit. You can record the total cost basis to see unrealized gain or loss. Use a manual value for private shares or physical holdings, such as a collection of gold coins.
