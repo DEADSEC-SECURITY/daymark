@@ -1,40 +1,152 @@
-<daymark-page-title title="Admin" />
-@if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
+<daymark-page-title title="Admin" context="Settings for everyone who signs in to this Daymark installation" />
 @if (settings(); as current) {
-  <div class="admin-settings">
-    <section class="panel settings-card" aria-labelledby="market-data-title">
-      <h2 id="market-data-title">Finnhub</h2>
-      <p class="secondary">{{ current.finnhubSource ? 'Market data is configured.' : 'Add a key to enable live quotes and company profiles.' }}</p>
-      <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); save(key)">
-        <label class="workflow-field">Finnhub API key
-          <input #key type="password" required maxlength="160" autocomplete="new-password" spellcheck="false"
-            [disabled]="pending() !== null" [placeholder]="current.finnhubSource ? 'Enter a replacement key' : ''">
-        </label>
-        <div class="admin-actions">
-          <button class="button primary" type="submit" [disabled]="pending() !== null">{{ pending() === 'save' ? 'Checking key…' : 'Save key' }}</button>
-          @if (current.finnhubSource) {
-            <button class="button" type="button" (click)="test()" [disabled]="pending() !== null">
-              {{ pending() === 'test' ? 'Testing…' : 'Test connection' }}
-            </button>
-          }
+  <div class="admin-layout">
+    <section class="panel settings-card admin-card" aria-labelledby="admin-market-title">
+      <header class="admin-head">
+        <span class="admin-symbol" aria-hidden="true"><svg lucideIcon="trending-up"></svg></span>
+        <div>
+          <h2 id="admin-market-title">Market data</h2>
+          <p class="secondary">Finnhub looks up U.S. stocks and ETFs, refreshes quotes for manual holdings, and fills in company profiles.</p>
         </div>
-      </form>
-      @if (notice()) { <p class="status-note" role="status">{{ notice() }}</p> }
-      @if (result(); as test) {
-        <ul class="admin-results" role="status" aria-label="Finnhub test results">
-          <li>Live quote · {{ test.quote ? test.symbol + ' ' + price(test.quote.price, 'USD') + ' · ' + dateLabel(test.quote.date, true) : 'Unavailable' }}</li>
-          <li>Company profile · {{ test.companyName || 'Unavailable' }}</li>
-        </ul>
+        <span class="pill" [class.done]="!!current.finnhubSource" [class.notice]="!current.finnhubSource">{{ current.finnhubSource ? 'Connected' : 'Not set up' }}</span>
+      </header>
+      <dl class="admin-facts">
+        <div>
+          <dt>API key</dt>
+          <dd>
+            @switch (current.finnhubSource) {
+              @case ('daymark') {
+                <strong>Saved in Daymark</strong>
+                <small>Encrypted in the database. The API and worker pick it up without a restart.</small>
+              }
+              @case ('server') {
+                <strong>From the server environment</strong>
+                <small>Set as <code>DAYMARK_FINNHUB_API_KEY</code>. A key saved here takes precedence.</small>
+              }
+              @default {
+                <strong>None yet</strong>
+                <small>Holdings keep their last recorded values until you add one.</small>
+              }
+            }
+          </dd>
+        </div>
+        @if (result(); as test) {
+          <div [class.failed]="!test.quote">
+            <dt>Live quote</dt>
+            <dd>
+              @if (test.quote; as quote) {
+                <strong>{{ test.symbol }} {{ price(quote.price, 'USD') }}</strong>
+                <small>As of {{ dateLabel(quote.date, true) }}</small>
+              } @else {
+                <strong>Unavailable</strong>
+                <small>Finnhub did not return a quote for {{ test.symbol }}.</small>
+              }
+            </dd>
+            <svg class="admin-mark" [lucideIcon]="test.quote ? 'check' : 'x'" aria-hidden="true"></svg>
+          </div>
+          <div [class.failed]="!test.companyName">
+            <dt>Company profile</dt>
+            <dd>
+              <strong>{{ test.companyName || 'Unavailable' }}</strong>
+              @if (!test.companyName) { <small>Finnhub did not return a profile for {{ test.symbol }}.</small> }
+            </dd>
+            <svg class="admin-mark" [lucideIcon]="test.companyName ? 'check' : 'x'" aria-hidden="true"></svg>
+          </div>
+        }
+      </dl>
+      <p class="sr-only" role="status">{{ result() ? 'Connection test finished.' : '' }}</p>
+      @if (current.finnhubSource && !replacing()) {
+        <div class="admin-actions">
+          <button class="button" type="button" [disabled]="pending() !== null" (click)="test()">
+            {{ pending() === 'test' ? 'Testing…' : 'Test connection' }}
+          </button>
+          <button class="text-action" type="button" [disabled]="pending() !== null" (click)="startReplace()">Replace key</button>
+        </div>
+      } @else {
+        <form class="admin-key" data-defer-pwa-update (submit)="$event.preventDefault(); save(key)">
+          <label class="workflow-field">{{ current.finnhubSource ? 'Replacement key' : 'Finnhub API key' }}
+            <input #key type="password" required maxlength="160" autocomplete="new-password" spellcheck="false"
+              [disabled]="pending() !== null">
+            <small>Daymark checks the key with a live AAPL quote before saving it.</small>
+          </label>
+          <div class="admin-actions">
+            <button class="button primary" type="submit" [disabled]="pending() !== null">{{ pending() === 'save' ? 'Checking key…' : 'Save key' }}</button>
+            @if (current.finnhubSource) {
+              <button class="button" type="button" [disabled]="pending() !== null" (click)="replacing.set(false)">Cancel</button>
+            } @else {
+              <a class="text-action" href="https://finnhub.io/register" target="_blank" rel="noopener noreferrer">Get a free key<svg lucideIcon="arrow-right" aria-hidden="true"></svg></a>
+            }
+          </div>
+        </form>
       }
+      @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
+      @if (notice()) { <p class="status-note" role="status">{{ notice() }}</p> }
     </section>
-    <section class="panel settings-card" aria-labelledby="identity-settings-title">
-      <h2 id="identity-settings-title">Users and single sign-on</h2>
-      <p class="secondary">Manage Daymark users, admin access, and sign-in settings in Authentik.</p>
-      <a class="button" [href]="current.authentikAdminUrl" target="_blank" rel="noopener noreferrer">Open Authentik</a>
-    </section>
+    <div class="admin-side">
+      <section class="panel settings-card admin-card" aria-labelledby="admin-identity-title">
+        <header class="admin-head">
+          <span class="admin-symbol" aria-hidden="true"><svg lucideIcon="sharing"></svg></span>
+          <div>
+            <h2 id="admin-identity-title">Users and sign-in</h2>
+            <p class="secondary">People, groups, and administrator access are managed in Authentik.</p>
+          </div>
+        </header>
+        <dl class="admin-facts">
+          @if (identityHost()) {
+            <div>
+              <dt>Identity provider</dt>
+              <dd><strong>{{ identityHost() }}</strong></dd>
+            </div>
+          }
+          <div>
+            <dt>Your admin access</dt>
+            <dd>
+              <strong>Lasts one hour after you sign in</strong>
+              <small>Granted by the <code>daymark_admin</code> claim. Sign in again to renew it.</small>
+            </dd>
+          </div>
+        </dl>
+        <div class="admin-actions">
+          <a class="button" [href]="current.authentikAdminUrl" target="_blank" rel="noopener noreferrer">Open Authentik<svg lucideIcon="arrow-right" aria-hidden="true"></svg></a>
+        </div>
+      </section>
+      <section class="panel settings-card admin-card" aria-labelledby="admin-bank-title">
+        <header class="admin-head">
+          <span class="admin-symbol" aria-hidden="true"><svg lucideIcon="accounts"></svg></span>
+          <div>
+            <h2 id="admin-bank-title">Bank connections</h2>
+            <p class="secondary">Plaid keys are read from the server environment when the API starts, so they can’t be changed here.</p>
+          </div>
+          <span class="pill" [class.done]="plaid().configured && plaid().production" [class.notice]="!plaid().configured || !plaid().production">
+            {{ !plaid().configured ? 'Not set up' : plaid().production ? 'Production' : 'Sandbox' }}
+          </span>
+        </header>
+        <dl class="admin-facts">
+          <div>
+            <dt>Environment</dt>
+            <dd>
+              <strong>{{ plaid().production ? 'Production' : 'Sandbox' }}</strong>
+              <small>{{ plaid().production ? 'Links real institutions.' : 'Links Plaid’s test banks with synthetic balances and transactions.' }}</small>
+            </dd>
+          </div>
+          <div [class.failed]="!plaid().configured">
+            <dt>Plaid keys</dt>
+            <dd>
+              <strong>{{ plaid().configured ? 'Configured' : 'Missing' }}</strong>
+              @if (!plaid().configured) {
+                <small>Set <code>DAYMARK_PLAID_CLIENT_ID</code> and <code>DAYMARK_PLAID_SECRET</code>, then restart the API.</small>
+              }
+            </dd>
+          </div>
+        </dl>
+      </section>
+    </div>
   </div>
-} @else if (!error()) {
-  <p class="secondary" role="status">Loading admin settings…</p>
+} @else if (loadError()) {
+  <section class="panel settings-card admin-card admin-unavailable">
+    <p class="form-error" role="alert">{{ loadError() }}</p>
+    <div class="admin-actions"><button type="button" class="button" (click)="load()">Try again</button></div>
+  </section>
 } @else {
-  <button type="button" class="button" (click)="load()">Retry</button>
+  <p class="secondary" role="status">Loading admin settings…</p>
 }

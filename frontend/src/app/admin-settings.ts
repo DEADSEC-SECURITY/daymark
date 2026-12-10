@@ -1,5 +1,6 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { dateLabel, formatPrice } from './finance';
+import { Icon } from './icon';
 import { LiveApi } from './live-api';
 import { PageTitle } from './ui';
 import { errorText } from './workflow-tools';
@@ -17,42 +18,55 @@ interface FinnhubCheck {
 
 @Component({
   selector: 'daymark-admin-settings',
-  imports: [PageTitle],
+  imports: [Icon, PageTitle],
   templateUrl: './admin-settings.html',
-  styles: `
-    .admin-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--panel-gap); align-items: start; }
-    .admin-settings > section { display: grid; gap: 12px; justify-items: start; padding-bottom: clamp(16px, 1.8vw, 24px); }
-    .admin-settings > section > :is(form, ul) { justify-self: stretch; }
-    .admin-settings h2 + p { margin-top: -8px; font-size: .87rem; }
-    .admin-settings .form-stack { margin-block: 0; }
-    .admin-settings .status-note { margin: 0; }
-    .admin-settings .button { min-height: 44px; }
-    .admin-results { display: grid; gap: 0; }
-    .admin-results li { min-height: 44px; padding-block: 10px; border-top: 1px solid var(--line); }
-    .admin-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-  `,
+  styleUrl: './admin-settings.css',
 })
 export default class AdminSettingsPage {
   private readonly api = inject(LiveApi);
+  private readonly keyField = viewChild<ElementRef<HTMLInputElement>>('key');
   readonly settings = signal<AdminSettings | null>(null);
+  readonly loadError = signal('');
   readonly pending = signal<'save' | 'test' | null>(null);
+  readonly replacing = signal(false);
   readonly result = signal<FinnhubCheck | null>(null);
   readonly error = signal('');
   readonly notice = signal('');
   readonly dateLabel = dateLabel;
   readonly price = formatPrice;
 
+  readonly identityHost = computed(() => {
+    try {
+      return new URL(this.settings()?.authentikAdminUrl ?? '').host;
+    } catch {
+      return '';
+    }
+  });
+  readonly plaid = computed(() => {
+    const session = this.api.session();
+    return {configured: session?.plaidConfigured === true, production: session?.plaidEnvironment === 'production'};
+  });
+
   constructor() {
+    effect(() => {
+      if (this.replacing()) this.keyField()?.nativeElement.focus();
+    });
     void this.load();
   }
 
   async load(): Promise<void> {
-    this.error.set('');
+    this.loadError.set('');
     try {
       this.settings.set(await this.api.request<AdminSettings>('GET', '/api/admin/settings'));
     } catch (error) {
-      this.error.set(errorText(error));
+      this.loadError.set(errorText(error));
     }
+  }
+
+  startReplace(): void {
+    this.error.set('');
+    this.notice.set('');
+    this.replacing.set(true);
   }
 
   async save(field: HTMLInputElement): Promise<void> {
@@ -65,6 +79,7 @@ export default class AdminSettingsPage {
     try {
       await this.api.request('PUT', '/api/admin/finnhub', {apiKey});
       this.settings.update(settings => settings ? {...settings, finnhubSource: 'daymark'} : settings);
+      this.replacing.set(false);
       this.notice.set('Key saved. Finnhub returned a live quote.');
     } catch (error) {
       this.error.set(errorText(error));
