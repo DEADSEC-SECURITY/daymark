@@ -3037,9 +3037,11 @@ async def test_vehicle_settings_override_environment_and_estimates_stay_ephemera
     flags = {"vinLookup": True, "plateLookup": True, "estimates": True}
 
     def provider(url, params):
-        if "nhtsa.dot.gov" in url:
+        hostname = urlsplit(url).hostname
+        if hostname == "vpic.nhtsa.dot.gov":
             assert url.endswith("1FTFW3LDXRFB40317")
             return {"Results": [{"Make": "Ford", "Model": "F-150", "ModelYear": "2024", "Trim": "XLT"}]}
+        assert hostname == "api.carapi.dev"
         assert params["token"] == "example-admin-key"
         assert params["mileage"] == 160934
         assert "vin" not in params and "plate" not in params
