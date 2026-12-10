@@ -3,7 +3,7 @@
     <h3>Holdings</h3>
     @if (resource.data(); as holdings) {
       <div class="position-actions">
-        @if (hasCoinHoldings() || (holdings.marketConfigured && hasMarketHoldings())) {
+        @if (hasCoinHoldings() || hasCryptoHoldings() || (holdings.marketConfigured && hasMarketHoldings())) {
           <button type="button" class="button" [disabled]="refreshing()" (click)="refresh()">
             {{ refreshing() ? 'Refreshing…' : 'Refresh quotes' }}
           </button>
@@ -23,15 +23,16 @@
       <div class="account-fact"><dt>Holdings value</dt><dd>{{ readout.label(result.holdingsValue, result.currency) }}</dd></div>
     </dl>
     @if (!result.holdings.length) {
-      <p class="secondary">Add a stock, gold or silver coin, or another asset.</p>
+      <p class="secondary">{{ account().isCrypto ? 'Add a crypto asset to track its balance.' : 'Add a stock, coin, collectible, or another asset.' }}</p>
     }
     @for (position of result.holdings; track position.id) {
       <div class="holding-row">
         <span>
           <strong>{{ position.description }}</strong>
           <small>{{ position.pricing === 'market' ? position.symbol + ' · ' : '' }}{{ decimal(position.quantity) }}
-            {{ position.coin ? (position.quantity === '1' ? 'coin' : 'coins') : 'units' }}
-            · {{ position.coin ? 'Metal value' : position.fxRateDate ? 'USD quote converted to EUR' : position.pricing === 'market' ? 'Market quote' : 'Manual value' }}
+            {{ position.coin ? (position.quantity === '1' ? 'coin' : 'coins') : position.quantity === '1' ? 'unit' : 'units' }}
+            @if (position.asset; as details) { · {{ trackedAssets[details.kind].label }} }
+            · {{ position.coin ? 'Metal value' : position.fxRateDate ? 'USD quote converted to EUR' : position.pricing === 'market' || position.pricing === 'crypto' ? 'Market quote' : 'Manual value' }}
             · {{ date(position.valuationDate, true) }}
             @if (position.originalValue; as original) {
               @if (original.currency !== position.currency) { · Entered in {{ original.currency }} }
@@ -56,7 +57,7 @@
   <daymark-modal [title]="entry.position ? 'Edit holding' : 'Add holding'"
     [context]="account().name + ' · ' + account().currency" (dismissed)="!resource.saving() && close()">
     <form #form class="holding-form" data-defer-pwa-update (submit)="$event.preventDefault(); save(form)">
-      <div class="valuation-options" role="group" aria-label="Valuation method">
+      @if (!account().isCrypto) { <div class="valuation-options" role="group" aria-label="Valuation method">
         <button type="button" class="valuation-option" aria-label="Market price"
           aria-describedby="holding-market-description" [attr.aria-pressed]="pricing() === 'market'"
           [disabled]="resource.saving()" (click)="setPricing('market')">
@@ -72,9 +73,9 @@
           aria-describedby="holding-manual-description" [attr.aria-pressed]="pricing() === 'manual'"
           [disabled]="resource.saving()" (click)="setPricing('manual')">
           <svg lucideIcon="edit" aria-hidden="true"></svg>
-          <span><strong>Manual value</strong><small id="holding-manual-description">Set a value per unit</small></span>
+          <span><strong>Manual value</strong><small id="holding-manual-description">Property, collectibles, and more</small></span>
         </button>
-      </div>
+      </div> }
       <div class="holding-asset">
         @if (pricing() === 'market') {
           @if (!supportsMarketCurrency() || entry.position?.assetType === 'commodity') {
@@ -186,18 +187,90 @@
           }
           <p class="holding-fx">Net worth uses the EUR spot price and fine metal content. Matched coins also show U.S. dealer asking prices.</p>
         } @else {
+          @if (!account().isCrypto) {
+            <label class="workflow-field">Asset type
+              <daymark-select><select #assetType (change)="setAssetKind(assetType.value)">
+                <option value="custom" [selected]="assetKind() === 'custom'">Custom asset</option>
+                @for (kind of assetKinds; track kind) {
+                  <option [value]="kind" [selected]="assetKind() === kind">{{ trackedAssets[kind].label }}</option>
+                }
+              </select></daymark-select>
+            </label>
+          }
           <label class="workflow-field">Asset name
-            <input name="name" [value]="entry.position?.description ?? ''" placeholder="e.g. Gold coins or private shares"
+            <input name="name" [value]="entry.position?.description ?? ''"
               maxlength="120" required autofocus>
           </label>
+          @if (selectedAsset(); as asset) {
+            <div class="tracked-fields" (input)="resetEstimate()" (change)="resetEstimate()">
+              @for (field of asset.fields; track field.name) {
+                <label class="workflow-field" [class.tracked-wide]="field.name === 'address'">
+                  {{ field.label }}
+                  <input [name]="field.name" [type]="field.min === undefined ? 'text' : 'number'"
+                    [attr.min]="field.min ?? null" [attr.max]="field.max ?? null" [attr.step]="field.min === undefined ? null : 1"
+                    [attr.maxlength]="field.name === 'address' ? 240 : field.name === 'brand' ? 80 : 100"
+                    [placeholder]="field.placeholder ?? ''" [value]="entry.position?.asset?.[field.name] ?? ''"
+                    [required]="field.name === 'reference' && autoCrypto()">
+                </label>
+              }
+              @if (assetKind() === 'trading_card') {
+                <label class="workflow-field">Grade
+                  <daymark-select><select name="grade" [value]="entry.position?.asset?.['grade'] ?? 'raw'">
+                    <option value="raw">Ungraded</option><option value="grade8">Grade 8–8.5</option>
+                    <option value="grade9">Grade 9</option><option value="psa10">PSA 10</option>
+                  </select></daymark-select>
+                </label>
+              }
+              @if (assetKind() === 'motorcycle' || assetKind() === 'rv' || assetKind() === 'real_estate') {
+                <label class="workflow-field">Country
+                  <daymark-select><select name="country" [value]="entry.position?.asset?.['country'] ?? 'US'">
+                    <option value="US">United States</option><option value="PT">Portugal</option>
+                    <option value="CA">Canada</option><option value="GB">United Kingdom</option><option value="">Other</option>
+                  </select></daymark-select>
+                </label>
+                <p class="holding-note tracked-wide">Provider estimates cover U.S. assets. You can record a manual value in any supported currency.
+                  @if (assetKind() === 'real_estate') { Looking up an estimate sends this address to RentCast. }
+                </p>
+              }
+              <label class="workflow-field tracked-wide">{{ assetKind() === 'trading_card' ? 'Set, card number, or grading notes' : 'Notes' }}
+                <input name="notes" [value]="entry.position?.asset?.['notes'] ?? ''" maxlength="240">
+              </label>
+            </div>
+            @if (assetKind() === 'crypto' && (assetConfigured() || entry.position?.pricing === 'crypto')) {
+              <div class="switch-row">
+                <span>Use automatic EUR quotes</span>
+                <button daymarkSwitch [checked]="autoCrypto()" aria-label="Use automatic EUR quotes"
+                  (click)="autoCrypto.set(!autoCrypto()); resetEstimate()"></button>
+              </div>
+            }
+            @if (assetConfigured()) {
+              <div><button type="button" class="button" [disabled]="estimating() || resource.saving()" (click)="previewAsset(form)">
+                {{ estimating() ? 'Checking…' : 'Check ' + asset.provider }}
+              </button></div>
+            } @else {
+              <p class="holding-note">{{ asset.provider }} lookup requires a key in Admin → API keys.</p>
+            }
+            @if (estimateError()) { <p class="form-error" role="alert">{{ estimateError() }}</p> }
+            @if (estimate(); as quote) {
+              <div class="asset-estimate" role="status">
+                <strong>{{ money(+quote.amount * 100, false, quote.currency) }} per unit</strong>
+                <small>{{ quote.label }} · {{ quote.source }} · {{ date(quote.asOf, true) }}</small>
+                @if (quote.match) { <small>{{ quote.match }}</small> }
+                @if (quote.low && quote.high) {
+                  <small>Range {{ money(+quote.low * 100, false, quote.currency) }} to {{ money(+quote.high * 100, false, quote.currency) }}
+                    @if (quote.count !== null) { · {{ quote.count }} comparables }</small>
+                }
+              </div>
+            }
+          }
         }
       </div>
-      <div class="holding-details" [class.manual-details]="pricing() === 'manual'">
+      <div class="holding-details" [class.manual-details]="pricing() === 'manual' && !autoCrypto()">
         <label class="workflow-field">Quantity
           <input #quantity name="quantity" type="number" min="0.00000001" max="1000000000" step="any" inputmode="decimal"
             [value]="entry.position?.quantity ?? '1'" required>
         </label>
-        @if (pricing() === 'manual') {
+        @if (pricing() === 'manual' && !autoCrypto()) {
           <div class="manual-unit">
             <label class="workflow-field">Value per unit
               <input name="price" type="number" min="0" max="1000000000" step="any" inputmode="decimal"
@@ -206,8 +279,11 @@
             <div class="workflow-field">
               <label class="sr-only" for="holding-value-currency">Value currency</label>
               <daymark-select>
-                <select id="holding-value-currency" name="unit_currency" [value]="entry.position?.originalValue?.currency ?? entry.position?.currency ?? account().currency">
-                  @for (code of sourceCurrencies(); track code) { <option [value]="code">{{ code }}</option> }
+                <select id="holding-value-currency" name="unit_currency">
+                  @let selectedCurrency = entry.position?.originalValue?.currency ?? entry.position?.currency ?? account().currency;
+                  @for (code of sourceCurrencies(); track code) {
+                    <option [value]="code" [selected]="code === selectedCurrency">{{ code }}</option>
+                  }
                 </select>
               </daymark-select>
             </div>
@@ -217,8 +293,8 @@
           <span>Total cost basis <small>· Optional</small></span>
           <span class="currency-input">
             <input name="basis" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal"
-              [value]="pricing() === 'metal' && entry.position?.currency !== 'EUR' ? '' : entry.position?.costBasis ?? ''">
-            <span aria-hidden="true">{{ pricing() === 'metal' ? 'EUR' : entry.position?.currency ?? account().currency }}</span>
+              [value]="(pricing() === 'metal' || (pricing() === 'manual' && autoCrypto())) && entry.position?.currency !== 'EUR' ? '' : entry.position?.costBasis ?? ''">
+            <span aria-hidden="true">{{ pricing() === 'metal' || (pricing() === 'manual' && autoCrypto()) ? 'EUR' : entry.position?.currency ?? account().currency }}</span>
           </span>
         </label>
       </div>
