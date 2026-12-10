@@ -3645,6 +3645,27 @@ def test_smtp_environment_settings_follow_the_validation_rules():
             Settings(**base, **invalid)
 
 
+def test_server_smtp_uses_a_private_ca_for_a_no_send_authentication(runtime, monkeypatch):
+    from unittest.mock import Mock
+    from daymark import email_delivery
+
+    settings, _ = runtime
+    settings = settings.model_copy(update={
+        "smtp_host": "smtp.example.test", "smtp_port": 465, "smtp_security": "tls",
+        "smtp_sender_email": "daymark@example.test", "smtp_username": "daymark",
+        "smtp_password": SecretStr("fixture-password"), "smtp_ca_bundle": "/run/daymark/private-ca.crt",
+    })
+    mail = FakeMailServer(monkeypatch)
+    context = Mock()
+    monkeypatch.setattr(email_delivery.ssl, "create_default_context", lambda: context)
+    config = email_delivery.server_smtp(settings)
+    email_delivery.verify_smtp(config)
+    context.load_verify_locations.assert_called_once_with(cafile="/run/daymark/private-ca.crt")
+    assert mail.sessions[0]["tls"]
+    assert mail.sessions[0]["login"] == ("daymark", "fixture-password")
+    assert not mail.messages and "fixture-password" not in repr(config)
+
+
 @pytest.mark.asyncio
 async def test_admin_email_settings_are_protected_verified_and_override_the_environment(runtime, monkeypatch):
     from daymark.db import InstanceSecret

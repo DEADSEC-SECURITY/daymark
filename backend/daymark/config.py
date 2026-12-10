@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_sender_email: str | None = None
     smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    smtp_ca_bundle: str | None = None
     push_private_key: SecretStr | None = None
     push_contact_email: str | None = None
     finnhub_api_key: SecretStr | None = None
