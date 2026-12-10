@@ -1,0 +1,38 @@
+.admin-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; gap: var(--panel-gap); }
+.admin-side { display: grid; gap: var(--panel-gap); min-width: 0; }
+.admin-card { display: grid; gap: 16px; padding-bottom: clamp(16px, 1.8vw, 24px); container-type: inline-size; }
+.admin-unavailable { max-width: 640px; }
+
+.admin-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 6px 12px; }
+.admin-head p { margin-top: 2px; font-size: .87rem; }
+.admin-head .pill { margin-top: 1px; }
+.admin-symbol { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--teal-soft); color: var(--teal-dark); }
+
+.admin-facts { margin: 0; }
+.admin-facts > div { display: grid; grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) auto; align-items: baseline; gap: 2px 16px;
+  padding-block: 14px; border-top: 1px solid var(--line); }
+.admin-facts > div:last-child { border-bottom: 1px solid var(--line); }
+.admin-facts dt { color: var(--muted); font-size: .87rem; }
+.admin-facts dd { display: grid; gap: 2px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.admin-facts strong { font-weight: 620; font-variant-numeric: tabular-nums; }
+.admin-card small { color: var(--muted); font-size: .85rem; line-height: 1.45; }
+.admin-card code { font-family: ui-monospace, monospace; font-size: .92em; overflow-wrap: anywhere; }
+.admin-mark { align-self: center; width: 20px; height: 20px; color: var(--teal); }
+.failed .admin-mark, .failed strong { color: var(--control-danger); }
+
+.admin-key { display: grid; gap: 14px; }
+.admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.admin-actions :is(.button, .text-action) { min-height: 44px; }
+.admin-actions .button svg, .admin-actions .text-action svg { width: 16px; height: 16px; }
+.admin-card :is(.status-note, .form-error) { margin: 0; }
+
+@media (max-width: 920px) {
+  .admin-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container (max-width: 460px) {
+  .admin-head { grid-template-columns: auto minmax(0, 1fr); }
+  .admin-head .pill { grid-column: 2; justify-self: start; }
+  .admin-facts > div { grid-template-columns: minmax(0, 1fr) auto; }
+  .admin-facts dt { grid-column: 1 / -1; }
+}
