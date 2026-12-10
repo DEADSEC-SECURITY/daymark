@@ -4,6 +4,7 @@ import math
 import re
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
+from time import monotonic
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -80,6 +81,20 @@ def company_cache(db, symbol, currency, api_key=None, *, nightly=None):
     return cached(db, f"company:{currency}:{symbol}", fetch if api_key else None, nightly=nightly)
 
 
+def peer_snapshots(db, currency, peers):
+    keys = {f"company:{currency}:{symbol}": symbol for symbol in peers}
+    if not keys:
+        return {}
+    result = {}
+    for row in db.scalars(select(MarketResearchCache).where(MarketResearchCache.key.in_(keys))):
+        payload = row.payload or {}
+        profile = payload.get("profile") or {}
+        if profile:
+            metrics = payload.get("metrics") or {}
+            result[keys[row.key]] = {"name": profile["companyName"], "pe": metrics.get("peTTM"), "ps": metrics.get("psTTM")}
+    return result
+
+
 def search_cache(db, query, api_key=None):
     def fetch(_):
         return {"matches": market.search_symbols(api_key, query, "equity", "USD")}
@@ -115,14 +130,14 @@ def date_value(value):
         return None
 
 
-def dated_rows(rows, fields, period="period"):
+def dated_rows(rows, fields, period="period", limit=8):
     result = {}
     for row in rows:
         if isinstance(row, dict) and (day := date_value(row.get(period))):
             values = {field: value for field in fields if (value := numeric(row.get(field))) is not None}
             if values:
                 result[day] = {"date": day, **values}
-    return sorted(result.values(), key=lambda row: row["date"], reverse=True)[:8]
+    return sorted(result.values(), key=lambda row: row["date"], reverse=True)[:limit]
 
 
 def news_rows(rows):
@@ -157,6 +172,18 @@ REPORTED_CONCEPTS = {
     "StockholdersEquity": "equity",
     "NetCashProvidedByUsedInOperatingActivities": "operatingCash",
     "PaymentsToAcquirePropertyPlantAndEquipment": "capitalSpending",
+    "CostOfRevenue": "costOfRevenue",
+    "CostOfGoodsAndServicesSold": "costOfRevenue",
+    "ResearchAndDevelopmentExpense": "researchExpense",
+    "SellingGeneralAndAdministrativeExpense": "sellingExpense",
+    "AssetsCurrent": "currentAssets",
+    "LiabilitiesCurrent": "currentLiabilities",
+    "CashAndCashEquivalentsAtCarryingValue": "cash",
+    "LongTermDebtCurrent": "currentDebt",
+    "LongTermDebtNoncurrent": "longTermDebt",
+    "PaymentsOfDividends": "cashDividends",
+    "PaymentsOfDividendsCommonStock": "cashDividends",
+    "PaymentsForRepurchaseOfCommonStock": "buybacks",
 }
 
 
@@ -184,7 +211,7 @@ def reported_rows(rows):
                     amounts.setdefault(key, {"value": value, "currency": currency})
         if amounts:
             reports.setdefault(day, {"date": day, "amounts": amounts})
-    return sorted(reports.values(), key=lambda row: row["date"], reverse=True)[:3]
+    return sorted(reports.values(), key=lambda row: row["date"], reverse=True)[:5]
 
 
 def ownership_rows(rows):
@@ -199,7 +226,50 @@ def ownership_rows(rows):
     return sorted(result, key=lambda row: row["shares"], reverse=True)[:8]
 
 
+def executive_rows(rows):
+    result = []
+    for row in rows[:20]:
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str) or not row["name"].strip():
+            continue
+        currency = str(row.get("currency") or "").upper()
+        result.append({"name": row["name"][:140], "title": str(row.get("title") or "")[:160],
+                       "since": str(row.get("since") or "")[:25],
+                       "compensation": numeric(row.get("compensation")) if CURRENCY.fullmatch(currency) else None,
+                       "currency": currency if CURRENCY.fullmatch(currency) else None})
+    return result
+
+
+def insider_rows(rows):
+    result = []
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            continue
+        day = date_value(row.get("transactionDate"))
+        shares = numeric(row.get("change"))
+        if day and shares is not None:
+            result.append({"name": row["name"][:140], "date": day, "change": shares,
+                           "code": str(row.get("transactionCode") or "")[:8]})
+    return sorted(result, key=lambda row: row["date"], reverse=True)[:12]
+
+
+def filings_rows(rows):
+    result = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        day = date_value(str(row.get("filedDate") or "")[:10])
+        form = row.get("form")
+        try:
+            url = urlsplit(row.get("filingUrl") or row.get("reportUrl") or "")
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if day and isinstance(form, str) and url.scheme == "https" and url.hostname in ("www.sec.gov", "sec.gov") and url.username is None:
+            result[url.geturl()] = {"date": day, "form": form[:30], "url": url.geturl()}
+    return sorted(result.values(), key=lambda row: row["date"], reverse=True)[:12]
+
+
 def company_research(api_key, symbol, currency, previous):
+    deadline = monotonic() + 24
     try:
         row = market.finnhub("stock/profile2", api_key, symbol=symbol)
     except market.MarketRestricted:
@@ -243,6 +313,16 @@ def company_research(api_key, symbol, currency, previous):
             return None
         return {**values, "date": date_value(str(row.get("lastUpdated", ""))[:10])}
 
+    def forecasts(endpoint, value):
+        return [row for row in reversed(dated_rows(dataset(endpoint, "data", freq="annual"),
+                (value + "Avg", value + "Low", value + "High", "numberAnalysts")))
+                if row["date"] >= today.isoformat()][:4]
+
+    def peers():
+        rows = market.finnhub_rows("stock/peers", api_key, symbol=symbol)
+        return list(dict.fromkeys(item for item in rows
+                    if isinstance(item, str) and item != symbol and re.fullmatch(market.SYMBOL, item)))[:8]
+
     today = now().date()
     requests = [
         ("metrics", metrics),
@@ -254,15 +334,25 @@ def company_research(api_key, symbol, currency, previous):
             "from": (today - timedelta(days=14)).isoformat(), "to": today.isoformat(),
         }))),
         ("reported", lambda: reported_rows(dataset("stock/financials-reported", "data", freq="annual",
-                                                   **{"from": (today - timedelta(days=3 * 366)).isoformat()}))),
+                                                   **{"from": (today - timedelta(days=5 * 366)).isoformat()}))),
         ("targets", targets),
         ("ownership", lambda: ownership_rows(dataset("stock/ownership", "ownership", limit=8))),
+        ("peers", peers),
+        ("dividends", lambda: dated_rows(dataset("stock/dividend2", "data"), ("amount",), period="exDate", limit=24)),
+        ("epsForecasts", lambda: forecasts("stock/eps-estimate", "eps")),
+        ("revenueForecasts", lambda: forecasts("stock/revenue-estimate", "revenue")),
+        ("executives", lambda: executive_rows(dataset("stock/executive", "executive"))),
+        ("insiders", lambda: insider_rows(dataset("stock/insider-transactions", "data",
+                      **{"from": (today - timedelta(days=120)).isoformat(), "to": today.isoformat()}))),
+        ("filings", lambda: filings_rows(market.finnhub_rows("stock/filings", api_key, symbol=symbol,
+                      **{"from": (today - timedelta(days=365)).isoformat(), "to": today.isoformat()}))),
+
     ]
     if currency == "USD":
         requests.insert(0, ("prices", quote_history))
     throttled = False
     for field, fetch in requests:
-        if throttled:
+        if throttled or monotonic() >= deadline:
             coverage[field] = "temporary"
             continue
         try:

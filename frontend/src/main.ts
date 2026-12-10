@@ -2,6 +2,7 @@ import { Component, inject, isDevMode, provideAppInitializer } from '@angular/co
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
+import { companyResearchRoute } from './app/company-research-routes';
 import { Appearance } from './app/appearance';
 import { iconProviders } from './app/icon';
 import { PreviewStore } from './app/preview-store';
@@ -31,7 +32,7 @@ bootstrapApplication(Daymark, {
           { path: 'overview', title: 'Overview · Daymark', loadComponent: () => import('./app/overview') },
           { path: 'accounts', title: 'Accounts · Daymark', loadComponent: () => import('./app/accounts') },
           { path: 'physical-assets', title: 'Physical assets · Daymark', loadComponent: () => import('./app/physical-assets') },
-          { path: 'investments/company/:symbol', title: 'Company research · Daymark', loadComponent: () => import('./app/company-research') },
+          { matcher: companyResearchRoute, title: 'Company research · Daymark', loadComponent: () => import('./app/company-research') },
           { path: 'investments', title: 'Investments · Daymark', loadComponent: () => import('./app/investments') },
           { path: 'transactions', title: 'Transactions · Daymark', loadComponent: () => import('./app/transactions') },
           { path: 'cash-flow', title: 'Cash flow · Daymark', data: {cashFlow: true}, loadComponent: () => import('./app/reports') },
