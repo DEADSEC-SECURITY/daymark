@@ -1501,11 +1501,16 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
     import hashlib
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
+    from daymark.db import AccountEmail
 
     settings, factory = runtime
     internal_origin = "https://daymark.internal.test"
     public_origin = "https://daymark.example.test"
-    settings = settings.model_copy(update={"origin": internal_origin, "public_origin": public_origin})
+    settings = settings.model_copy(update={
+        "origin": internal_origin, "public_origin": public_origin,
+        "oidc_recovery_path": "/if/flow/daymark-recovery/",
+        "broker_url": SecretStr("redis://127.0.0.1:6379/0"),
+    })
     browser_origin = public_origin if public else internal_origin
     issuer = settings.oidc_issuer.rstrip("/")
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -1532,6 +1537,8 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
 
     oauth.client_kwargs["transport"] = httpx.MockTransport(authentik_fixture)
     async with api_client(create_app(settings, factory=factory, oauth=oauth), browser_origin) as client:
+        options = await client.get("/api/auth/options")
+        assert options.json() == {"passwordRecoveryUrl": "https://auth.example.test/if/flow/daymark-recovery/"}
         redirect = await client.get("/api/auth/login", headers={"X-Forwarded-Host": "unexpected.test"})
         assert redirect.status_code == 302
         auth_params.update(parse_qs(urlsplit(redirect.headers["location"]).query))
@@ -1547,6 +1554,10 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
         assert session["admin"] is True
         replay = await client.get("/api/auth/callback", params={"code": "test-auth-code", "state": auth_params["state"][0]})
         assert replay.status_code == 401
+        with factory() as db:
+            assert [(email.recipient, email.welcome) for email in db.scalars(select(AccountEmail))] == [
+                ("signed@example.test", True),
+            ]
         headers = {"X-Daymark-CSRF": session["csrfToken"]}
         other_origin = internal_origin if public else public_origin
         denied = await client.post("/api/logout", headers={**headers, "Origin": other_origin})

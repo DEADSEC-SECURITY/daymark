@@ -1,6 +1,6 @@
 """Deliver account notices from the outbox committed with a Daymark sign-in."""
 
-from datetime import timedelta
+from datetime import timedelta, timezone
 import logging
 
 from sqlalchemy import delete, select
@@ -36,7 +36,10 @@ def deliver_account_emails(factory, settings):
                 subject = "Welcome to Daymark" if notice.welcome else "New sign-in to Daymark"
                 intro = "Your Daymark account was created with this sign-in." if notice.welcome else (
                     "There was a successful sign-in to your Daymark account.")
-                occurred = notice.created_at.strftime("%b %d, %Y at %H:%M UTC")
+                occurred = notice.created_at
+                if occurred.tzinfo is not None:
+                    occurred = occurred.astimezone(timezone.utc)
+                occurred = occurred.strftime("%b %d, %Y at %H:%M UTC")
                 site = settings.public_origin or settings.origin
                 body = (f"{intro}\n\nRegistered email: {notice.recipient}\nSign-in time: {occurred}\n\n"
                         f"If this wasn’t you, open Daymark to protect your sign-in: {site}/sign-in")
