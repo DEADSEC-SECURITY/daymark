@@ -3384,8 +3384,14 @@ async def test_coin_holdings_track_eur_metal_value_and_separate_dealer_offers(ru
         assert (await client.get(custom.request.url.path + "/dealer-offers")).status_code == 404
         totals = (await client.get(path)).json()
         assert totals["cashBalance"] == 10000 and totals["holdingsValue"] == 131250
+        inventory_url = base + f"/physical-assets/{account_id}/" + position["id"]
+        appraisal = {"date": observed.date().isoformat(), "unit_value": "40", "active": True}
+        assert (await client.put(inventory_url + "/appraisal", headers=owner[1], json=appraisal)).status_code == 204
         prices["silver"] = Decimal("30")
         manual_holdings.refresh_scheduled_quotes(factory, None)
+        priced = (await client.get(inventory_url)).json()["holding"]
+        assert (priced["marketValue"], priced["referenceValuation"]["marketValue"]) == ("80.00", "60.00")
+        assert (await client.put(inventory_url + "/appraisal", headers=owner[1], json={**appraisal, "active": False})).status_code == 204
         totals = (await client.get(path)).json()
         assert totals["holdingsValue"] == 132500
         prices.clear()
@@ -3403,6 +3409,101 @@ async def test_coin_holdings_track_eur_metal_value_and_separate_dealer_offers(ru
         assert (await client.get(sovereign.request.url.path + "/dealer-offers")).status_code == 404
     coin_prices.cached_catalog.cache_clear()
     coin_prices.cached_dealer_offers.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_physical_inventory_tracks_lots_values_and_private_evidence(runtime, photo_storage, monkeypatch):
+    from daymark import physical_asset_records
+
+    settings, factory = runtime
+    owner = login(runtime, "asset-owner")
+    outsider = login(runtime, "asset-outsider")
+    base = "/api/profiles/" + owner[2]
+    inventory = base + "/physical-assets"
+    today = now().date()
+    earlier = today - timedelta(days=7)
+    headers = owner[1]
+    async with api_client(create_app(settings, factory=factory, receipt_storage=photo_storage), settings.origin) as client:
+        use_identity(client, owner)
+        account = await client.post(base + "/accounts/manual", headers=headers, json={
+            "request_id": str(uuid4()), "name": "Stash", "kind": "investment", "currency": "EUR",
+            "opening_date": earlier.isoformat(), "opening_balance": 0,
+        })
+        assert account.status_code == 201, account.text
+        account_url = base + "/accounts/" + account.json()["id"]
+        holding_id = str(uuid4())
+        position = {"asset_type": "watch", "name": "Mechanical watch", "quantity": "10", "unit_price": "100",
+                    "cost_basis": "400", "asset": {"kind": "watch"}}
+        holding_url = account_url + "/manual-holdings/" + holding_id
+        holding = await client.put(holding_url, headers=headers, json=position)
+        assert holding.status_code == 200, holding.text
+        assert holding.json()["marketValue"] == "1000.00"
+        asset, = (await client.get(inventory)).json()
+        asset_url = inventory + "/" + asset["accountId"] + "/" + holding_id
+
+        async def move(kind, quantity, amount, *, date=today, identity=None):
+            response = await client.put(asset_url + "/movements/" + str(identity or uuid4()), headers=headers,
+                                        json={"kind": kind, "date": date.isoformat(), "quantity": quantity, "amount": amount})
+            assert response.status_code == 204, response.text
+
+        await move("existing_purchase", "4", "120", date=earlier)
+        detail = (await client.get(asset_url)).json()
+        assert (detail["holding"]["quantity"], detail["holding"]["costBasis"]) == ("10", "360.00")
+        request_id = uuid4()
+        await move("purchase", "2", "160", identity=request_id)
+        await move("purchase", "2", "160", identity=request_id)
+        await move("sale", "2", "250")
+        detail = (await client.get(asset_url)).json()
+        assert (detail["holding"]["quantity"], detail["holding"]["costBasis"]) == ("10", "440.00")
+        assert [(sale["basis"], sale["gain"]) for sale in detail["sales"]] == [("80.00", "170.00")]
+        assert (await client.put(holding_url, headers=headers, json={**position, "quantity": "9"})).status_code == 409
+
+        observed = now() + timedelta(days=1)
+        monkeypatch.setattr(physical_asset_records, "now", lambda: observed)
+        appraisal = {"date": earlier.isoformat(), "unit_value": "130", "active": True}
+        priced = await client.put(asset_url + "/appraisal", headers=headers, json=appraisal)
+        assert priced.status_code == 204, priced.text
+        detail = (await client.get(asset_url)).json()
+        assert detail["holding"]["referenceValuation"]["marketValue"] == "1000.00"
+        assert [(row["date"], row["source"], row["value"]) for row in detail["history"]] == [
+            (today.isoformat(), "recorded", "1000.00"), (observed.date().isoformat(), "appraisal", "1300.00"),
+        ]
+        assert (await client.get(account_url + "/manual-holdings")).json()["holdingsValue"] == 130000
+        assert (await client.put(asset_url + "/appraisal", headers=headers, json={**appraisal, "active": False})).status_code == 204
+        assert (await client.get(account_url + "/manual-holdings")).json()["holdingsValue"] == 100000
+
+        with factory.begin() as db:
+            saved_account = db.get(Account, asset["accountId"])
+            transaction = Transaction(profile_id=owner[2], account_id=saved_account.id, item_id=saved_account.item_id,
+                                      provider_id="physical-purchase-fixture", date=earlier, merchant="Watch Shop",
+                                      description="Watch Shop", currency="EUR", amount=-12000, pending=False)
+            db.add(transaction)
+            db.flush()
+            purchase_id = transaction.id
+        warranty_id = str(uuid4())
+        warranty = await client.put(base + "/warranties/" + warranty_id, headers=headers, json={
+            "name": "Watch protection", "purchased_on": earlier.isoformat(), "price": 12000, "currency": "EUR",
+            "term_length": 1, "term_unit": "year", "transaction_id": purchase_id,
+        })
+        assert warranty.status_code == 204, warranty.text
+        results = (await client.get(inventory + "/links", params={"query": "watch"})).json()
+        assert results["purchases"][0]["id"] == purchase_id and results["warranties"][0]["id"] == warranty_id
+        assert (await client.put(asset_url + "/links", headers=headers, json={
+            "transaction_id": purchase_id, "warranty_id": warranty_id,
+        })).status_code == 204
+        file_url = asset_url + "/files/" + str(uuid4())
+        document = b"%PDF-1.7\n% Example appraisal"
+        uploaded = await client.put(file_url, headers={**headers, "X-Daymark-Filename": "Signed%20appraisal.pdf"}, content=document)
+        assert uploaded.status_code == 204, uploaded.text
+        assert (await client.get(file_url)).content == document
+        exported = (await client.get(inventory + "/export.csv")).text
+        assert all(value in exported for value in ("Mechanical watch", "Watch Shop", "Watch protection", "Signed appraisal.pdf"))
+        use_identity(client, outsider)
+        assert (await client.get(file_url)).status_code == 404
+        assert (await client.get(asset_url)).status_code == 404
+        use_identity(client, owner)
+        assert (await client.delete(file_url, headers=headers)).status_code == 204
+        assert (await client.get(file_url)).status_code == 404
 
 
 @pytest.mark.asyncio

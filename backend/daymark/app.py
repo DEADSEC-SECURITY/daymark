@@ -707,6 +707,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     from .vehicles import mount_vehicles
     from .manual_holdings import mount_manual_holdings
     from .overview import mount_overview_routes
+    from .physical_assets import mount_physical_assets
     from .portfolio import mount_portfolio
     from .recurring import mount_recurring_routes
     from .notifications import mount_notifications
@@ -731,6 +732,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_vehicles(app, Database, ReadUser, WriteUser, settings)
     mount_manual_holdings(app, Database, ReadUser, WriteUser, settings)
     mount_overview_routes(app, Database, ReadUser)
+    mount_physical_assets(app, Database, ReadUser, WriteUser, factory, receipt_storage)
     mount_portfolio(app, Database, ReadUser, settings)
     mount_admin(app, Database, ReadUser, WriteUser, settings)
     mount_recurring_routes(app, Database, ReadUser, WriteUser)

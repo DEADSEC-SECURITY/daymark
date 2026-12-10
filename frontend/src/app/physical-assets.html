@@ -1,0 +1,257 @@
+<daymark-page-title title="Physical assets">
+  <a class="button" routerLink="/overview"><svg lucideIcon="arrow-left"></svg>Overview</a>
+  @if (store.live && store.isOwner() && inventory.data()?.length) {
+    <a class="button primary" [href]="'/api/profiles/' + store.activeId() + '/physical-assets/export.csv'" download>Export inventory</a>
+  }
+</daymark-page-title>
+
+@if (!store.live || !store.isOwner()) {
+  <section class="panel asset-panel"><p class="secondary">Open your own connected profile to view its asset inventory.</p></section>
+} @else if (inventory.loading() && !inventory.data()) {
+  <p class="secondary" role="status">Loading physical assets…</p>
+} @else if (inventory.error()) {
+  <p class="form-error" role="alert">{{ inventory.error() }}
+    <button type="button" class="text-action" (click)="inventory.load()">Retry</button>
+  </p>
+} @else if (!inventory.data()?.length) {
+  <section class="panel asset-panel">
+    <h2>No physical assets yet</h2>
+    <p class="secondary">Add a coin, collectible, property, or another physical item to a manual investment account.</p>
+    <a class="button" routerLink="/accounts">Go to Accounts</a>
+  </section>
+} @else {
+  <div class="asset-inventory">
+    <aside class="panel asset-panel asset-directory" aria-label="Inventory">
+      <h2>Holdings</h2>
+      <ul>
+        @for (item of inventory.data(); track identity(item)) {
+          <li>
+            <button class="asset-entry" type="button" [disabled]="detail.saving()"
+              [attr.aria-pressed]="selected() && identity(selected()!) === identity(item)" (click)="select(item)">
+              <span><strong>{{ item.holding.description }}</strong>
+                <small>{{ item.accountName }} · {{ quantity(item.holding.quantity) }} units</small></span>
+              <span>{{ money(cents(item.holding.marketValue), false, item.holding.currency) }}</span>
+            </button>
+          </li>
+        }
+      </ul>
+    </aside>
+
+    <div class="asset-content">
+      @if (detail.loading() && !detail.data()) {
+        <p class="secondary" role="status">Loading asset details…</p>
+      }
+      @if (detail.error() && !dialog()) { <p class="form-error" role="alert">{{ detail.error() }}</p> }
+      @if (detail.status() && !dialog()) { <p class="status-note" role="status">{{ detail.status() }}</p> }
+      @if (detail.data(); as asset) {
+        @let holding = asset.holding;
+        <section class="panel asset-panel" aria-labelledby="asset-name">
+          <header class="panel-heading">
+            <div><p class="secondary">{{ label(holding) }} · {{ asset.accountName }}</p><h2 id="asset-name">{{ holding.description }}</h2></div>
+            <a class="text-action" routerLink="/accounts" [queryParams]="{selected: asset.accountId}">View account</a>
+          </header>
+          <dl class="asset-summary">
+            <div><dt>Net worth value</dt><dd>{{ money(cents(holding.marketValue), false, holding.currency) }}</dd></div>
+            <div><dt>Quantity</dt><dd>{{ quantity(holding.quantity) }}</dd></div>
+            <div><dt>Cost basis</dt><dd>{{ holding.costBasis === null ? 'Unknown' : money(cents(holding.costBasis), false, holding.currency) }}</dd></div>
+          </dl>
+          <div class="asset-value-options">
+            <div><strong>{{ holding.pricing === 'metal' ? 'Metal value' : 'Recorded value' }}</strong>
+              <span>{{ money(cents(holding.referenceValuation?.marketValue ?? holding.marketValue), false, holding.currency) }}</span>
+              <small>{{ day(holding.referenceValuation?.valuationDate ?? holding.valuationDate) }}</small>
+            </div>
+            <div><strong>Appraisal</strong>
+              @if (holding.appraisal; as appraisal) {
+                <span>{{ money(cents(appraisal.unitValue), false, appraisal.currency) }} per unit</span>
+                <small>{{ day(appraisal.date) }}{{ appraisal.active ? ' · Used in net worth' : '' }}</small>
+                @if (appraisal.note) { <small>{{ appraisal.note }}</small> }
+              } @else { <span class="secondary">No appraisal recorded</span> }
+              <button type="button" class="text-action" (click)="open('appraisal')">{{ holding.appraisal ? 'Edit appraisal' : 'Add appraisal' }}</button>
+            </div>
+          </div>
+          @if (holding.coin?.slug && holding.coin?.source === 'bullion-price-check') {
+            <button class="text-action" type="button" [disabled]="loadingOffers()" (click)="loadOffers(asset)">
+              {{ loadingOffers() ? 'Loading dealer prices…' : 'Check dealer prices' }}
+            </button>
+            @if (offersError()) { <p class="form-error" role="alert">{{ offersError() }}</p> }
+            @if (offers(); as report) {
+              <ul class="workflow-list">
+                @for (offer of report.offers; track offer.dealer + offer.checkedAt) {
+                  <li><span>{{ offer.dealer }}</span><strong>{{ money(cents(offer.price), false, report.currency) }} per coin</strong></li>
+                } @empty { <li class="empty">No recent dealer quotes.</li> }
+              </ul>
+              <a class="text-action" [href]="report.sourceUrl" target="_blank" rel="noopener noreferrer">Bullion Price Check</a>
+            }
+          }
+        </section>
+
+        <section class="panel asset-panel" aria-labelledby="asset-history">
+          <h2 id="asset-history">Valuation history</h2>
+          @if (chart().length > 1) {
+            <daymark-net-worth-chart [history]="chart()" [netWorth]="cents(holding.marketValue)" [range]="0"
+              [currency]="holding.currency" [label]="holding.description" />
+          } @else { <p class="secondary">The graph appears when this holding has values on two dates.</p> }
+          @if (latestChange(); as change) {
+            <div class="asset-history-change">
+              <strong>Change since {{ day(change.since) }}</strong>
+              <small>Quantity {{ money(change.quantity, true, holding.currency) }} · Unit value {{ money(change.unitPrice, true, holding.currency) }}</small>
+            </div>
+          }
+          <ul class="workflow-list asset-history-list">
+            @for (row of asset.history.slice(-5).reverse(); track row.date) {
+              <li><div><strong>{{ day(row.date) }}</strong><small>{{ source(row.source) }} · {{ quantity(row.quantity) }} units</small></div>
+                <span class="amount">{{ money(cents(row.value), false, row.currency) }}</span></li>
+            }
+          </ul>
+        </section>
+
+        <section class="panel asset-panel" aria-labelledby="asset-activity">
+          <header class="panel-heading"><h2 id="asset-activity">Purchase lots and sales</h2>
+            <button type="button" class="button" (click)="open('movement')"><svg lucideIcon="plus"></svg>Record activity</button>
+          </header>
+          <ul class="workflow-list">
+            @for (lot of asset.lots; track lot.id) {
+              <li><div><strong>{{ lot.date ? day(lot.date) : 'Opening balance' }}</strong>
+                <small>{{ quantity(lot.remaining) }} of {{ quantity(lot.quantity) }} units remaining</small></div>
+                <span class="amount">{{ lot.amount === null ? 'Unknown cost' : money(cents(lot.amount), false, holding.currency) }}</span></li>
+            }
+            @for (sale of asset.sales.slice().reverse(); track sale.id) {
+              <li><div><strong>Sale · {{ day(sale.date) }}</strong><small>{{ quantity(sale.quantity) }} units ·
+                {{ sale.gain === null ? 'Cost basis unavailable' : 'Gain ' + money(cents(sale.gain), true, holding.currency) }}</small></div>
+                <span class="amount">{{ money(cents(sale.amount), false, holding.currency) }}</span></li>
+            } @empty {
+              @if (!asset.lots.length) { <li class="empty">No purchase lots or sales recorded.</li> }
+            }
+          </ul>
+        </section>
+
+        <section class="panel asset-panel" aria-labelledby="asset-evidence">
+          <header class="panel-heading"><h2 id="asset-evidence">Receipts and records</h2>
+            <div class="asset-evidence-actions">
+              <button type="button" class="button" (click)="open('links')" [disabled]="detail.saving()">Link records</button>
+              <input class="sr-only" #assetFile type="file" accept="application/pdf,image/jpeg,image/png,image/webp"
+                tabindex="-1" aria-hidden="true" (change)="attachFile(assetFile)">
+              <button type="button" class="button" (click)="assetFile.click()" [disabled]="detail.saving()">Add file</button>
+            </div>
+          </header>
+          <ul class="workflow-list">
+            @if (asset.purchase; as purchase) {
+              <li><div><strong>{{ purchase.name }}</strong><small>Purchase · {{ day(purchase.date) }}</small></div>
+                <a class="text-action" routerLink="/transactions" [queryParams]="{selected: purchase.id, month: purchase.date.slice(0, 7)}">View transaction</a></li>
+            }
+            @if (asset.warranty; as warranty) {
+              <li><div><strong>{{ warranty.name }}</strong><small>Warranty · {{ day(warranty.date) }}</small></div>
+                <a class="text-action" routerLink="/warranties" [queryParams]="{warranty: warranty.id}">View warranty</a></li>
+            }
+            @for (file of asset.files; track file.url) {
+              <li><div><strong>{{ file.name }}</strong></div>
+                <div class="asset-evidence-actions">
+                  <a class="text-action" [href]="file.url" target="_blank" rel="noopener noreferrer">Open file</a>
+                  @if (file.id) {
+                    <button class="icon-button" type="button" [attr.aria-label]="'Remove ' + file.name"
+                      [disabled]="detail.saving()" (click)="confirmFileRemoval(file)"><svg lucideIcon="trash-2"></svg></button>
+                  }
+                </div></li>
+            } @empty {
+              @if (!asset.purchase && !asset.warranty) { <li class="empty">Link a purchase or warranty, or attach receipts, certificates, and photos here.</li> }
+            }
+          </ul>
+        </section>
+      }
+    </div>
+  </div>
+}
+
+@if (dialog(); as active) {
+  @if (detail.data(); as asset) {
+    <daymark-modal [title]="active === 'movement' ? 'Record asset activity' : active === 'appraisal' ? 'Appraisal' :
+      active === 'remove-file' ? 'Remove attached file' : 'Link asset records'"
+      [context]="asset.holding.description" (dismissed)="dismiss()">
+      @if (active === 'movement') {
+        <form #tradeForm class="asset-form" data-defer-pwa-update (submit)="$event.preventDefault(); saveMovement(tradeForm)">
+          <label class="workflow-field">Activity
+            <daymark-select><select #kind (change)="movementKind.set(kind.value)">
+              <option value="purchase">Buy additional units</option>
+              @if (canAssignOpening()) { <option value="existing_purchase">Assign a purchase to units I already own</option> }
+              <option value="sale">Sell units</option>
+            </select></daymark-select>
+          </label>
+          <div class="asset-form-row">
+            <label class="workflow-field">Date<input type="date" name="date" [value]="today" [max]="today" required></label>
+            <label class="workflow-field">Quantity<input type="number" name="quantity" min="0.00000001" step="0.00000001" inputmode="decimal" required></label>
+          </div>
+          <label class="workflow-field">{{ movementKind() === 'sale' ? 'Net sale proceeds' : 'Total purchase cost' }} · {{ asset.holding.currency }}
+            <input type="number" name="amount" min="0" step="0.01" inputmode="decimal" [required]="movementKind() === 'sale'">
+          </label>
+          @if (movementKind() === 'sale') { <p class="secondary">Daymark uses the oldest available lots first. Record any cash deposit separately.</p> }
+          @if (operationError()) { <p class="form-error" role="alert">{{ operationError() }}</p> }
+          <div class="modal-actions">
+            <button class="button" type="button" [disabled]="detail.saving()" (click)="dismiss()">Cancel</button>
+            <button class="button primary" type="submit" [disabled]="detail.saving()">Record activity</button>
+          </div>
+        </form>
+      } @else if (active === 'appraisal') {
+        <form #priceForm class="asset-form" data-defer-pwa-update (submit)="$event.preventDefault(); saveAppraisal(priceForm)">
+          <label class="workflow-field">Appraisal per unit · {{ asset.holding.currency }}
+            <input type="number" name="value" min="0" step="0.01" inputmode="decimal" [value]="asset.holding.appraisal?.unitValue ?? ''" required>
+          </label>
+          <label class="workflow-field">Appraisal date
+            <input type="date" name="date" [value]="asset.holding.appraisal?.date ?? today" [max]="today" required>
+          </label>
+          <label class="workflow-field">Appraiser or notes <input name="note" maxlength="300" [value]="asset.holding.appraisal?.note ?? ''"></label>
+          <div class="switch-row"><span id="appraisal-net-worth">Use appraisal in net worth</span>
+            <button daymarkSwitch type="button" aria-labelledby="appraisal-net-worth"
+              [checked]="appraisalActive()" (click)="appraisalActive.set(!appraisalActive())"></button>
+          </div>
+          @if (operationError()) { <p class="form-error" role="alert">{{ operationError() }}</p> }
+          <div class="modal-actions">
+            <button class="button" type="button" [disabled]="detail.saving()" (click)="dismiss()">Cancel</button>
+            <button class="button primary" type="submit" [disabled]="detail.saving()">Save appraisal</button>
+          </div>
+        </form>
+      } @else if (active === 'remove-file') {
+        <p class="secondary">Remove {{ selectedFile()?.name }} from this asset and delete the stored copy?</p>
+        @if (operationError()) { <p class="form-error" role="alert">{{ operationError() }}</p> }
+        <div class="modal-actions">
+          <button class="button" type="button" [disabled]="detail.saving()" (click)="dismiss()">Cancel</button>
+          <button class="button" type="button" [disabled]="detail.saving()" (click)="removeFile()">Remove file</button>
+        </div>
+      } @else {
+        <div class="asset-form" data-defer-pwa-update>
+          <form class="asset-search-form" (submit)="$event.preventDefault(); searchLinks(linkSearch.value)">
+            <label class="workflow-field">Search transactions and warranties
+              <input #linkSearch type="search" minlength="2" maxlength="120" required>
+            </label>
+            <button class="button" type="submit" [disabled]="finding()">Search</button>
+          </form>
+          @if (finding()) { <p class="secondary" role="status">Searching…</p> }
+          @if (matches(); as rows) {
+            <div class="asset-link-results">
+              <section><h3>Purchases</h3><ul class="workflow-list">
+                @for (row of rows.purchases; track row.id) {
+                  <li><button class="text-action" type="button" (click)="selectedPurchase.set(row)">{{ row.name }} · {{ day(row.date) }}</button></li>
+                } @empty { <li class="secondary">No matching purchases</li> }
+              </ul></section>
+              <section><h3>Warranties</h3><ul class="workflow-list">
+                @for (row of rows.warranties; track row.id) {
+                  <li><button class="text-action" type="button" (click)="selectedWarranty.set(row)">{{ row.name }} · {{ day(row.date) }}</button></li>
+                } @empty { <li class="secondary">No matching warranties</li> }
+              </ul></section>
+            </div>
+          }
+          <ul class="workflow-list">
+            <li><div><strong>Purchase</strong><small>{{ selectedPurchase()?.name ?? 'No transaction selected' }}</small></div>
+              @if (selectedPurchase()) { <button class="text-action" type="button" (click)="selectedPurchase.set(null)">Clear purchase</button> }</li>
+            <li><div><strong>Warranty</strong><small>{{ selectedWarranty()?.name ?? 'No warranty selected' }}</small></div>
+              @if (selectedWarranty()) { <button class="text-action" type="button" (click)="selectedWarranty.set(null)">Clear warranty</button> }</li>
+          </ul>
+          @if (operationError()) { <p class="form-error" role="alert">{{ operationError() }}</p> }
+          <div class="modal-actions">
+            <button class="button" type="button" [disabled]="detail.saving()" (click)="dismiss()">Cancel</button>
+            <button class="button primary" type="button" [disabled]="detail.saving()" (click)="saveLinks()">Save links</button>
+          </div>
+        </div>
+      }
+    </daymark-modal>
+  }
+}

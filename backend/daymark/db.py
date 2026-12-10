@@ -246,6 +246,29 @@ class InvestmentSnapshot(Base):
     )
 
 
+class PhysicalAssetRecord(Base):
+    __tablename__ = "physical_asset_records"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    holding_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
+    )
+
+
+class PhysicalAssetValuation(Base):
+    __tablename__ = "physical_asset_valuations"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    holding_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    date: Mapped[DateValue] = mapped_column(Date, primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
+    )
+
+
 class InvestmentTrade(Base):
     __tablename__ = "investment_trades"
     profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -408,6 +431,22 @@ class ReceiptObject(Base):
     __tablename__ = "receipt_objects"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class PhysicalAssetFile(Base):
+    __tablename__ = "physical_asset_files"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    holding_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(150))
+    content_type: Mapped[str] = mapped_column(String(24))
+    object_key: Mapped[str] = mapped_column(ForeignKey("receipt_objects.key"), unique=True)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id", "holding_id"],
+                             ["physical_asset_records.profile_id", "physical_asset_records.account_id",
+                              "physical_asset_records.holding_id"], ondelete="CASCADE"),
+    )
 
 
 class TransactionPhoto(Base):

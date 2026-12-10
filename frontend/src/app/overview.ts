@@ -81,12 +81,23 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
                       @if (side.parts.length) {
                         <div class="overview-tile-bar" aria-hidden="true">
                           @for (part of side.parts; track part.label) {
-                            @if (part.amount > 0) { <span [style.flex-grow]="part.amount" [style.background]="part.color"></span> }
+                            @if (part.amount > 0) {
+                              @if (part.label === 'Physical assets' && store.isOwner()) {
+                                <a class="asset-bar-link" routerLink="/physical-assets" tabindex="-1"
+                                  [style.flex-grow]="part.amount" [style.background]="part.color"></a>
+                              } @else { <span [style.flex-grow]="part.amount" [style.background]="part.color"></span> }
+                            }
                           }
                         </div>
                         <ul class="overview-tile-legend">
                           @for (part of side.parts; track part.label) {
-                            <li><i [style.background]="part.color"></i>{{ part.label }} {{ money(part.amount, false, row.currency) }}</li>
+                            <li><i [style.background]="part.color"></i>
+                              @if (part.label === 'Physical assets' && store.isOwner()) {
+                                <a class="asset-drilldown" routerLink="/physical-assets">{{ part.label }} {{ money(part.amount, false, row.currency) }}</a>
+                              } @else {
+                                {{ part.label }} {{ money(part.amount, false, row.currency) }}
+                              }
+                            </li>
                           }
                         </ul>
                       }
@@ -181,6 +192,9 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
     </ng-template>
   `,
   styles: `
+    .asset-drilldown { text-decoration: underline; text-underline-offset: 3px; }
+    .asset-drilldown:hover { color: var(--teal-dark); }
+    .asset-bar-link { flex: 1 1 0; min-width: 3px; cursor: pointer; }
     .overview-fx { margin-top: 8px; font-size: .88rem; }
     .overview-fx a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
   `,
