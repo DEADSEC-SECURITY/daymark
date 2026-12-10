@@ -1,7 +1,7 @@
 import {
   LucideArrowLeftRight, LucideArrowRight, LucideBookOpen, LucideBriefcaseBusiness,
   LucideBusFront, LucideCalendarDays, LucideCamera, LucideCheck, LucideInbox, LucideTarget, LucideChartColumn, LucideChartNoAxesCombined, LucideChevronDown, LucideChevronLeft, LucideChevronRight, LucideChevronsLeft, LucideChevronsRight, LucideCoffee,
-  LucideCopy, LucideCreditCard, LucideFileText, LucideFlag, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMenu, LucideMove, LucidePackage, LucidePaperclip, LucidePencil,
+  LucideCopy, LucideCreditCard, LucideFileText, LucideFlag, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMail, LucideMenu, LucideMove, LucidePackage, LucidePaperclip, LucidePencil,
   LucidePiggyBank, LucidePlus, LucideSearch, LucideSettings, LucideShieldCheck, LucideShoppingCart, LucideSplit, LucideTramFront,
   LucideTrash2, LucideTrendingUp, LucideUsersRound, LucideUtensils, LucideWallet, LucideX, LucideZap,
   provideLucideConfig, provideLucideIcons,
@@ -34,6 +34,7 @@ const icons = {
   accounts: LucideLayers2,
   house: LucideHouse,
   'lock-keyhole': LucideLockKeyhole,
+  mail: LucideMail,
   menu: LucideMenu,
   'piggy-bank': LucidePiggyBank,
   plus: LucidePlus,

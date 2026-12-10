@@ -184,12 +184,17 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_PLAID_LIABILITIES` | `backend/.env` | `false` | Request Plaid Liabilities for new connections when supported and import statement APR and minimums. Check your Plaid plan before enabling. |
 | `DAYMARK_BREVO_API_KEY` | `backend/.env` | Unset | Brevo transactional email API key. |
 | `DAYMARK_BREVO_SENDER_EMAIL` | `backend/.env` | Unset | Verified Brevo sender for opt-in digests and alerts. |
+| `DAYMARK_SMTP_HOST` | `backend/.env` | Unset | SMTP server for opt-in digests and alerts. Set it with `DAYMARK_SMTP_SENDER_EMAIL`. SMTP takes precedence over Brevo. |
+| `DAYMARK_SMTP_PORT` | `backend/.env` | `587` | SMTP port, from 1 to 65535. |
+| `DAYMARK_SMTP_SECURITY` | `backend/.env` | `starttls` | `starttls`, `tls` for a TLS-only port such as 465, or `none`. `none` is accepted only for a loopback host. |
+| `DAYMARK_SMTP_USERNAME`, `DAYMARK_SMTP_PASSWORD` | `backend/.env` | Unset | SMTP sign-in. Set both, or leave both unset for a server that needs no sign-in. |
+| `DAYMARK_SMTP_SENDER_EMAIL` | `backend/.env` | Unset | From address for SMTP email. |
 | `DAYMARK_PUSH_PRIVATE_KEY` | `backend/.env` | Unset | Dedicated VAPID private key for browser notifications. |
 | `DAYMARK_PUSH_CONTACT_EMAIL` | `backend/.env` | Unset | VAPID contact address for the instance operator. |
 | `DAYMARK_ORIGIN` | `backend/.env` | `http://127.0.0.1:4200` | Browser-facing origin without a trailing slash. Use HTTPS outside loopback. |
 | `DAYMARK_PUBLIC_ORIGIN` | `backend/.env` | Optional | Additional HTTPS origin without a trailing slash. Register its strict Authentik callback and have the reverse proxy pass its hostname as the upstream Host. |
 | `DAYMARK_SESSION_SECRET` | `backend/.env` | Required, at least 32 characters | Random secret for sign-in state and CSRF protection. |
-| `DAYMARK_ENCRYPTION_KEY` | `backend/.env` | Required, generated Fernet key | Encrypts stored Plaid access credentials and the Finnhub key. |
+| `DAYMARK_ENCRYPTION_KEY` | `backend/.env` | Required, generated Fernet key | Encrypts stored Plaid access credentials, the Finnhub key, and SMTP settings saved in Admin. |
 | `DAYMARK_OIDC_ISSUER` | `backend/.env` | Required | Exact issuer value from Authentik discovery. |
 | `DAYMARK_OIDC_CLIENT_ID` | `backend/.env` | Required | Authentik OAuth client ID. |
 | `DAYMARK_OIDC_CLIENT_SECRET` | `backend/.env` | Required | Authentik confidential-client secret. |
@@ -225,6 +230,8 @@ When adding a holding with a manual value, choose the currency you are entering.
 Your identity provider can grant Daymark site administration by including the boolean claim `daymark_admin: true` in Daymark's verified OIDC ID token. Map that claim to a dedicated administrator group. Other users, existing sessions, API keys, and MCP tokens cannot use the admin API. Administrator access lasts one hour after SSO sign-in. Sign in again after changing group membership.
 
 Open **Admin → Market data** to save or replace the key and test an AAPL quote and company profile. Daymark encrypts the key in PostgreSQL with its server encryption key, and the saved key takes precedence over `DAYMARK_FINNHUB_API_KEY`. The API and worker read the saved value without restarting. **Open Authentik** takes you to the identity provider for user, group, and SSO management.
+
+Open **Admin → Email** to set the SMTP server that sends opt-in digests and alerts: host, port, security, optional username and password, and sender address. Daymark connects and signs in to the server before saving and sends no message. It encrypts the settings in PostgreSQL with its server encryption key and never returns the password. Saved settings take precedence over the `DAYMARK_SMTP_*` variables, which take precedence over Brevo. **Send test email** sends a short message to your own sign-in address through whichever of the three is in use. **Remove saved settings** returns to the server environment. Scheduled email also needs `DAYMARK_BROKER_URL`, a Celery worker, and one scheduler.
 
 ## Contributing
 

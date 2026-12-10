@@ -3,7 +3,6 @@ from datetime import timedelta
 from hashlib import sha256
 import logging
 
-import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel
 from sqlalchemy import or_, select
@@ -11,6 +10,7 @@ from sqlalchemy.orm import lazyload
 
 from .db import BankItem, NotificationPreferences, PersonalDebt, Profile, User, Warranty, now
 from .debt_interest import debt_totals
+from .email_delivery import EmailUnavailable, email_sender, email_transport, notification_email_available
 from .reimbursements import list_reimbursements
 from .recurring import list_series, match_payments
 from .security import require_profile
@@ -80,14 +80,14 @@ def mount_notifications(app, Database, ReadUser, WriteUser, settings):
         require_profile(db, user, profile_id, owner=True)
         row = db.get(NotificationPreferences, profile_id)
         return {"items": profile_alerts(db, profile_id, now().date()),
-                "emailAvailable": settings.notification_email_available and bool(user.email),
+                "emailAvailable": bool(user.email) and notification_email_available(db, settings),
                 "digest": bool(row and row.digest_enabled), "alerts": bool(row and row.alerts_enabled)}
 
     @app.put(path, status_code=204)
     def configure(profile_id: str, body: NotificationInput, db: Database, user: WriteUser):
         require_profile(db, user, profile_id, owner=True, lock=True)
-        if (body.digest or body.alerts) and not (settings.notification_email_available and user.email):
-            raise HTTPException(409, "Email delivery needs Brevo, a worker, and a verified sign-in address.")
+        if (body.digest or body.alerts) and not (user.email and notification_email_available(db, settings)):
+            raise HTTPException(409, "Email delivery needs a mail service, a worker, and a verified sign-in address.")
         row = db.get(NotificationPreferences, profile_id, with_for_update=True)
         if row is None:
             row = NotificationPreferences(profile_id=profile_id)
@@ -97,14 +97,17 @@ def mount_notifications(app, Database, ReadUser, WriteUser, settings):
 
 
 def deliver_notifications(factory, settings):
-    if not settings.notification_email_available:
+    if not settings.broker_url:
         return
     today = now().date()
     with factory() as db:
+        transport = email_transport(db, settings)
+        if transport is None:
+            return
         ids = list(db.scalars(select(NotificationPreferences.profile_id).where(
             or_(NotificationPreferences.digest_enabled.is_(True), NotificationPreferences.alerts_enabled.is_(True)),
         ).order_by(NotificationPreferences.profile_id)))
-    with httpx.Client(timeout=10, trust_env=False) as http:
+    with email_sender(settings, transport) as send:
         for profile_id in ids:
             try:
                 with factory.begin() as db:
@@ -124,18 +127,11 @@ def deliver_notifications(factory, settings):
                         body = "\n".join(f"{label}: {count}" for label, count in sorted(counts.items()))
                         key = sha256("|".join([profile_id, str(today), *sorted(item["id"] for item in selected)])
                                      .encode()).hexdigest()
-                        response = http.post("https://api.brevo.com/v3/smtp/email", headers={
-                            "api-key": settings.brevo_api_key.get_secret_value(),
-                        }, json={
-                            "sender": {"name": "Daymark", "email": settings.brevo_sender_email},
-                            "to": [{"email": email}], "subject": "Your Daymark digest" if digest_due else "Daymark alerts",
-                            "textContent": body + "\n\nOpen Daymark to review: " + settings.origin + "/settings/notifications",
-                            "headers": {"IdempotencyKey": key},
-                        })
-                        response.raise_for_status()
+                        send(email, "Your Daymark digest" if digest_due else "Daymark alerts",
+                             body + "\n\nOpen Daymark to review: " + settings.origin + "/settings/notifications", key)
                     if digest_due:
                         row.last_digest_on = today
                     if row.alerts_enabled:
                         row.sent_alerts = [item["id"] for item in urgent]
-            except httpx.HTTPError:
-                logger.warning("Brevo did not accept a Daymark notification")
+            except EmailUnavailable:
+                logger.warning("%s did not accept a Daymark notification", transport.name)

@@ -1,4 +1,5 @@
 import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { AdminEmail, AdminEmailCard } from './admin-email';
 import { dateLabel, formatPrice } from './finance';
 import { Icon } from './icon';
 import { LiveApi } from './live-api';
@@ -8,6 +9,7 @@ import { errorText } from './workflow-tools';
 interface AdminSettings {
   finnhubSource: 'daymark' | 'server' | null;
   authentikAdminUrl: string;
+  email: AdminEmail;
 }
 
 interface FinnhubCheck {
@@ -18,7 +20,7 @@ interface FinnhubCheck {
 
 @Component({
   selector: 'daymark-admin-settings',
-  imports: [Icon, PageTitle],
+  imports: [AdminEmailCard, Icon, PageTitle],
   templateUrl: './admin-settings.html',
   styleUrl: './admin-settings.css',
 })

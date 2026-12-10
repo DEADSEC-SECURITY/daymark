@@ -1,5 +1,6 @@
 .admin-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; gap: var(--panel-gap); }
-.admin-side { display: grid; gap: var(--panel-gap); min-width: 0; }
+.admin-column { display: grid; gap: var(--panel-gap); min-width: 0; }
+:host(daymark-admin-email) { display: block; min-width: 0; }
 .admin-card { display: grid; gap: 16px; padding-bottom: clamp(16px, 1.8vw, 24px); container-type: inline-size; }
 .admin-unavailable { max-width: 640px; }
 
@@ -21,6 +22,9 @@
 .failed .admin-mark, .failed strong { color: var(--control-danger); }
 
 .admin-key { display: grid; gap: 14px; }
+.admin-note { font-size: .87rem; }
+.admin-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px 12px; }
+.admin-wide { grid-column: 1 / -1; flex-basis: 100%; }
 .admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .admin-actions :is(.button, .text-action) { min-height: 44px; }
 .admin-actions .button svg, .admin-actions .text-action svg { width: 16px; height: 16px; }
@@ -35,4 +39,5 @@
   .admin-head .pill { grid-column: 2; justify-self: start; }
   .admin-facts > div { grid-template-columns: minmax(0, 1fr) auto; }
   .admin-facts dt { grid-column: 1 / -1; }
+  .admin-fields { grid-template-columns: minmax(0, 1fr); }
 }

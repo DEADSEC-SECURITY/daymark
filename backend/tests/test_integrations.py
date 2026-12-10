@@ -2946,7 +2946,11 @@ async def test_admin_finnhub_key_is_protected_and_used_by_portfolio(runtime, mon
             assert key not in encrypted
             assert Fernet(settings.encryption_key.get_secret_value()).decrypt(encrypted.encode()).decode() == key
         status = await client.get("/api/admin/settings")
-        assert status.json() == {"finnhubSource": "daymark", "authentikAdminUrl": "https://auth.example.test/if/admin/"}
+        assert status.json() == {
+            "finnhubSource": "daymark", "authentikAdminUrl": "https://auth.example.test/if/admin/",
+            "email": {"source": None, "host": None, "port": None, "username": None, "sender": None,
+                      "security": None, "hasPassword": False, "workerAvailable": False},
+        }
         report = await client.post(endpoint + "/test", headers=admin[1])
         assert report.json()["quote"]["price"] == "185.25"
         assert report.json()["companyName"] == "Example Company"
@@ -3188,4 +3192,295 @@ async def test_warranties_link_purchases_and_keep_owner_only_files(runtime, phot
         assert (await client.get(url + "/warranties")).json() == []
         with factory() as db:
             assert all(db.get(ReceiptObject, key) is None for key in keys)
+
+
+class FakeMailServer:
+    """Replaces smtplib.SMTP and SMTP_SSL and records each session, so no test opens a socket."""
+
+    def __init__(self, monkeypatch):
+        import smtplib
+
+        self.sessions, self.bad_passwords, self.refused, self.down = [], set(), set(), False
+        server = self
+
+        class Client:
+            implicit_tls = False
+
+            def __init__(self, host, port, timeout=None, context=None):
+                if server.down:
+                    raise ConnectionRefusedError("fixture mail server is down")
+                assert not self.implicit_tls or context is not None
+                self.record = {"host": host, "port": port, "timeout": timeout, "tls": self.implicit_tls,
+                               "starttls": False, "login": None, "messages": [], "closed": False}
+                server.sessions.append(self.record)
+
+            def starttls(self, context=None):
+                assert context is not None
+                self.record["starttls"] = True
+
+            def ehlo_or_helo_if_needed(self):
+                pass
+
+            def login(self, username, password):
+                self.record["login"] = (username, password)
+                if password in server.bad_passwords:
+                    raise smtplib.SMTPAuthenticationError(535, b"refused " + password.encode())
+
+            def send_message(self, message):
+                if message["To"] in server.refused:
+                    raise smtplib.SMTPRecipientsRefused({message["To"]: (550, b"mailbox unavailable")})
+                self.record["messages"].append(message)
+
+            def close(self):
+                self.record["closed"] = True
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *error):
+                self.close()
+
+        monkeypatch.setattr(smtplib, "SMTP", Client)
+        monkeypatch.setattr(smtplib, "SMTP_SSL", type("SecureClient", (Client,), {"implicit_tls": True}))
+
+    @property
+    def messages(self):
+        return [(session["host"], message) for session in self.sessions for message in session["messages"]]
+
+
+def test_smtp_environment_settings_follow_the_validation_rules():
+    from pydantic import ValidationError
+
+    base = {
+        "_env_file": None, "session_secret": "test-fixture-credentials-are-not-secrets",
+        "encryption_key": Fernet.generate_key().decode(), "oidc_client_id": "example-client",
+        "oidc_issuer": "https://auth.example.test/application/o/daymark/", "oidc_client_secret": "example-client-secret",
+    }
+    smtp = {"smtp_host": "smtp.example.test", "smtp_sender_email": "daymark@example.test"}
+    unset = Settings(**base)
+    assert (unset.smtp_host, unset.smtp_port, unset.smtp_security) == (None, 587, "starttls")
+    assert Settings(**base, **smtp).smtp_password is None
+    secure = Settings(**base, **smtp, smtp_username="mailer", smtp_password="fixture-password",
+                      smtp_security="tls", smtp_port=465)
+    assert secure.smtp_password.get_secret_value() == "fixture-password" and "fixture-password" not in repr(secure)
+    for host in ("localhost", "127.0.0.1", "::1"):
+        assert Settings(**base, **smtp | {"smtp_host": host}, smtp_security="none", smtp_port=25).smtp_port == 25
+    for invalid in (
+        {"smtp_host": "smtp.example.test"}, {"smtp_sender_email": "daymark@example.test"},
+        smtp | {"smtp_username": "mailer"}, smtp | {"smtp_password": "fixture-password"},
+        smtp | {"smtp_security": "none"}, smtp | {"smtp_security": "ssl"},
+        smtp | {"smtp_port": 0}, smtp | {"smtp_port": 65536},
+        smtp | {"smtp_host": "smtp example"}, smtp | {"smtp_sender_email": "Daymark <daymark@example.test>"},
+    ):
+        with pytest.raises(ValidationError):
+            Settings(**base, **invalid)
+
+
+@pytest.mark.asyncio
+async def test_admin_email_settings_are_protected_verified_and_override_the_environment(runtime, monkeypatch):
+    from daymark.db import InstanceSecret
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={
+        "broker_url": SecretStr("redis://127.0.0.1:6379/0"), "smtp_host": "smtp.server.test",
+        "smtp_sender_email": "server@example.test", "smtp_username": "server-user",
+        "smtp_password": SecretStr("server-fixture-password"),
+    })
+    owner = login(runtime, "mail-owner")
+    admin = login(runtime, "mail-admin", daymark_admin=True)
+    mail = FakeMailServer(monkeypatch)
+    password = "saved-fixture-password"
+    body = {"host": "smtp.saved.test", "port": 465, "security": "tls", "username": "saved-user",
+            "password": password, "sender": "saved@example.test"}
+    url = "/api/admin/email"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        seen = []
+
+        async def call(method, path, headers=admin[1], **options):
+            response = await client.request(method, path, headers=headers, **options)
+            seen.append(response.text)
+            return response
+
+        async def email():
+            return (await call("GET", "/api/admin/settings", headers=None)).json()["email"]
+
+        assert (await call("PUT", url, json=body)).status_code == 401
+        use_identity(client, owner)
+        assert (await call("GET", "/api/admin/settings", headers=None)).status_code == 403
+        assert (await call("PUT", url, headers=owner[1], json=body)).status_code == 403
+        assert (await call("DELETE", url, headers=owner[1])).status_code == 403
+        assert (await call("POST", url + "/test", headers=owner[1])).status_code == 403
+        use_identity(client, admin)
+        for method, path in (("PUT", url), ("DELETE", url), ("POST", url + "/test")):
+            assert (await call(method, path, headers=None, json=body)).status_code == 403
+        assert mail.sessions == []
+
+        server = {"source": "server", "host": "smtp.server.test", "port": 587, "username": "server-user",
+                  "sender": "server@example.test", "security": "starttls", "hasPassword": True, "workerAvailable": True}
+        assert await email() == server
+        notices = f"/api/profiles/{admin[2]}/notifications"
+        assert (await call("GET", notices, headers=None)).json()["emailAvailable"] is True
+
+        for invalid in (
+            body | {"security": "none"}, body | {"port": 0}, body | {"port": "465"}, body | {"host": ""},
+            body | {"sender": "saved@example.test\r\nBcc: other@example.test"}, body | {"username": ""},
+            body | {"password": ""}, body | {"host": ["smtp.saved.test"]}, ["not", "an", "object"],
+        ):
+            assert (await call("PUT", url, json=invalid)).status_code == 422
+        assert (await call("PUT", url, json=body | {"host": "h" * 5000})).status_code == 413
+        assert mail.sessions == []
+
+        mail.bad_passwords.add(password)
+        refused = await call("PUT", url, json=body)
+        assert refused.status_code == 502 and "refused" not in refused.text
+        mail.bad_passwords.clear()
+        mail.down = True
+        assert (await call("PUT", url, json=body)).status_code == 502
+        mail.down = False
+        with factory() as db:
+            assert db.get(InstanceSecret, "smtp_config") is None
+        assert await email() == server
+
+        assert (await call("PUT", url, json=body)).status_code == 204
+        assert mail.sessions[-1] == {"host": "smtp.saved.test", "port": 465, "timeout": 10, "tls": True,
+                                     "starttls": False, "login": ("saved-user", password), "messages": [], "closed": True}
+        with factory() as db:
+            encrypted = db.get(InstanceSecret, "smtp_config").ciphertext
+            assert password not in encrypted and "smtp.saved.test" not in encrypted
+            stored = json.loads(Fernet(settings.encryption_key.get_secret_value()).decrypt(encrypted.encode()))
+            assert stored == body
+        saved = {"source": "daymark", "host": "smtp.saved.test", "port": 465, "username": "saved-user",
+                 "sender": "saved@example.test", "security": "tls", "hasPassword": True, "workerAvailable": True}
+        assert await email() == saved
+
+        # An empty password keeps the stored one for the same host and username, and for nothing else.
+        assert (await call("PUT", url, json=body | {"password": "", "username": "another-user"})).status_code == 422
+        assert (await call("PUT", url, json=body | {"password": "", "host": "smtp.other.test"})).status_code == 422
+        assert (await call("PUT", url, json=body | {"password": "", "port": 587, "security": "starttls"})).status_code == 204
+        assert mail.sessions[-1] == {
+            "host": "smtp.saved.test", "port": 587, "timeout": 10, "tls": False, "starttls": True,
+            "login": ("saved-user", password), "messages": [], "closed": True}
+        assert await email() == saved | {"port": 587, "security": "starttls"}
+
+        assert (await call("POST", url + "/test")).status_code == 204
+        host, message = mail.messages[-1]
+        assert host == "smtp.saved.test" and message["To"] == "mail-admin@example.test"
+        assert message["From"] == "Daymark <saved@example.test>" and message["Subject"] == "Daymark test email"
+        mail.refused.add("mail-admin@example.test")
+        rejected = await call("POST", url + "/test")
+        assert rejected.status_code == 502 and "mailbox" not in rejected.text
+        mail.refused.clear()
+
+        assert (await call("DELETE", url)).status_code == 204
+        assert (await call("DELETE", url)).status_code == 204
+        assert await email() == server
+        assert (await call("POST", url + "/test")).status_code == 204
+        assert mail.sessions[-1]["login"] == ("server-user", "server-fixture-password")
+        assert mail.messages[-1][0] == "smtp.server.test" and len(mail.messages) == 2
+
+        nameless = login(runtime, "mail-admin-without-address", daymark_admin=True, email_verified=False)
+        use_identity(client, nameless)
+        assert (await call("POST", url + "/test", headers=nameless[1])).status_code == 409
+        assert len(mail.messages) == 2
+        assert not any(secret in text for text in seen for secret in (password, "server-fixture-password"))
+
+    async with api_client(create_app(runtime[0], factory=factory), settings.origin) as client:
+        use_identity(client, admin)
+        status = (await client.get("/api/admin/settings")).json()["email"]
+        assert status["source"] is None and status["workerAvailable"] is False
+        assert (await client.post(url + "/test", headers=admin[1])).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_notification_email_is_sent_by_saved_smtp_then_server_smtp_then_brevo(runtime, monkeypatch):
+    from daymark.db import NotificationPreferences
+    from daymark.email_delivery import SmtpConfig, save_smtp
+    from daymark.notifications import deliver_notifications
+
+    base, factory = runtime
+    brevo = base.model_copy(update={
+        "broker_url": SecretStr("redis://127.0.0.1:6379/0"), "brevo_api_key": SecretStr("brevo-fixture-key"),
+        "brevo_sender_email": "brevo@example.test",
+    })
+    server = brevo.model_copy(update={"smtp_host": "smtp.server.test", "smtp_sender_email": "server@example.test"})
+    first, second = sorted((login(runtime, name) for name in ("notice-one", "notice-two")), key=lambda row: row[2])
+    emails = {}
+    with factory.begin() as db:
+        for identity in (first, second):
+            emails[identity[2]] = db.get(User, identity[3]).email
+    mail = FakeMailServer(monkeypatch)
+    posts = []
+
+    def post(_client, address, **request):
+        posts.append((address, request))
+        return httpx.Response(201, request=httpx.Request("POST", address))
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+
+    def reconnect(profile_id, key):
+        with factory.begin() as db:
+            db.add(BankItem(profile_id=profile_id, environment="sandbox", provider_id=key, token_ciphertext="fixture",
+                            institution="Synthetic Bank", status="reconnect"))
+
+    def preferences(profile_id):
+        with factory() as db:
+            row = db.get(NotificationPreferences, profile_id)
+            return len(row.sent_alerts), row.last_digest_on
+
+    reconnect(first[2], "notice-a")
+    async with api_client(create_app(base, factory=factory), base.origin) as client:
+        use_identity(client, first)
+        path = f"/api/profiles/{first[2]}/notifications"
+        assert (await client.get(path)).json()["emailAvailable"] is False
+        assert (await client.put(path, headers=first[1], json={"digest": False, "alerts": True})).status_code == 409
+    async with api_client(create_app(brevo, factory=factory), brevo.origin) as client:
+        use_identity(client, first)
+        assert (await client.get(path)).json()["emailAvailable"] is True
+        assert (await client.put(path, headers=first[1], json={"digest": False, "alerts": True})).status_code == 204
+
+    # Only Brevo is configured: delivery is unchanged.
+    deliver_notifications(factory, brevo)
+    deliver_notifications(factory, brevo)
+    (address, request), = posts
+    assert address == "https://api.brevo.com/v3/smtp/email" and request["headers"] == {"api-key": "brevo-fixture-key"}
+    text = "Bank connection needs attention: 1\n\nOpen Daymark to review: http://127.0.0.1:4200/settings/notifications"
+    assert request["json"] == {
+        "sender": {"name": "Daymark", "email": "brevo@example.test"}, "to": [{"email": emails[first[2]]}],
+        "subject": "Daymark alerts", "textContent": text, "headers": request["json"]["headers"],
+    }
+    assert len(request["json"]["headers"]["IdempotencyKey"]) == 64
+    assert preferences(first[2]) == (1, None) and mail.sessions == []
+
+    # Server SMTP takes over from Brevo, and a refused message leaves that profile to be retried.
+    reconnect(first[2], "notice-b")
+    reconnect(second[2], "notice-c")
+    with factory.begin() as db:
+        db.add(NotificationPreferences(profile_id=second[2], digest_enabled=True, alerts_enabled=True))
+    mail.refused.add(emails[first[2]])
+    deliver_notifications(factory, server)
+    (host, message), = mail.messages
+    assert host == "smtp.server.test" and message["To"] == emails[second[2]]
+    assert message["From"] == "Daymark <server@example.test>" and message["Subject"] == "Your Daymark digest"
+    assert message.get_content() == text + "\n"
+    assert all(session["starttls"] and session["login"] is None and session["closed"] and session["timeout"] == 10
+               for session in mail.sessions) and len(mail.sessions) == 2
+    assert preferences(first[2]) == (1, None) and preferences(second[2]) == (1, now().date())
+    mail.refused.clear()
+
+    # A configuration saved in Daymark takes precedence over the environment, without a restart.
+    with factory.begin() as db:
+        save_smtp(db, server, SmtpConfig(host="smtp.saved.test", port=465, security="tls", username="saved-user",
+                                         password="saved-fixture-password", sender="saved@example.test"))
+    deliver_notifications(factory, server)
+    host, message = mail.messages[-1]
+    assert host == "smtp.saved.test" and message["To"] == emails[first[2]] and message["Subject"] == "Daymark alerts"
+    assert message.get_content() == text + "\n"
+    assert mail.sessions[-1]["tls"] and mail.sessions[-1]["login"] == ("saved-user", "saved-fixture-password")
+    assert preferences(first[2]) == (2, None) and len(mail.messages) == 2
+
+    # Nothing new to report, and no worker means no delivery.
+    deliver_notifications(factory, server)
+    reconnect(first[2], "notice-d")
+    deliver_notifications(factory, server.model_copy(update={"broker_url": None}))
+    assert len(mail.messages) == 2 and len(posts) == 1
 
