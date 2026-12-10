@@ -3,6 +3,7 @@ from datetime import timedelta
 from celery import Celery
 from sqlalchemy import delete, select
 
+from .account_email import deliver_account_emails
 from .config import get_settings
 from .db import BankItem, BrowserSession, IntegrationUsage, LinkSession, now, session_factory
 from .ibkr import IBKR_SOURCE, sync_connection
@@ -28,6 +29,7 @@ celery.conf.update(
         "daymark-due-items": {"task": "daymark.sweep", "schedule": 900.0},
         "daymark-market-quotes": {"task": "daymark.refresh_market_quotes", "schedule": 14400.0},
         "daymark-notifications": {"task": "daymark.deliver_notifications", "schedule": 3600.0},
+        "daymark-account-email": {"task": "daymark.deliver_account_emails", "schedule": 60.0},
     },
 )
 
@@ -49,6 +51,11 @@ def refresh_market_quotes():
 def notify():
     deliver_notifications(factory, settings)
     deliver_push(factory, settings)
+
+
+@celery.task(name="daymark.deliver_account_emails")
+def account_email():
+    deliver_account_emails(factory, settings)
 
 
 @celery.task(name="daymark.sweep")

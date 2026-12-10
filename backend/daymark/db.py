@@ -29,6 +29,7 @@ class User(Base):
     subject: Mapped[str] = mapped_column(String(255))
     email: Mapped[str | None] = mapped_column(String(320), index=True)
     name: Mapped[str] = mapped_column(String(160))
+    needs_welcome_email: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     primary_currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")
     show_primary_currency: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     __table_args__ = (UniqueConstraint("issuer", "subject"),)
@@ -72,6 +73,16 @@ class BrowserSession(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     admin_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AccountEmail(Base):
+    __tablename__ = "account_emails"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    recipient: Mapped[str] = mapped_column(String(320))
+    welcome: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class InstanceSecret(Base):

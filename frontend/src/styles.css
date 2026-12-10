@@ -448,6 +448,7 @@ daymark-transaction-notes { display: block; }
 .sign-in-panel .secondary { margin-top: 10px; font-size: clamp(.95rem,1.45vw,1.28rem); }
 .sign-in-panel .button { width: 100%; margin-top: 33px; min-height: 55px; }
 .sign-in-panel .preview-note { margin-top: 12px; }
+.sign-in-panel .password-recovery { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; }
 
 @media (max-width: 1240px) {
   .sidebar { padding-inline: 16px; }

@@ -185,6 +185,10 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         secret = None if settings.sso_environment_only else read_instance_secret(db, settings, SSO_SECRET)
         return create_oauth(settings, secret) if secret is not None else oauth
 
+    @app.get("/api/auth/options")
+    def auth_options():
+        return {"passwordRecoveryUrl": settings.oidc_flow_url(settings.oidc_recovery_path)}
+
     @app.get("/api/auth/login")
     async def login(request: Request, db: Database):
         origin = settings.request_origin(request.headers.get("Host", ""))
@@ -267,7 +271,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         if marker and request.query_params.get("state") == marker["state"]:
             return await verify_sso(request, db, marker)
         claims = await oidc_claims(active_oauth(db), request)
-        token = create_session(db, settings, claims)
+        token = create_session(db, settings, claims, queue_email=True)
         db.commit()
         response = RedirectResponse("/overview", status_code=303)
         response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax",
