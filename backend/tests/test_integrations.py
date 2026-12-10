@@ -4144,8 +4144,18 @@ async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
             return {"ticker": symbol, "currency": "USD", "name": symbol + " Company", "marketCapitalization": 12345}
         if endpoint == "quote":
             return {"c": 100, "t": int(clock.timestamp())}
-        assert endpoint == "stock/metric"
-        return {"metric": {"peTTM": 20, "ignored": "bad data"}}
+        if endpoint == "stock/metric":
+            return {"metric": {"peTTM": 20, "ignored": "bad data"}}
+        if endpoint == "stock/price-target":
+            raise market_prices.MarketRestricted
+        if endpoint == "stock/financials-reported":
+            return {"data": [{"endDate": "2025-12-31 00:00:00", "report": {"ic": [
+                {"concept": "us-gaap_Revenues", "unit": "usd", "value": 123456},
+                {"concept": "us-gaap_NetIncomeLoss", "unit": "usd", "value": 0},
+                {"concept": "us-gaap_OperatingIncomeLoss", "unit": "shares", "value": 32},
+            ]}}]}
+        assert endpoint == "stock/ownership"
+        raise market_prices.MarketUnavailable
 
     def fetch_rows(endpoint, api_key, **params):
         calls.append((endpoint, params))
@@ -4181,11 +4191,18 @@ async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
             assert held_research_instruments(db) == {("CVX", "USD")}
             for _ in range(2):
                 market_research.company_cache(db, "CVX", "USD", "fixture-key", nightly=clock.date())
-        assert len(calls) == 6
+        assert len(calls) == 9
         held = (await client.get(owner_investments + "/research", params=params)).json()
         assert held["profile"]["companyName"] == "CVX Company" and held["metrics"] == {"peTTM": 20}
         assert held["earnings"][0]["actual"] == 1.25 and held["news"] == []
-        assert len(calls) == 6
+        assert held["coverage"]["targets"] == "restricted"
+        assert held["coverage"]["news"] == "missing"
+        assert held["coverage"]["ownership"] == "temporary"
+        assert held["reported"] == [{"date": "2025-12-31", "amounts": {
+            "revenue": {"value": 123456, "currency": "USD"},
+            "netIncome": {"value": 0, "currency": "USD"},
+        }}]
+        assert len(calls) == 9
 
         for query in ("  Johnson   & Johnson  ", "johnson & johnson"):
             result = await client.get(owner_investments + "/company-search", params={"query": query})
@@ -4195,21 +4212,21 @@ async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
         params["symbol"] = "JNJ"
         fresh = (await client.get(owner_investments + "/research", params=params)).json()
         assert fresh["status"] == "available" and fresh["positions"] == []
-        assert len(calls) == 13
+        assert len(calls) == 19
         use_identity(client, other)
         assert (await client.get(owner_investments + "/research", params=params)).status_code in (403, 404)
         assert (await client.get(other_investments + "/research", params=params)).json() == fresh
-        assert len(calls) == 13
+        assert len(calls) == 19
 
         clock += timedelta(hours=23, minutes=59)
         assert (await client.get(other_investments + "/research", params=params)).json() == fresh
-        assert len(calls) == 13
+        assert len(calls) == 19
         clock += timedelta(minutes=1)
         fault = True
         for _ in range(2):
             stale = (await client.get(other_investments + "/research", params=params)).json()
             assert stale["stale"] and stale["profile"] == fresh["profile"]
-        assert len(calls) == 14
+        assert len(calls) == 20
 
         clock += market_research.RETRY_AFTER
         fault = False

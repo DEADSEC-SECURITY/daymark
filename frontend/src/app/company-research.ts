@@ -1,7 +1,7 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { dateLabel, formatPrice } from './finance';
 import { Holding, HoldingFacts } from './holding-facts';
 import { NetWorthChart } from './net-worth-chart';
@@ -14,17 +14,25 @@ interface Company {
 }
 
 interface Research {
-  status: 'available' | 'unconfigured' | 'unavailable' | 'pending' | 'temporary';
+  status: 'available' | 'unconfigured' | 'unavailable' | 'pending' | 'temporary' | 'restricted';
   profile: Company | null;
   positions: Holding[];
   updatedAt?: string;
   stale?: boolean;
   metrics?: Record<string, number>;
+  coverage?: Partial<Record<Dataset, Coverage>>;
+  reported?: {date: string; amounts: Record<string, {value: number; currency: string}>}[];
+  targets?: {date?: string; targetMean?: number; targetMedian?: number; targetLow?: number; targetHigh?: number;
+    numberAnalysts?: number} | null;
+  ownership?: {name: string; shares: number; date: string | null}[];
   prices?: {date: string; price: number; quotedAt: string}[];
   earnings?: {date: string; actual?: number; estimate?: number; surprisePercent?: number}[];
   recommendations?: {date: string; strongBuy?: number; buy?: number; hold?: number; sell?: number; strongSell?: number}[];
   news?: {url: string; headline: string; publishedAt: string; publisher: string}[];
 }
+
+type Coverage = 'available' | 'missing' | 'restricted' | 'temporary';
+type Dataset = 'prices' | 'metrics' | 'earnings' | 'recommendations' | 'news' | 'reported' | 'targets' | 'ownership';
 
 type MetricFormat = 'multiple' | 'percent' | 'price' | 'number';
 type Metric = [key: string, label: string, format: MetricFormat];
@@ -62,18 +70,32 @@ const decimal = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
 
 @Component({
   selector: 'daymark-company-research',
-  imports: [DatePipe, HoldingFacts, NetWorthChart, RouterLink],
+  imports: [DatePipe, HoldingFacts, NetWorthChart, NgTemplateOutlet, RouterLink],
   templateUrl: './company-research.html',
   styleUrl: './company-research.css',
 })
 export default class CompanyResearch {
   readonly store = inject(PreviewStore);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly params = toSignal(this.route.paramMap, {requireSync: true});
   private readonly query = toSignal(this.route.queryParamMap, {requireSync: true});
   readonly symbol = computed(() => (this.params().get('symbol') ?? '').toUpperCase());
   readonly currency = computed(() => (this.query().get('currency') ?? 'USD').toUpperCase());
+  readonly reportedFields = [
+    {key: 'revenue', label: 'Revenue'}, {key: 'grossProfit', label: 'Gross profit'},
+    {key: 'operatingIncome', label: 'Operating income'}, {key: 'netIncome', label: 'Net income'},
+    {key: 'assets', label: 'Total assets'}, {key: 'liabilities', label: 'Total liabilities'},
+    {key: 'equity', label: 'Shareholders’ equity'}, {key: 'operatingCash', label: 'Operating cash flow'},
+    {key: 'capitalSpending', label: 'Capital expenditure'},
+  ];
+  readonly compact = compact;
   readonly account = computed(() => this.query().get('account'));
+  readonly sectionPath = computed(() => this.router.serializeUrl(this.router.createUrlTree(
+    ['/investments/company', this.params().get('symbol')], {queryParams: Object.fromEntries(
+      this.query().keys.map(key => [key, this.query().getAll(key)]),
+    )},
+  )));
   readonly valid = computed(() => /^[A-Z0-9][A-Z0-9.\-]{0,23}$/.test(this.symbol()) && /^[A-Z]{3}$/.test(this.currency()));
   readonly research = new WorkflowResource<Research>(this.store, () =>
     '/investments/research?' + new URLSearchParams({symbol: this.symbol(), currency: this.currency()}));
@@ -106,22 +128,23 @@ export default class CompanyResearch {
     const cap = this.profile()?.marketCapitalization;
     const shares = this.profile()?.shareOutstanding;
     return [
-      {label: 'Market cap', value: cap == null ? '—' : compact.format(cap * 1_000_000) + ' ' + this.currency()},
+      {label: 'Market cap', value: cap == null ? null : compact.format(cap * 1_000_000) + ' ' + this.currency()},
       {label: 'P/E · TTM', value: this.metric(metrics['peTTM'], 'multiple')},
       {label: 'Indicated dividend yield', value: this.metric(metrics['dividendYieldIndicatedAnnual'], 'percent')},
-      {label: '52-week range', value: metrics['52WeekLow'] == null || metrics['52WeekHigh'] == null ? '—' :
+      {label: '52-week range', value: metrics['52WeekLow'] == null || metrics['52WeekHigh'] == null ? null :
         formatPrice(metrics['52WeekLow'], this.currency()) + ' – ' + formatPrice(metrics['52WeekHigh'], this.currency())},
-      {label: 'Shares outstanding', value: shares == null ? '—' : compact.format(shares * 1_000_000)},
+      {label: 'Shares outstanding', value: shares == null ? null : compact.format(shares * 1_000_000)},
     ];
   });
   readonly groups = computed(() => {
     const metrics = this.data()?.metrics ?? {};
     return financialGroups.map(group => ({
       title: group.title,
-      rows: group.metrics.filter(([key]) => metrics[key] != null)
+      rows: group.metrics
         .map(([key, label, format]) => ({label, value: this.metric(metrics[key], format)})),
-    })).filter(group => group.rows.length);
+    }));
   });
+  readonly hasMetrics = computed(() => this.groups().some(group => group.rows.some(row => row.value != null)));
   readonly recommendations = computed(() => this.data()?.recommendations?.[0]);
   readonly date = dateLabel;
   readonly price = formatPrice;
@@ -136,8 +159,16 @@ export default class CompanyResearch {
     });
   }
 
-  metric(value: number | null | undefined, format: MetricFormat): string {
-    if (value == null) return '—';
+  coverage(dataset: Dataset): Coverage {
+    return this.data()?.coverage?.[dataset] ?? 'missing';
+  }
+
+  amount(value: {value: number; currency: string} | undefined): string | null {
+    return value ? compact.format(value.value) + ' ' + value.currency : null;
+  }
+
+  metric(value: number | null | undefined, format: MetricFormat): string | null {
+    if (value == null) return null;
     if (format === 'price') return formatPrice(value, this.currency());
     const suffix = format === 'percent' ? '%' : format === 'multiple' ? '×' : '';
     return decimal.format(value) + suffix;

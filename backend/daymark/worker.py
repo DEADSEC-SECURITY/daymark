@@ -62,7 +62,7 @@ def refresh_held_research():
         refresh_company.delay(symbol, currency, night)
 
 
-@celery.task(name="daymark.refresh_company", rate_limit="7/m")
+@celery.task(name="daymark.refresh_company", rate_limit="5/m")
 def refresh_company(symbol, currency, night):
     with factory() as db:
         key = finnhub_key(db, settings)
