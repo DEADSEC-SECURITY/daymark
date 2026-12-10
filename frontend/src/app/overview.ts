@@ -15,7 +15,7 @@ import { dateKey, dayLabel, WorkflowResource } from './workflow-tools';
 
 const kindLabels = {checking: 'Checking', savings: 'Savings', investment: 'Investments', other: 'Other',
   credit: 'Credit cards', loan: 'Loans'};
-const assetColors = ['#17604b', '#53ac9a', '#0c7970', '#9fd0c4', '#cad3cb'];
+const assetColors = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-7)'];
 const liabilityColors = ['#a2632d', '#d6a273', '#e6c9ae'];
 
 interface Point { date: string; balance: number }

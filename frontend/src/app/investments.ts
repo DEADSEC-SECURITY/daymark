@@ -7,7 +7,7 @@ import { PreviewStore } from './preview-store';
 import { Modal, PageTitle } from './ui';
 import { WorkflowResource } from './workflow-tools';
 
-const allocationColors = ['#17604b', '#53ac9a', '#0c7970', '#9fd0c4', '#7a8f84', '#c8ddd2', '#cad3cb'];
+const allocationColors = [1, 2, 3, 4, 5, 6, 7].map(step => `var(--series-${step})`);
 
 type HoldingAmount = 'marketValue' | 'quote' | 'costBasis' | 'unrealizedPnl';
 type PrimaryGains = Record<string, string> | null;
