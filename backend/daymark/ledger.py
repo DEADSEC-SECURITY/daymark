@@ -1,7 +1,7 @@
 import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -176,6 +176,39 @@ def money_minor(amount):
     return None if amount is None else int((Decimal(str(amount)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
+def nonnegative_minor(value, limit):
+    try:
+        minor = money_minor(value)
+    except (ValueError, TypeError, InvalidOperation, OverflowError):
+        return None
+    return minor if minor is not None and 0 <= minor <= limit else None
+
+
+def save_liabilities(accounts, liability_data):
+    if not isinstance(liability_data, dict):
+        return
+    for kind in ("credit", "student", "mortgage"):
+        records = liability_data.get(kind)
+        for record in records if isinstance(records, list) else ():
+            if not isinstance(record, dict) or not isinstance(record.get("account_id"), str):
+                continue
+            account = accounts.get(record.get("account_id"))
+            if account is None or account.kind not in {"credit", "loan"}:
+                continue
+            minimum = record.get("minimum_payment_amount")
+            apr = record.get("interest_rate_percentage")
+            if kind == "credit":
+                rates = [entry.get("apr_percentage") for entry in (record.get("aprs") or ())
+                         if isinstance(entry, dict) and entry.get("apr_type") == "purchase_apr"]
+                apr = rates[0] if len(rates) == 1 else None
+            if kind == "mortgage":
+                interest = record.get("interest_rate")
+                apr = interest.get("percentage") if isinstance(interest, dict) else None
+                minimum = record.get("next_monthly_payment")
+            account.provider_apr_bps = nonnegative_minor(apr, 100_000)
+            account.provider_minimum = nonnegative_minor(minimum, 9_999_999_999)
+
+
 def time_value(value):
     if not value:
         return None
@@ -311,7 +344,7 @@ def sync_item(factory, plaid, item_id):
             return False
         db.scalar(select(Profile).where(Profile.id == profile_id).with_for_update())
         item = db.scalar(select(BankItem).where(BankItem.id == item_id).with_for_update())
-        if not item or item.environment != plaid.settings.plaid_environment:
+        if not item or item.environment != plaid.settings.plaid_environment or item.status == "disconnected":
             return False
         next_sync = item.next_sync_at if item.next_sync_at.tzinfo else item.next_sync_at.replace(tzinfo=timezone.utc)
         if item.status != "queued" and next_sync > now():
@@ -338,8 +371,17 @@ def sync_item(factory, plaid, item_id):
             pages, cursor = plaid.changes(token, item.cursor)
             source = plaid.call("/item/get", access_token=token)
             status = (source.get("status") or {}).get("transactions") or {}
+            liabilities = None
+            item_products = source.get("item") or {}
+            if plaid.settings.plaid_liabilities and "liabilities" in (item_products.get("products") or ()):
+                try:
+                    liabilities = plaid.call("/liabilities/get", access_token=token).get("liabilities")
+                except PlaidError:
+                    # A missing statement or unavailable optional product must not interrupt transaction sync.
+                    pass
             with db.begin_nested():
                 accounts = save_accounts(db, item, accounts_data["accounts"])
+                save_liabilities(accounts, liabilities)
                 persist_transactions(db, item, accounts, pages, history)
                 item.categories_backfilled = complete or (not item.cursor and bool(cursor))
                 item.cursor = cursor
@@ -376,7 +418,7 @@ def account_json(account, item):
             "mask": account.mask or "", "kind": account.kind,
             "balance": account.balance, "currency": account.currency, "isCreditCard": is_credit_card(account),
             "isCrypto": account.provider_subtype in {"crypto exchange", "non-custodial wallet"},
-            "isManual": item.environment == MANUAL_SOURCE,
+            "isManual": item.environment == MANUAL_SOURCE, "archived": account.archived_at is not None,
             **({"hasInvestmentFeed": True} if item.environment == "ibkr" or (
                 item.environment == MANUAL_SOURCE and account.kind == "investment"
                 and account.provider_subtype != "non-custodial wallet"

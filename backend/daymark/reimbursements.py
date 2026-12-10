@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import raiseload
 
-from .db import Account, BankItem, DebtPerson, Reimbursement, ReimbursementDismissal, ReimbursementTransaction, RefundExpectation, RefundMatch, Transaction
+from .db import (Account, BankItem, DebtPerson, Profile, Reimbursement, ReimbursementDismissal,
+                 ReimbursementShare, ReimbursementTransaction, RefundExpectation, RefundMatch, Transaction)
 from .debt_people import name_match, person_name
 from .ledger import normalize
 from .refunds import purchase_eligible, summary
@@ -29,6 +30,10 @@ class ReimbursementUpdate(BaseModel):
     person_id: UUID | None = None
     person_name: str = Field(default="", max_length=100)
     expected: int | None = Field(default=None, strict=True, gt=0, le=999_999_999_999)
+
+
+class ShareInput(BaseModel):
+    enabled: bool
 
 
 def amount_tolerance(target):
@@ -120,7 +125,9 @@ def get_group(db, profile_id, group_id):
 def group_data(db, group):
     person = db.get(DebtPerson, (group.profile_id, group.person_id))
     rows = recorded_rows(db, group.profile_id, [group.id]).get(group.id, [])
-    return reimbursement_json(group, person, rows)
+    share = db.get(ReimbursementShare, (group.profile_id, group.id))
+    return {**reimbursement_json(group, person, rows), "canShare": bool(person.user_id),
+            "shared": bool(share and share.user_id == person.user_id)}
 
 
 def validate_reimbursed_purchase_amount(db, entry, amount):
@@ -195,17 +202,57 @@ def candidate_credits(db, group, data, query):
             for row, account, institution in rows[:30 if query else 8]]
 
 
+def list_reimbursements(db, profile_id):
+    groups = db.execute(select(Reimbursement, DebtPerson).join(DebtPerson, and_(
+        Reimbursement.profile_id == DebtPerson.profile_id, Reimbursement.person_id == DebtPerson.id,
+    )).where(Reimbursement.profile_id == profile_id).order_by(Reimbursement.created_at.desc(), Reimbursement.id)).all()
+    rows = recorded_rows(db, profile_id, [group.id for group, _ in groups])
+    return [reimbursement_json(group, person, rows.get(group.id, [])) for group, person in groups]
+
+
 def mount_reimbursements(app, Database, ReadUser, WriteUser):
     prefix = "/api/profiles/{profile_id}/reimbursements"
 
     @app.get(prefix)
     def list_groups(profile_id: str, db: Database, user: ReadUser):
         require_profile(db, user, profile_id, owner=True)
-        groups = db.execute(select(Reimbursement, DebtPerson).join(DebtPerson, and_(
-            Reimbursement.profile_id == DebtPerson.profile_id, Reimbursement.person_id == DebtPerson.id,
-        )).where(Reimbursement.profile_id == profile_id).order_by(Reimbursement.created_at.desc(), Reimbursement.id)).all()
-        rows = recorded_rows(db, profile_id, [group.id for group, _ in groups])
-        return [reimbursement_json(group, person, rows.get(group.id, [])) for group, person in groups]
+        return list_reimbursements(db, profile_id)
+
+    @app.get(prefix + "/shared")
+    def shared_reimbursements(profile_id: str, db: Database, user: ReadUser):
+        require_profile(db, user, profile_id, owner=True)
+        shares = db.execute(select(Reimbursement, DebtPerson, Profile.name)
+            .join(ReimbursementShare, and_(ReimbursementShare.profile_id == Reimbursement.profile_id,
+                                           ReimbursementShare.reimbursement_id == Reimbursement.id))
+            .join(DebtPerson, and_(DebtPerson.profile_id == Reimbursement.profile_id,
+                                   DebtPerson.id == Reimbursement.person_id))
+            .join(Profile, Profile.id == Reimbursement.profile_id)
+            .where(ReimbursementShare.user_id == user.id, DebtPerson.user_id == user.id)
+            .order_by(Reimbursement.created_at.desc(), Reimbursement.id))
+        result = []
+        for group, person, owner in shares:
+            rows = recorded_rows(db, group.profile_id, [group.id]).get(group.id, [])
+            data = reimbursement_json(group, person, rows)
+            result.append({key: data[key] for key in ("currency", "expected", "received", "remaining")}
+                          | {"id": f"{group.profile_id}/{group.id}", "owner": owner, "createdOn": group.created_at.date()})
+        return result
+
+    @app.put(prefix + "/{group_id}/share", status_code=204)
+    def change_share(profile_id: str, group_id: UUID, body: ShareInput, db: Database, user: WriteUser):
+        lock_owned_profile(db, user, profile_id)
+        group = get_group(db, profile_id, group_id)
+        recipient = db.get(DebtPerson, (profile_id, group.person_id))
+        share = db.get(ReimbursementShare, (profile_id, group.id))
+        if body.enabled:
+            if not recipient.user_id:
+                raise HTTPException(422, "Link this person to a Daymark account before sharing.")
+            if share is None:
+                share = ReimbursementShare(profile_id=profile_id, reimbursement_id=group.id)
+                db.add(share)
+            share.user_id = recipient.user_id
+        elif share:
+            db.delete(share)
+        db.commit()
 
     @app.put(prefix + "/{group_id}", status_code=201)
     def create(profile_id: str, group_id: UUID, body: ReimbursementInput, db: Database, user: WriteUser):
@@ -253,7 +300,12 @@ def mount_reimbursements(app, Database, ReadUser, WriteUser):
         lock_owned_profile(db, user, profile_id)
         group = get_group(db, profile_id, group_id)
         if body.person_id or body.person_name.strip():
-            group.person_id = resolve_person(db, profile_id, body.person_id, body.person_name).id
+            person = resolve_person(db, profile_id, body.person_id, body.person_name)
+            if person.id != group.person_id:
+                share = db.get(ReimbursementShare, (profile_id, group.id))
+                if share:
+                    db.delete(share)
+                group.person_id = person.id
         if body.expected is not None:
             rows = recorded_rows(db, profile_id, [group.id]).get(group.id, [])
             total = -sum(row.amount for role, row in rows if role == "purchase")

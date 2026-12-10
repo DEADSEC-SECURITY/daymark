@@ -36,12 +36,16 @@ def collect_debts(db, profile_id):
     rows = []
     for account, item in db.execute(select(Account, BankItem).join(BankItem, Account.item_id == BankItem.id)
                                     .where(Account.profile_id == profile_id, Account.kind.in_(LIABILITY_KINDS))):
+        apr = account.payoff_apr_bps if account.payoff_apr_bps is not None else account.provider_apr_bps
+        minimum = account.payoff_minimum if account.payoff_minimum is not None else account.provider_minimum
         rows.append({"id": account.id, "key": "account/" + account.id, "source": "account",
                      "name": account.nickname or account.name, "subtitle": item.institution,
                      "kind": "Credit card" if is_credit_card(account) else "Loan / line of credit",
                      "currency": account.currency,
                      "balance": account.balance, "principal": max(0, account.balance or 0), "interestDue": 0,
-                     "graceThrough": None, **terms_json(account, account.payoff_apr_bps)})
+                     "graceThrough": None, **terms_json(account, apr), "minimum": minimum,
+                     "manualAprBps": account.payoff_apr_bps, "manualMinimum": account.payoff_minimum,
+                     "providerAprBps": account.provider_apr_bps, "providerMinimum": account.provider_minimum})
     for debt in db.scalars(select(PersonalDebt).where(PersonalDebt.profile_id == profile_id,
                                                        PersonalDebt.direction == "borrowed")):
         totals = calculate(debt)
@@ -78,6 +82,8 @@ def mount_debt_payoff(app, Database, ReadUser, WriteUser):
                                                   Account.kind.in_(LIABILITY_KINDS)))
             if row is None:
                 raise HTTPException(404, "Liability account not found.")
+            if body.minimum is None and body.planned is not None and body.planned < (row.provider_minimum or 0):
+                raise HTTPException(422, "Planned payment must cover the minimum reported by the bank.")
             row.payoff_apr_bps = body.apr_bps
         else:
             row = db.get(PersonalDebt, (profile_id, key))
@@ -91,7 +97,7 @@ def mount_debt_payoff(app, Database, ReadUser, WriteUser):
         require_profile(db, user, profile_id, owner=True)
         rows = [row for row in collect_debts(db, profile_id) if row["currency"] == body.currency]
         debts = [PayoffDebt(row["key"], row["principal"], row["aprBps"],
-                            row["planned"] if row["planned"] is not None else row["minimum"],
+                            max(row["planned"] or 0, row["minimum"] or 0),
                             row["interestDue"], row["source"] == "personal", row["graceThrough"])
                  for row in rows if eligible(row)]
         if not debts:

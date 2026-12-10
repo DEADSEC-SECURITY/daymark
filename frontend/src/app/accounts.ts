@@ -7,6 +7,7 @@ import { CardRewardEditor } from './card-reward-editor';
 import { isCreditCard } from './card-rewards';
 import { Icon } from './icon';
 import { InvestmentActivity } from './investment-activity';
+import type { BankStatus } from './live-api';
 import { accountIcon } from './fixtures';
 import { dateLabel, money, totals, type Account, type AccountSectionKind, type Transaction } from './finance';
 import { ManualAmountEditor, ManualEntry } from './manual-account';
@@ -48,6 +49,11 @@ const accountSections = [
                 · Owed <strong>{{ money(row.cards, false, row.currency) }}</strong></p>
             }
           </header>
+          @if (archivedCount()) {
+            <button class="text-action" type="button" (click)="showArchived.set(!showArchived())">
+              {{ showArchived() ? 'Hide archived accounts' : 'Show archived accounts (' + archivedCount() + ')' }}
+            </button>
+          }
           @for (section of sections(); track section.kind) {
             <section class="account-section" [attr.aria-labelledby]="'account-group-' + section.kind">
               <h3 [id]="'account-group-' + section.kind">{{ section.title }}</h3>
@@ -57,7 +63,7 @@ const accountSections = [
                       [attr.aria-pressed]="account.id === selected()?.id" (click)="selection.set(account.id)">
                     <span class="account-symbol"><svg [lucideIcon]="accountIcon(section.kind)"></svg></span>
                     <span class="account-name"><strong>{{ account.name }}</strong>
-                      <small>{{ account.institution }}@if (account.mask) { · ••{{ account.mask }} }@if (owed(account)) { · owed }</small>
+                      <small>{{ account.institution }}@if (account.mask) { · ••{{ account.mask }} }@if (account.archived) { · Archived }@if (owed(account)) { · owed }</small>
                     </span>
                     <strong class="amount">{{ account.balance === null ? '—' : store.displayMoney(account.balance, account.currency, account.displayValue) }}</strong>
                   </button></li>
@@ -79,7 +85,7 @@ const accountSections = [
                 <li>
                   <div class="connection-head"><strong>{{ item.institution }}</strong>
                     <span class="pill" [class.done]="item.status === 'ready'" [class.notice]="item.status === 'reconnect'">{{
-                      item.status === 'ready' ? 'Synced' : item.status === 'reconnect' ? 'Reconnect required' : item.status === 'retry' ? 'Sync will retry' : 'Sync queued' }}</span>
+                      item.status === 'ready' ? 'Synced' : item.status === 'reconnect' ? 'Reconnect required' : item.status === 'retry' ? 'Sync will retry' : item.status === 'disconnected' ? 'Disconnected' : 'Sync queued' }}</span>
                   </div>
                   <p class="secondary">Last import {{ item.lastImportAt ? timestamp(item.lastImportAt) : 'pending' }} · {{ item.environment === 'ibkr' ? 'Statement date' : 'Bank updated' }}
                     {{ item.sourceUpdatedAt ? (item.environment === 'ibkr' ? dateLabel(item.sourceUpdatedAt.slice(0, 10)) : timestamp(item.sourceUpdatedAt)) : 'unavailable' }}</p>
@@ -87,6 +93,9 @@ const accountSections = [
                     <button type="button" class="button" (click)="shell.openConnection(item)">Update connection</button>
                   } @else if (item.status === 'reconnect' && store.isOwner() && item.environment === store.api.session()?.plaidEnvironment) {
                     <button type="button" class="button" [attr.aria-label]="'Reconnect ' + item.institution" (click)="shell.openConnection(item)">Reconnect</button>
+                  }
+                  @if (store.isOwner() && item.status !== 'disconnected') {
+                    <button type="button" class="text-action danger-action" (click)="disconnecting.set(item)">Disconnect</button>
                   }
                 </li>
               }
@@ -115,6 +124,16 @@ const accountSections = [
         }
       }
     </div>
+    @if (disconnecting(); as item) {
+      <daymark-modal title="Disconnect connection" [context]="item.institution" (dismissed)="!lifecycleBusy() && cancelDisconnect()">
+        <p>Daymark will stop syncing this connection and retain its existing accounts and transactions.</p>
+        @if (lifecycleError()) { <p class="form-error" role="alert">{{ lifecycleError() }}</p> }
+        <div class="modal-actions">
+          <button type="button" class="button" [disabled]="lifecycleBusy()" (click)="cancelDisconnect()">Cancel</button>
+          <button type="button" class="button danger" [disabled]="lifecycleBusy()" (click)="disconnect(item)">Disconnect</button>
+        </div>
+      </daymark-modal>
+    }
     <ng-template #accountMeta>
       @if (selected(); as account) {
         <p class="secondary">{{ account.institution }} @if (isCreditCard(account)) { · Credit card } @if (account.mask) { · ••{{ account.mask }} }</p>
@@ -156,6 +175,15 @@ const accountSections = [
             </div>
           }
         </dl>
+        @if (store.live && store.isOwner()) {
+          <div class="inline-actions">
+            <button type="button" class="text-action" [disabled]="lifecycleBusy()" (click)="archive(account)">
+              {{ account.archived ? 'Restore account' : 'Archive account' }}
+            </button>
+            <small class="secondary">Archiving hides the account from the main list and keeps its history and balance.</small>
+          </div>
+          @if (!disconnecting() && lifecycleError()) { <p class="form-error" role="alert">{{ lifecycleError() }}</p> }
+        }
         @if (store.isOwner() && account.isManual) {
           @for (manual of [account]; track manual.id) {
             <daymark-manual-entry [account]="manual" (saved)="refreshBalanceHistory()" />
@@ -205,7 +233,7 @@ const accountSections = [
       }
     </ng-template>
     @if (amountEdit(); as entry) {
-      <daymark-manual-amount-editor [row]="entry" (closed)="amountEdit.set(null)" (saved)="amountSaved()" />
+      <daymark-manual-amount-editor [row]="entry" (closed)="amountEdit.set(null)" (saved)="amountSaved()" (removed)="amountSaved()" />
     }
   `,
 })
@@ -221,9 +249,15 @@ export default class Accounts {
   readonly selection = signal<string | null>(null);
   private readonly balanceHistory = viewChild(BalanceHistory);
   readonly phoneLayout = viewportMatches('(max-width: 640px)');
+  readonly showArchived = signal(false);
+  readonly archivedCount = computed(() => this.store.profile().accounts.filter(account => account.archived).length);
+  readonly disconnecting = signal<BankStatus | null>(null);
+  readonly lifecycleBusy = signal(false);
+  readonly lifecycleError = signal('');
   readonly sections = computed(() => {
     const accountsByKind = new Map<AccountSectionKind, Account[]>();
     for (const account of this.store.profile().accounts) {
+      if (account.archived && !this.showArchived()) continue;
       const kind = this.sectionKind(account);
       const accounts = accountsByKind.get(kind) ?? [];
       accounts.push(account);
@@ -329,5 +363,36 @@ export default class Accounts {
     try { await this.store.startSync(); this.note.set('Sync requested.'); }
     catch (error) { this.note.set(error instanceof Error ? error.message : 'Unable to start sync.'); }
     finally { this.syncing.set(false); }
+  }
+
+  cancelDisconnect(): void {
+    this.disconnecting.set(null);
+    this.lifecycleError.set('');
+  }
+
+  async disconnect(item: BankStatus): Promise<void> {
+    if (await this.changeLifecycle('DELETE', '/connections/' + encodeURIComponent(item.id))) this.cancelDisconnect();
+  }
+
+  async archive(account: Account): Promise<void> {
+    if (await this.changeLifecycle('PUT', '/accounts/' + encodeURIComponent(account.id) + '/archive',
+      {archived: !account.archived}) && !account.archived && !this.showArchived()) this.selection.set(null);
+  }
+
+  private async changeLifecycle(method: string, path: string, body?: unknown): Promise<boolean> {
+    const profile = this.store.activeId();
+    if (!profile || this.lifecycleBusy() || !this.store.isOwner()) return false;
+    this.lifecycleBusy.set(true);
+    this.lifecycleError.set('');
+    try {
+      await this.store.api.profile(profile, method, path, body);
+      await this.store.refresh();
+      return profile === this.store.activeId();
+    } catch (error) {
+      this.lifecycleError.set(error instanceof Error ? error.message : 'Unable to update this account.');
+      return false;
+    } finally {
+      this.lifecycleBusy.set(false);
+    }
   }
 }

@@ -112,7 +112,7 @@ def mount_planning_routes(app, Database, ReadUser, WriteUser):
 
     @app.put(prefix + "/budgets/{category_id}", status_code=204)
     def save_budget(profile_id: str, category_id: str, body: BudgetInput, db: Database, user: WriteUser):
-        require_profile(db, user, profile_id, owner=True, lock=True)
+        require_profile(db, user, profile_id, editor=True, lock=True)
         first = month_start(body.month)
         fields = (profile_id, category_id, first, body.currency)
         previous = db.get(BudgetLimit, fields)
@@ -133,7 +133,7 @@ def mount_planning_routes(app, Database, ReadUser, WriteUser):
 
     @app.put(prefix + "/budget-contributions/{goal_id}", status_code=204)
     def save_contribution(profile_id: str, goal_id: str, body: ContributionInput, db: Database, user: WriteUser):
-        require_profile(db, user, profile_id, owner=True, lock=True)
+        require_profile(db, user, profile_id, editor=True, lock=True)
         if body.repeats and body.planned is None:
             raise HTTPException(422, "Enter an amount to repeat or enter zero to stop a repeating target")
         goal = db.get(Goal, goal_id)

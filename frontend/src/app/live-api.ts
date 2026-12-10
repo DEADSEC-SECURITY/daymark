@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { liveMode } from './environment';
 import type { Account, Category, Rule, Transaction } from './finance';
 
-export interface Person { id: string; name: string; }
+export interface Person { id: string; name: string; canEdit?: boolean; }
 export interface ProfileEntry extends Person { owner: boolean; }
 export interface CurrencyDisplay { currency: string; enabled: boolean; supported: string[]; }
 export interface Session { currencyDisplay?: CurrencyDisplay; user: Person; admin?: boolean; profiles: ProfileEntry[]; csrfToken: string; plaidEnvironment: string; plaidConfigured: boolean; }

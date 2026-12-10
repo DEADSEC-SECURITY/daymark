@@ -33,7 +33,7 @@ export default class Goals {
   private readonly route = inject(ActivatedRoute);
   private readonly params = toSignal(this.route.paramMap, { initialValue: this.route.snapshot.paramMap });
   readonly id = computed(() => this.params().get('goalId') ?? '');
-  readonly resource = new WorkflowResource<Goal[]>(this.store, () => '/goals');
+  readonly resource = new WorkflowResource<Goal[]>(this.store, () => '/goals', this.store.canEdit);
   readonly details = new WorkflowResource<GoalDetail>(this.store, () => '/goals/' + encodeURIComponent(this.id()));
   readonly editor = signal<Goal | null>(null);
   readonly editorError = signal('');

@@ -4,12 +4,12 @@
   display: flex; align-items: center; gap: 7px; width: 100%; min-height: 54px; padding: 7px 8px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel); text-align: start;
 }
-button.profile-button:hover, .profile-button[aria-expanded='true'] { border-color: var(--strong-line); background: #fafbf8; }
+button.profile-button:hover, .profile-button[aria-expanded='true'] { border-color: var(--strong-line); background: light-dark(#fafbf8, #292f2b); }
 .marker {
   flex: 0 0 30px; width: 30px; height: 30px; display: grid; place-items: center;
   border-radius: 50%; background: var(--teal-soft); color: var(--teal-dark); font-size: .76rem; font-weight: 660;
 }
-.marker.shared { background: #eff0ec; color: var(--muted); }
+.marker.shared { background: light-dark(#eff0ec, #2b342e); color: var(--muted); }
 .profile-button .marker { flex-basis: 28px; width: 28px; height: 28px; }
 .identity, .option-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
 .identity strong, .option-copy strong { font-size: .88rem; line-height: 1.22; font-weight: 640; }
@@ -36,7 +36,7 @@ button.profile-button:hover, .profile-button[aria-expanded='true'] { border-colo
   border: 0; border-radius: 7px; background: transparent; text-align: start;
 }
 .profile-option strong { overflow-wrap: anywhere; }
-.profile-option[aria-checked='true'] { background: #f0f5f0; }
-.profile-option:hover { background: #f0f1ed; }
+.profile-option[aria-checked='true'] { background: light-dark(#f0f5f0, #28382f); }
+.profile-option:hover { background: light-dark(#f0f1ed, #2b342e); }
 .profile-option:focus-visible { outline-offset: -2px; }
 .profile-option .check { color: var(--teal-dark); }

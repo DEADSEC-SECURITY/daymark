@@ -6,6 +6,9 @@ from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+PLAID_COUNTRIES = frozenset("US CA GB ES NL FR IE DE IT PL DK NO SE EE LT LV PT BE AT FI".split())
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DAYMARK_", env_file=".env", extra="ignore")
 
@@ -20,7 +23,14 @@ class Settings(BaseSettings):
     plaid_environment: Literal["sandbox", "production"] = "sandbox"
     plaid_client_id: SecretStr | None = None
     plaid_secret: SecretStr | None = None
+    plaid_country_codes: tuple[str, ...] = ("US", "CA")
+    plaid_webhooks: bool = False
+    plaid_liabilities: bool = False
     broker_url: SecretStr | None = None
+    brevo_api_key: SecretStr | None = None
+    brevo_sender_email: str | None = None
+    push_private_key: SecretStr | None = None
+    push_contact_email: str | None = None
     finnhub_api_key: SecretStr | None = None
     receipt_s3_endpoint: str | None = None
     receipt_s3_bucket: str | None = None
@@ -42,6 +52,12 @@ class Settings(BaseSettings):
                     or public.path or public.query or public.fragment or public.username is not None
                     or public.hostname == origin.hostname):
                 raise ValueError("DAYMARK_PUBLIC_ORIGIN must be a separate HTTPS origin without a trailing slash")
+        if not self.plaid_country_codes or set(self.plaid_country_codes) - PLAID_COUNTRIES:
+            raise ValueError("DAYMARK_PLAID_COUNTRY_CODES must contain supported Plaid country codes")
+        if self.plaid_webhooks and not (self.public_origin or self.origin).startswith("https://"):
+            raise ValueError("Plaid webhooks need a public HTTPS origin")
+        if bool(self.push_private_key) != bool(self.push_contact_email):
+            raise ValueError("Set both DAYMARK_PUSH_PRIVATE_KEY and DAYMARK_PUSH_CONTACT_EMAIL to enable push notifications")
         if issuer.scheme != "https" and not (issuer.scheme == "http" and issuer.hostname in {"localhost", "127.0.0.1"}):
             raise ValueError("The OIDC issuer needs HTTPS outside loopback")
         if issuer.username or issuer.query or issuer.fragment:
@@ -63,6 +79,14 @@ class Settings(BaseSettings):
     @property
     def secure_cookie(self):
         return self.origin.startswith("https://")
+
+    @property
+    def notification_email_available(self):
+        return bool(self.broker_url and self.brevo_api_key and self.brevo_sender_email)
+
+    @property
+    def plaid_webhook_url(self):
+        return (self.public_origin or self.origin) + "/api/webhooks/plaid" if self.plaid_webhooks else None
 
     def request_origin(self, host: str) -> str:
         if self.public_origin and host.lower() == urlsplit(self.public_origin).netloc.lower():

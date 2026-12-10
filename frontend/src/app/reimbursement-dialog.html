@@ -31,14 +31,31 @@
     </form>
   </daymark-modal>
 } @else {
-  <daymark-modal title="Reimbursements" context="Money people owe you for things you bought" (dismissed)="!busy() && closed.emit()">
+  <daymark-modal title="Reimbursements" (dismissed)="!busy() && closed.emit()">
     <div class="form-stack">
       <div class="segments reimbursement-tabs" role="group" aria-label="Show reimbursements">
-        <button type="button" [attr.aria-pressed]="!settled()" (click)="settled.set(false)">Open <small>{{ open().length }}</small></button>
-        <button type="button" [attr.aria-pressed]="settled()" (click)="settled.set(true)">Paid back <small>{{ paid().length }}</small></button>
+        <button type="button" [attr.aria-pressed]="tab() === 'open'" (click)="tab.set('open')">Open <small>{{ open().length }}</small></button>
+        <button type="button" [attr.aria-pressed]="tab() === 'paid'" (click)="tab.set('paid')">Paid back <small>{{ paid().length }}</small></button>
+        <button type="button" [attr.aria-pressed]="tab() === 'shared'" (click)="tab.set('shared')">Shared with you</button>
       </div>
+      @if (tab() === 'shared') {
+        <ul class="reimbursement-list">
+          @for (entry of shared.data() ?? []; track entry.id) {
+            <li class="reimbursement-row">
+              <span class="reimbursement-avatar" aria-hidden="true">{{ initials(entry.owner) }}</span>
+              <span class="reimbursement-main"><strong>{{ entry.owner }}</strong>
+                <small>{{ date(entry.createdOn, true) }} · {{ money(entry.expected, false, entry.currency) }} requested</small>
+                <small>{{ money(entry.received, false, entry.currency) }} received</small></span>
+              <span class="reimbursement-amount"><strong>{{ money(entry.remaining, false, entry.currency) }}</strong><small>Still owed</small></span>
+            </li>
+          } @empty {
+            <li class="empty">{{ shared.loading() ? 'Loading shared reimbursements…' : 'No reimbursements have been shared with you.' }}</li>
+          }
+        </ul>
+        @if (shared.error()) { <p class="form-error" role="alert">{{ shared.error() }}</p> }
+      } @else {
       <ul class="reimbursement-list">
-        @for (entry of settled() ? paid() : open(); track entry.id) {
+        @for (entry of tab() === 'paid' ? paid() : open(); track entry.id) {
           <li>
             @if (entry.purchases.length) {
               <button type="button" class="reimbursement-row" [attr.aria-label]="'Open ' + entry.person + '’s reimbursement'"
@@ -61,11 +78,12 @@
           </li>
         } @empty {
           <li class="empty">{{ list.loading() && !list.data() ? 'Loading reimbursements…'
-            : settled() ? 'Nothing has been paid back in full yet.' : 'Nobody owes you for a purchase right now.' }}</li>
+            : tab() === 'paid' ? 'Nothing has been paid back in full yet.' : 'Nobody owes you for a purchase right now.' }}</li>
         }
       </ul>
       @if (list.error() || error()) { <p class="form-error" role="alert">{{ error() || list.error() }}</p> }
       <p class="secondary reimbursement-hint">To start one, open a purchase and choose “Track a reimbursement”, or select several purchases at once.</p>
+      }
       <div class="modal-actions">
         <button type="button" class="button" (click)="closed.emit()">Done</button>
         <button type="button" class="button primary" (click)="selecting.emit()">Select purchases</button>

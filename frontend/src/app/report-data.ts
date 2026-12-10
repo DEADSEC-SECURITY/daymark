@@ -2,7 +2,7 @@ import type { Profile } from './finance';
 import type { BarLayout, ChartType, DrillLink, ReportMode } from './report-chart-data';
 import { dayLabel } from './workflow-tools';
 
-export type ReportGroup = 'category' | 'category_group' | 'account' | 'merchant';
+export type ReportGroup = 'category' | 'category_group' | 'account' | 'merchant' | 'tag';
 
 export interface ReportFilters {
   start: string;
@@ -11,6 +11,7 @@ export interface ReportFilters {
   account_id: string | null;
   category_id: string | null;
   merchant: string;
+  tag?: string;
   group: ReportGroup;
 }
 
@@ -67,7 +68,8 @@ export function sampleReport(profile: Profile, filters: ReportFilters): Report {
   const query = filters.merchant.trim().toLowerCase();
   for (const row of profile.transactions) {
     if (row.pending || (row.currency ?? 'USD') !== filters.currency || row.date < previous.start || row.date > filters.end ||
-      (filters.account_id && row.accountId !== filters.account_id) || !row.merchant.toLowerCase().includes(query)) continue;
+      (filters.account_id && row.accountId !== filters.account_id) || !row.merchant.toLowerCase().includes(query) ||
+      (filters.tag?.trim() && !(row.tags ?? []).some(tag => tag.toLowerCase() === filters.tag?.trim().toLowerCase()))) continue;
     const validSplit = row.splits?.length && row.splits.reduce((sum, part) => sum + part.amount, 0) === row.amount;
     for (const part of validSplit ? row.splits! : [row]) {
       const category = part.categoryId ? categories.get(part.categoryId) : undefined;
@@ -85,7 +87,7 @@ export function sampleReport(profile: Profile, filters: ReportFilters): Report {
         continue;
       }
       const key = {category: part.categoryId, category_group: category?.parentId ?? part.categoryId,
-        account: row.accountId, merchant: row.merchant}[filters.group];
+        account: row.accountId, merchant: row.merchant, tag: row.tags?.[0]?.toLowerCase() ?? null}[filters.group];
       const bucket = rows.get(key) ?? {key, ...empty()};
       const month = row.date.slice(0, 7);
       const monthly = trend.get(month) ?? {month, ...empty(), groups: new Map()};

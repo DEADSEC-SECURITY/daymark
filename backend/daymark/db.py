@@ -45,6 +45,25 @@ class Viewer(Base):
     __tablename__ = "profile_viewers"
     profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    can_edit: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class NotificationPreferences(Base):
+    __tablename__ = "notification_preferences"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    digest_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    alerts_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    last_digest_on: Mapped[DateValue | None] = mapped_column(Date)
+    sent_alerts: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class PushDevice(Base):
+    __tablename__ = "push_devices"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    ciphertext: Mapped[str] = mapped_column(Text)
+    last_digest_on: Mapped[DateValue | None] = mapped_column(Date)
+    sent_alerts: Mapped[list] = mapped_column(JSON, default=list)
 
 
 class BrowserSession(Base):
@@ -115,6 +134,7 @@ class Account(Base):
     provider_id: Mapped[str] = mapped_column(String(180))
     name: Mapped[str] = mapped_column(String(200))
     nickname: Mapped[str | None] = mapped_column(String(120))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     mask: Mapped[str | None] = mapped_column(String(16))
     kind: Mapped[str] = mapped_column(String(40))
     provider_subtype: Mapped[str | None] = mapped_column(String(48))
@@ -122,12 +142,24 @@ class Account(Base):
     currency: Mapped[str] = mapped_column(String(12))
     payoff_apr_bps: Mapped[int | None]
     payoff_minimum: Mapped[int | None] = mapped_column(BigInteger)
+    provider_apr_bps: Mapped[int | None]
+    provider_minimum: Mapped[int | None] = mapped_column(BigInteger)
     payoff_planned: Mapped[int | None] = mapped_column(BigInteger)
     payoff_excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     __table_args__ = (
         ForeignKeyConstraint(["profile_id", "item_id"], ["bank_items.profile_id", "bank_items.id"], ondelete="CASCADE"),
         UniqueConstraint("item_id", "provider_id"),
         UniqueConstraint("profile_id", "id"),
+    )
+
+
+class AccountShare(Base):
+    __tablename__ = "account_shares"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "account_id"], ["accounts.profile_id", "accounts.id"], ondelete="CASCADE"),
     )
 
 
@@ -451,6 +483,17 @@ class ReimbursementTransaction(Base):
     )
 
 
+class ReimbursementShare(Base):
+    __tablename__ = "reimbursement_shares"
+    profile_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    reimbursement_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    __table_args__ = (
+        ForeignKeyConstraint(["profile_id", "reimbursement_id"], ["reimbursements.profile_id", "reimbursements.id"],
+                             ondelete="CASCADE"),
+    )
+
+
 class ReimbursementDismissal(Base):
     """An incoming payment the owner said is not the repayment for this reimbursement."""
     __tablename__ = "reimbursement_dismissals"
@@ -545,6 +588,7 @@ class Warranty(Base):
     term_length: Mapped[int | None]
     term_unit: Mapped[str | None] = mapped_column(String(5))
     expires_on: Mapped[DateValue | None] = mapped_column(Date)
+    return_by: Mapped[DateValue | None] = mapped_column(Date)
     # Where a claim on this warranty stands. "none" means no claim has been made.
     claim_status: Mapped[str] = mapped_column(String(24), default="none", server_default="none")
     claim_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

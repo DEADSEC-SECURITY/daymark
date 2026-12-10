@@ -32,6 +32,7 @@ class WarrantyInput(BaseModel):
     serial_number: str = Field(default="", max_length=80)
     retailer: str = Field(default="", max_length=120)
     purchased_on: date
+    return_by: date | None = None
     price: int | None = Field(default=None, strict=True, ge=0, le=MAX_PRICE)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     # Leave both term fields empty for a lifetime warranty.
@@ -91,6 +92,7 @@ def mount_warranties(app, Database, ReadUser, WriteUser, factory, storage):
             "serialNumber": row.serial_number, "claimStatus": row.claim_status, "claimUpdatedAt": claim_time(row),
             "retailer": row.retailer, "purchasedOn": row.purchased_on, "price": row.price, "currency": row.currency,
             "termLength": row.term_length, "termUnit": row.term_unit, "expiresOn": row.expires_on,
+            "returnBy": row.return_by,
             "transaction": transactions.get(row.transaction_id),
             "photo": next((entry.id for entry in row.files if entry.kind == "photo"), None),
             "documents": [{"id": entry.id, "name": entry.name, "contentType": entry.content_type}
@@ -117,6 +119,9 @@ def mount_warranties(app, Database, ReadUser, WriteUser, factory, storage):
             raise HTTPException(404, "Transaction not found.")
         key = (profile_id, str(warranty_id))
         row = db.get(Warranty, key)
+        return_by = body.return_by if "return_by" in body.model_fields_set else (row.return_by if row else None)
+        if return_by and (return_by < body.purchased_on or return_by.year > 2200):
+            raise HTTPException(422, "Choose a return deadline on or after the purchase date.")
         if row is None:
             count = db.scalar(select(func.count()).select_from(Warranty).where(Warranty.profile_id == profile_id))
             if count >= MAX_WARRANTIES:
@@ -129,6 +134,7 @@ def mount_warranties(app, Database, ReadUser, WriteUser, factory, storage):
         row.price, row.currency = body.price, body.currency
         row.term_length, row.term_unit = body.term_length, body.term_unit
         row.expires_on = warranty_end(body.purchased_on, body.term_length, body.term_unit)
+        row.return_by = return_by
         row.transaction_id = body.transaction_id
         db.commit()
 

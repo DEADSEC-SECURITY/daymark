@@ -50,12 +50,12 @@
 .warranty-edit { gap: 7px; min-height: 40px; margin-inline-end: 4px; padding-inline: 12px; font-size: .88rem; }
 .warranty-edit svg { width: 16px; height: 16px; }
 .warranty-photo { display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 10px;
-  background: linear-gradient(150deg, #e9efe9, #d3e0d7); color: var(--teal-dark); }
+  background: linear-gradient(150deg, light-dark(#e9efe9, #303a33), light-dark(#d3e0d7, #405b4d)); color: var(--teal-dark); }
 .warranty-photo a { display: block; inline-size: 100%; block-size: 100%; }
 .warranty-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .warranty-photo svg { width: 56px; height: 56px; }
 .warranty-drop { display: grid; justify-items: center; align-content: center; gap: 4px; inline-size: 100%; min-block-size: 150px;
-  border: 1px dashed var(--strong-line); border-radius: 10px; background: #fafaf7; color: var(--muted); }
+  border: 1px dashed var(--strong-line); border-radius: 10px; background: light-dark(#fafaf7, #292f2b); color: var(--muted); }
 .warranty-drop:hover { border-color: var(--teal); }
 .warranty-drop svg { width: 24px; height: 24px; }
 .warranty-drop strong { color: var(--ink); font-weight: 600; }
@@ -70,7 +70,7 @@
 .warranty-facts dd { display: flex; align-items: center; gap: 2px; min-width: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 .warranty-facts .icon-button { flex: none; min-inline-size: 40px; min-block-size: 40px; margin-inline-end: -10px; color: var(--muted); }
 .warranty-facts .icon-button svg { width: 16px; height: 16px; }
-.warranty-cover { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #f3f8f4;
+.warranty-cover { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: light-dark(#f3f8f4, #28382f);
   font-variant-numeric: tabular-nums; }
 .warranty-cover.ending { border-color: var(--amber-line); background: var(--amber-soft); color: var(--amber-ink); }
 .warranty-cover.expired { background: var(--background); }
@@ -78,12 +78,12 @@
 .warranty-cover-head strong { font-size: clamp(1.4rem, 2.4vw, 1.7rem); font-weight: 710; letter-spacing: -.035em; line-height: 1.15; }
 .warranty-cover .pill { border-color: transparent; background: var(--panel); color: inherit; }
 .warranty-cover.ending .pill { color: var(--amber-ink); }
-.warranty-cover.ending .meter { background: #ead9b0; }
+.warranty-cover.ending .meter { background: light-dark(#ead9b0, #685431); }
 .warranty-cover p { font-size: .85rem; }
 .warranty-block { display: grid; gap: 8px; min-width: 0; }
 .warranty-link { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 12px; border: 1px solid var(--line);
   border-radius: 10px; font-variant-numeric: tabular-nums; }
-a.warranty-link:hover { border-color: var(--strong-line); background: #fcfcfa; }
+a.warranty-link:hover { border-color: var(--strong-line); background: light-dark(#fcfcfa, #292f2b); }
 .warranty-link .account-name { flex: 1 1 auto; font-weight: 400; }
 .warranty-link .account-name small { color: var(--muted); font-size: .83rem; }
 .warranty-link-amount { flex: none; font-weight: 620; }
@@ -100,7 +100,7 @@ a.warranty-link:hover { border-color: var(--strong-line); background: #fcfcfa; }
   border: 1px solid var(--line); border-radius: 8px; background: var(--background); color: var(--muted); }
 .warranty-file .page img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .warranty-file .page svg { width: 24px; height: 24px; }
-.warranty-file.add .page { border-style: dashed; border-color: var(--strong-line); background: #fafaf7; }
+.warranty-file.add .page { border-style: dashed; border-color: var(--strong-line); background: light-dark(#fafaf7, #292f2b); }
 .warranty-file.add:hover .page { border-color: var(--teal); }
 .warranty-file-remove { position: absolute; inset: 4px 4px auto auto; min-inline-size: 28px; min-block-size: 28px; border-radius: 50%;
   background: var(--panel); color: var(--muted); box-shadow: 0 1px 3px #19252033; }
@@ -108,14 +108,14 @@ a.warranty-link:hover { border-color: var(--strong-line); background: #fcfcfa; }
 .warranty-file-remove svg { width: 14px; height: 14px; }
 .warranty-file-confirm { display: grid; justify-items: center; }
 .warranty-file-confirm .text-action { min-height: 32px; font-size: .8rem; }
-.modal-footer.removing { background: #fbeeeb; color: #7c2a1f; }
+.modal-footer.removing { background: light-dark(#fbeeeb, #3e2724); color: light-dark(#7c2a1f, #f4b3a8); }
 .warranty-remove { justify-content: space-between; }
 .warranty-remove small { color: inherit; }
 .warranty-pick { max-block-size: min(46dvh, 340px); overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; font-variant-numeric: tabular-nums; }
 .warranty-pick label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 60px;
   padding: 6px 14px; border-top: 1px solid var(--line); font-size: .93rem; font-weight: 400; cursor: pointer; }
 .warranty-pick label:first-child { border-top: 0; }
-.warranty-pick label.chosen { background: #f3f8f4; }
+.warranty-pick label.chosen { background: light-dark(#f3f8f4, #28382f); }
 .warranty-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--teal); }
 .warranty-pick .account-name { font-weight: 400; }
 .warranty-pick .account-name small { color: var(--muted); font-size: .83rem; }
@@ -163,7 +163,7 @@ a.warranty-link:hover { border-color: var(--strong-line); background: #fcfcfa; }
 .claim-dot svg { width: 14px; height: 14px; }
 .claim-step:where(:not(:disabled)):hover .claim-dot { border-color: var(--teal); }
 .claim-step[aria-pressed="true"] .claim-dot { border-color: var(--teal); color: var(--teal-dark); box-shadow: 0 0 0 3px #17604b29; }
-.reached .claim-dot, .reached .claim-step[aria-pressed="true"] .claim-dot { border-color: var(--teal); background: var(--teal); color: white; }
+.reached .claim-dot, .reached .claim-step[aria-pressed="true"] .claim-dot { border-color: var(--primary-fill); background: var(--primary-fill); color: white; }
 /* A notch joining the choices to the step they belong to. */
 .claim-path > li.choosing::after { content: ''; position: absolute; inset-block-end: -18px; inset-inline-start: calc(50% - 6px);
   inline-size: 11px; block-size: 11px; rotate: 45deg; border: 1px solid var(--line); border-block-end: 0; border-inline-end: 0;

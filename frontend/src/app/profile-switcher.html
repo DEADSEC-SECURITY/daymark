@@ -3,13 +3,13 @@
     <span class="marker" [class.shared]="!profile.owner" aria-hidden="true">{{ initials(profile.name) }}</span>
     <span class="identity">
       <strong>{{ profile.name }}</strong>
-      <small>{{ profile.owner ? 'Personal profile' : 'Shared · View only' }}</small>
+      <small>{{ profile.owner ? 'Personal profile' : profile.canEdit ? 'Household editor' : 'Shared · View only' }}</small>
     </span>
   </ng-template>
   @if (profiles().length > 1) {
     <button #trigger type="button" class="profile-button" [attr.popovertarget]="menuId()"
       aria-haspopup="menu" [attr.aria-expanded]="expanded()" [attr.aria-controls]="menuId()"
-      [attr.aria-label]="'Finance profile: ' + profile.name + (profile.owner ? ', personal profile' : ', shared, view only')"
+      [attr.aria-label]="'Finance profile: ' + profile.name + (profile.owner ? ', personal profile' : profile.canEdit ? ', household editor' : ', shared, view only')"
       (keydown)="triggerKey($event)">
       <ng-container [ngTemplateOutlet]="identity" />
       <svg class="chevron" lucideIcon="chevron-down" aria-hidden="true"></svg>
@@ -23,7 +23,7 @@
           <span class="marker" [class.shared]="!choice.owner" aria-hidden="true">{{ initials(choice.name) }}</span>
           <span class="option-copy">
             <strong>{{ choice.name }}</strong>
-            <small>{{ choice.owner ? 'Personal profile' : 'Shared · View only' }}</small>
+            <small>{{ choice.owner ? 'Personal profile' : choice.canEdit ? 'Household editor' : 'Shared · View only' }}</small>
           </span>
           @if (choice.id === activeId()) { <svg class="check" lucideIcon="check" aria-hidden="true"></svg> }
         </button>

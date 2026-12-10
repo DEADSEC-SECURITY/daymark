@@ -125,17 +125,17 @@ def mount_goals_routes(app, Database, ReadUser, WriteUser):
 
     @app.post(prefix, status_code=201)
     def create(profile_id: str, body: GoalInput, db: Database, user: WriteUser):
-        lock_owned_profile(db, user, profile_id)
+        lock_owned_profile(db, user, profile_id, allow_editor=True)
         return save(profile_id, body, db)
 
     @app.put(prefix + "/{goal_id}")
     def update(profile_id: str, goal_id: str, body: GoalInput, db: Database, user: WriteUser):
-        lock_owned_profile(db, user, profile_id)
+        lock_owned_profile(db, user, profile_id, allow_editor=True)
         return save(profile_id, body, db, goal_id)
 
     @app.delete(prefix + "/{goal_id}", status_code=204)
     def delete(profile_id: str, goal_id: str, db: Database, user: WriteUser):
-        lock_owned_profile(db, user, profile_id)
+        lock_owned_profile(db, user, profile_id, allow_editor=True)
         row = db.get(Goal, goal_id)
         if row and row.profile_id == profile_id:
             db.delete(row)

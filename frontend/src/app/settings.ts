@@ -3,12 +3,20 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { PreviewStore } from './preview-store';
 import { PageTitle } from './ui';
 import { FormSelect } from './form-select';
+import { Appearance } from './appearance';
 
 @Component({
   selector: 'daymark-settings',
   imports: [PageTitle, FormSelect, RouterLink, RouterLinkActive, RouterOutlet],
   template: `
     <daymark-page-title title="Settings" [context]="store.profile().name + ' · Finance profile'">
+      <label class="workflow-field settings-currency">Appearance
+        <daymark-select><select #theme [value]="appearance.theme()" (change)="appearance.setTheme(theme.value)">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select></daymark-select>
+      </label>
       @if (store.currencyDisplay(); as display) {
         <label class="workflow-field settings-currency">
           <span id="primary-currency-label">Primary currency</span>
@@ -38,8 +46,10 @@ import { FormSelect } from './form-select';
 })
 export default class Settings {
   readonly store = inject(PreviewStore);
+  readonly appearance = inject(Appearance);
   readonly sections = [
     {path: 'categories', label: 'Categories'}, {path: 'data', label: 'Data'},
+    {path: 'notifications', label: 'Notifications'},
     {path: 'api', label: 'API'}, {path: 'mcp', label: 'MCP'},
   ];
 }

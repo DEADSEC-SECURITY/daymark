@@ -1,0 +1,57 @@
+x-daymark-backend: &daymark-backend
+  image: daymark-backend:local
+  build:
+    context: .
+    target: backend
+  env_file: backend/.env
+  environment:
+    DAYMARK_DATABASE_URL: postgresql+psycopg://daymark:${DAYMARK_POSTGRES_PASSWORD:?Set DAYMARK_POSTGRES_PASSWORD}@postgres:5432/daymark
+    DAYMARK_BROKER_URL: redis://redis:6379/0
+
+services:
+  migrate:
+    <<: *daymark-backend
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    <<: *daymark-backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  worker:
+    <<: *daymark-backend
+    restart: unless-stopped
+    command: ["celery", "-A", "daymark.worker:celery", "worker", "--loglevel=INFO"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+  scheduler:
+    <<: *daymark-backend
+    restart: unless-stopped
+    command: ["celery", "-A", "daymark.worker:celery", "beat", "--loglevel=INFO", "--schedule=/tmp/daymark-beat"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+  web:
+    image: daymark-frontend:local
+    build:
+      context: .
+      target: frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4200:8080"

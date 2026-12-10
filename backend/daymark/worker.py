@@ -6,7 +6,9 @@ from .db import BankItem, BrowserSession, LinkSession, now, session_factory
 from .ibkr import IBKR_SOURCE, sync_connection
 from .manual_holdings import refresh_scheduled_quotes
 from .market_credentials import finnhub_key
+from .notifications import deliver_notifications
 from .plaid import Plaid
+from .push import deliver_push
 from .receipt_storage import ReceiptStorage, clean_receipt_objects
 
 settings = get_settings()
@@ -21,6 +23,7 @@ celery.conf.update(
     beat_schedule={
         "daymark-due-items": {"task": "daymark.sweep", "schedule": 900.0},
         "daymark-market-quotes": {"task": "daymark.refresh_market_quotes", "schedule": 14400.0},
+        "daymark-notifications": {"task": "daymark.deliver_notifications", "schedule": 3600.0},
     },
 )
 
@@ -38,12 +41,18 @@ def refresh_market_quotes():
         refresh_scheduled_quotes(factory, key)
 
 
+@celery.task(name="daymark.deliver_notifications")
+def notify():
+    deliver_notifications(factory, settings)
+    deliver_push(factory, settings)
+
+
 @celery.task(name="daymark.sweep")
 def sweep():
     with factory.begin() as db:
         ids = list(db.scalars(select(BankItem.id).where(
             BankItem.environment.in_((settings.plaid_environment, IBKR_SOURCE)), BankItem.next_sync_at <= now(),
-            BankItem.status != "reconnect",
+            BankItem.status.not_in(("reconnect", "disconnected")),
         ).order_by(BankItem.next_sync_at).limit(200)))
         db.execute(delete(BrowserSession).where(BrowserSession.expires_at <= now()))
         db.execute(delete(LinkSession).where(LinkSession.expires_at <= now()))

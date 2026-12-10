@@ -214,10 +214,19 @@ export class ManualEntry {
           <input #amount type="text" inputmode="decimal" maxlength="11" [value]="initialAmount()" required autofocus>
         </label>
         <p class="secondary">This updates the account balance from the transaction date onward.</p>
+        @if (confirmRemove()) {
+          <p role="alert">Delete this transaction and reverse its effect on the account balance?</p>
+        }
         @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
         <div class="modal-actions">
-          <button type="button" class="button" [disabled]="saving()" (click)="closed.emit()">Cancel</button>
-          <button type="submit" class="button primary" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save amount' }}</button>
+          @if (confirmRemove()) {
+            <button type="button" class="button" [disabled]="saving()" (click)="confirmRemove.set(false)">Keep transaction</button>
+            <button type="button" class="button danger" [disabled]="saving()" (click)="remove()">Delete transaction</button>
+          } @else {
+            <button type="button" class="text-action danger-action" [disabled]="saving()" (click)="confirmRemove.set(true)">Delete transaction</button>
+            <button type="button" class="button" [disabled]="saving()" (click)="closed.emit()">Cancel</button>
+            <button type="submit" class="button primary" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save amount' }}</button>
+          }
         </div>
       </form>
     </daymark-modal>
@@ -232,11 +241,13 @@ export class ManualAmountEditor {
   readonly error = signal('');
   readonly closed = output<void>();
   readonly saved = output<Omit<Transaction, 'icon'>>();
+  readonly removed = output<void>();
+  readonly confirmRemove = signal(false);
 
   async save(value: string): Promise<void> {
     const profile = this.store.activeId();
     const row = this.row();
-    if (this.saving() || !profile || !this.store.isOwner() || !row.canEditAmount) return;
+    if (this.confirmRemove() || this.saving() || !profile || !this.store.isOwner() || !row.canEditAmount) return;
     this.error.set('');
     this.saving.set(true);
     try {
@@ -245,6 +256,23 @@ export class ManualAmountEditor {
       const path = '/accounts/' + encodeURIComponent(row.accountId) + '/manual-entries/' + encodeURIComponent(row.id);
       const response = await this.store.api.profile<{transaction: Omit<Transaction, 'icon'>}>(profile, 'PATCH', path, {amount});
       if (profile === this.store.activeId()) this.saved.emit(response.transaction);
+    } catch (error) {
+      this.error.set(errorText(error));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  async remove(): Promise<void> {
+    const profile = this.store.activeId();
+    const row = this.row();
+    if (!this.confirmRemove() || this.saving() || !profile || !this.store.isOwner() || !row.canEditAmount) return;
+    this.error.set('');
+    this.saving.set(true);
+    try {
+      const path = '/accounts/' + encodeURIComponent(row.accountId) + '/manual-entries/' + encodeURIComponent(row.id);
+      await this.store.api.profile(profile, 'DELETE', path);
+      if (profile === this.store.activeId()) this.removed.emit();
     } catch (error) {
       this.error.set(errorText(error));
     } finally {

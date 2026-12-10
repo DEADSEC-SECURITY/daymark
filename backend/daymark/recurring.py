@@ -7,9 +7,9 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from .db import RecurringSeries, Transaction, now
+from .db import Account, RecurringSeries, Transaction, now
 from .ledger import normalize
 from .security import require_profile
 
@@ -22,6 +22,7 @@ PERIODS = {
 }
 DAY_STEPS = {"weekly": 7, "biweekly": 14}
 MONTH_STEPS = {"monthly": 1, "quarterly": 3, "annual": 12}
+ANNUAL_COUNTS = {"weekly": 52, "biweekly": 26, "monthly": 12, "quarterly": 4, "annual": 1}
 
 
 class ScheduleInput(BaseModel):
@@ -104,7 +105,8 @@ def detect(db, profile_id, today):
 
 def schedule_json(row):
     return {"id": row.id, "name": row.name, "currency": row.currency, "amount": row.amount, "cadence": row.cadence,
-            "anchor": row.anchor, "status": row.status, "detected": bool(row.detection_key)}
+            "anchor": row.anchor, "status": row.status, "detected": bool(row.detection_key),
+            "annual_amount": row.amount * ANNUAL_COUNTS[row.cadence]}
 
 
 def upcoming(rows, start, end):
@@ -118,6 +120,92 @@ def upcoming(rows, start, end):
 def list_series(db, profile_id):
     return list(db.scalars(select(RecurringSeries).where(RecurringSeries.profile_id == profile_id)
                            .order_by(RecurringSeries.name, RecurringSeries.id)))
+
+
+def match_payments(db, profile_id, rows, start, end, today):
+    detection_keys = {row.id: row.detection_key for row in rows}
+    events = upcoming(rows, start, end)
+    if not events:
+        return events
+    window = max(tolerance for _, tolerance, _ in PERIODS.values())
+    payments_by_currency = defaultdict(list)
+    for payment in db.execute(select(
+        Transaction.id, Transaction.account_id, Transaction.currency, Transaction.merchant,
+        Transaction.merchant_override, Transaction.date, Transaction.amount,
+    ).where(
+        Transaction.profile_id == profile_id, Transaction.pending.is_(False), Transaction.transfer.is_(False),
+        Transaction.amount != 0, Transaction.date.between(start - timedelta(days=window),
+                                                         min(end + timedelta(days=window), today)),
+    )):
+        payments_by_currency[payment.currency].append(payment)
+
+    candidates = []
+    for event in events:
+        _, tolerance, _ = PERIODS[event["cadence"]]
+        due = event["date"]
+        event["payment_status"] = ("missed" if (today - due).days > tolerance else
+                                   "awaiting" if due <= today else "upcoming")
+        event["payment"] = None
+        if (due - today).days > tolerance:
+            candidates.append([])
+            continue
+        sign = "+" if event["amount"] > 0 else "-"
+        name = normalize(event["name"])
+        fingerprint = detection_keys[event["id"]]
+        options = []
+        for payment in payments_by_currency[event["currency"]]:
+            if (payment.amount > 0) != (sign == "+") or abs((payment.date - due).days) > tolerance:
+                continue
+            merchant = normalize(payment.merchant)
+            if fingerprint:
+                key = (payment.account_id, payment.currency, merchant, sign)
+                if sha256("\x00".join(key).encode()).hexdigest() != fingerprint:
+                    continue
+            elif name not in {merchant, normalize(payment.merchant_override or "")}:
+                continue
+            # Allow price changes while avoiding matches to unrelated purchases at the same merchant.
+            if abs(payment.amount - event["amount"]) <= max(150, abs(event["amount"]) // 2):
+                options.append(payment)
+        candidates.append(options)
+
+    uses = defaultdict(int)
+    for options in candidates:
+        for payment in options:
+            uses[payment.id] += 1
+    for event, options in zip(events, candidates):
+        if len(options) == 1 and uses[options[0].id] == 1:
+            payment = options[0]
+            event["payment_status"] = "paid"
+            event["payment"] = {"id": payment.id, "date": payment.date, "amount": payment.amount,
+                                "price_changed": payment.amount != event["amount"]}
+        elif options:
+            event["payment_status"] = "ambiguous"
+    return events
+
+
+def forecast(db, profile_id, rows, today):
+    end = today + timedelta(days=30)
+    balances = db.execute(select(Account.currency, func.sum(Account.balance)).where(
+        Account.profile_id == profile_id, Account.archived_at.is_(None), Account.balance.is_not(None),
+        Account.kind.in_(("checking", "savings")),
+    ).group_by(Account.currency))
+    events = match_payments(db, profile_id, rows, today, end, today)
+    changes = defaultdict(int)
+    for event in events:
+        if event["payment_status"] in {"upcoming", "awaiting"}:
+            changes[event["currency"], event["date"]] += event["amount"]
+    result = []
+    for currency, starting in balances:
+        balance = low = starting
+        low_on = today
+        for step in range(31):
+            day = today + timedelta(days=step)
+            balance += changes[currency, day]
+            if balance < low:
+                low, low_on = balance, day
+        result.append({"currency": currency, "starting": starting, "ending": balance,
+                       "lowest": low, "lowest_on": low_on, "ends_on": end})
+    return sorted(result, key=lambda row: row["currency"])
 
 
 def mount_recurring_routes(app, Database, ReadUser, WriteUser):
@@ -135,7 +223,8 @@ def mount_recurring_routes(app, Database, ReadUser, WriteUser):
         suggestions = (item for key, item in detect(db, profile_id, today).items()
                        if key not in known) if profile.owner_id == user.id else ()
         return {"series": [schedule_json(row) for row in rows if row.status != "dismissed"],
-                "events": upcoming(rows, start, end),
+                "events": match_payments(db, profile_id, rows, start, end, today),
+                "forecast": forecast(db, profile_id, rows, today),
                 "suggestions": sorted(suggestions, key=lambda item: (item["anchor"], item["name"]))}
 
     @app.post(prefix + "/detect", status_code=204)

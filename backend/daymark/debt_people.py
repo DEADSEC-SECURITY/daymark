@@ -64,8 +64,13 @@ def mount_debt_people(app, Database, ReadUser, WriteUser):
                                                          DebtPerson.user_id == linked)):
                     raise HTTPException(409, "That Daymark account is already linked to a person.")
             if person.user_id and person.user_id != linked:
+                from .db import Reimbursement, ReimbursementShare
                 debts = select(PersonalDebt.id).where(PersonalDebt.profile_id == profile_id, PersonalDebt.person_id == key)
                 db.execute(delete(DebtShare).where(DebtShare.profile_id == profile_id, DebtShare.debt_id.in_(debts)))
+                reimbursements = select(Reimbursement.id).where(Reimbursement.profile_id == profile_id,
+                                                                 Reimbursement.person_id == key)
+                db.execute(delete(ReimbursementShare).where(ReimbursementShare.profile_id == profile_id,
+                                                            ReimbursementShare.reimbursement_id.in_(reimbursements)))
             person.user_id = linked
         person.name, person.normalized = body.name.strip(), normalized
         db.add(person)

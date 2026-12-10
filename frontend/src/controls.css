@@ -3,8 +3,8 @@
   --control-radius: 8px;
   --button-height: 40px;
   --icon-button-size: 34px;
-  --control-hover: #efedeb;
-  --control-danger: #a23a2d;
+  --control-hover: light-dark(#efedeb, #2b342e);
+  --control-danger: light-dark(#a23a2d, #f4a292);
 }
 
 :where(button, input, select, textarea) { font: inherit; color: inherit; }
@@ -64,16 +64,16 @@ input:is([type="date"], [type="month"]):not(:disabled):not([readonly])::-webkit-
 }
 
 .button.primary {
-  --action-background: var(--teal);
-  --action-border: var(--teal);
+  --action-background: var(--primary-fill);
+  --action-border: var(--primary-fill);
   --action-text: white;
-  --action-hover: var(--teal-dark);
+  --action-hover: var(--primary-hover);
 }
 
 .button.soft-primary {
   --action-background: var(--teal-soft);
   --action-border: var(--teal-soft);
-  --action-hover: #d0e8e1;
+  --action-hover: light-dark(#d0e8e1, #364f42);
 }
 
 .button.danger {
