@@ -68,7 +68,9 @@ def saved_smtp(db, settings):
 
 
 def save_smtp(db, settings, config):
-    ciphertext = cipher(settings).encrypt(json.dumps(asdict(config)).encode()).decode()
+    values = asdict(config)
+    values.pop("ca_bundle")
+    ciphertext = cipher(settings).encrypt(json.dumps(values).encode()).decode()
     stored = db.get(InstanceSecret, SMTP_CONFIG)
     if stored is None:
         db.add(InstanceSecret(name=SMTP_CONFIG, ciphertext=ciphertext))
