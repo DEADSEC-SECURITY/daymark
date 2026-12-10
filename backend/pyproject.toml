@@ -21,7 +21,7 @@ dependencies = [
   "py-vapid>=1.9,<2",
   "pywebpush>=2.5,<3",
   "requests>=2.32,<3",
-  "sqlalchemy>=2.0,<2.1",
+  "sqlalchemy>=2.0,<2.2",
   "uvicorn>=0.34,<1",
 ]
 
