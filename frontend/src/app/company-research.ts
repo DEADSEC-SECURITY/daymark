@@ -1,7 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { dateLabel, formatPrice } from './finance';
 import { Holding, HoldingFacts } from './holding-facts';
 import { NetWorthChart } from './net-worth-chart';
@@ -69,11 +69,17 @@ const decimal = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
 export default class CompanyResearch {
   readonly store = inject(PreviewStore);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly params = toSignal(this.route.paramMap, {requireSync: true});
   private readonly query = toSignal(this.route.queryParamMap, {requireSync: true});
   readonly symbol = computed(() => (this.params().get('symbol') ?? '').toUpperCase());
   readonly currency = computed(() => (this.query().get('currency') ?? 'USD').toUpperCase());
   readonly account = computed(() => this.query().get('account'));
+  readonly sectionPath = computed(() => this.router.serializeUrl(this.router.createUrlTree(
+    ['/investments/company', this.params().get('symbol')], {queryParams: Object.fromEntries(
+      this.query().keys.map(key => [key, this.query().getAll(key)]),
+    )},
+  )));
   readonly valid = computed(() => /^[A-Z0-9][A-Z0-9.\-]{0,23}$/.test(this.symbol()) && /^[A-Z]{3}$/.test(this.currency()));
   readonly research = new WorkflowResource<Research>(this.store, () =>
     '/investments/research?' + new URLSearchParams({symbol: this.symbol(), currency: this.currency()}));

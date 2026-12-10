@@ -25,11 +25,11 @@
 } @else if (data(); as result) {
   @if (result.profile; as company) {
     <nav class="section-links" aria-label="Company research sections">
-      <a href="#company-overview">Overview</a>
-      <a href="#company-financials">Financials</a>
-      <a href="#company-earnings">Earnings</a>
-      <a href="#company-news">News</a>
-      @if (positions().length) { <a href="#company-positions">Your positions</a> }
+      <a [href]="sectionPath() + '#company-overview'">Overview</a>
+      <a [href]="sectionPath() + '#company-financials'">Financials</a>
+      <a [href]="sectionPath() + '#company-earnings'">Earnings</a>
+      <a [href]="sectionPath() + '#company-news'">News</a>
+      @if (positions().length) { <a [href]="sectionPath() + '#company-positions'">Your positions</a> }
     </nav>
     <div class="company-source secondary">
       <span>Finnhub · {{ result.stale ? 'Saved data from' : 'Updated' }} {{ result.updatedAt | date:'medium' }}</span>
