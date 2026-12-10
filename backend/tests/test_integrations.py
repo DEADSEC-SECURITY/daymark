@@ -3254,15 +3254,17 @@ def test_george_v_presets_are_searchable_and_valuable_without_the_dealer_catalog
     monkeypatch.setattr(coin_prices, "coin_catalog", offline)
     matches = coin_prices.find_coins("George five gold coins")
     assert [coin["name"] for coin in matches] == ["George V Full Sovereign", "George V Half-Sovereign"]
+    assert coin_prices.find_coins("George V United Kingdom one pound coins") == matches[:1]
+    assert coin_prices.find_coins("George V UK £1") == matches[:1]
     assert coin_prices.find_coins("George V half") == matches[1:]
-    assert Decimal(matches[0]["fineOunces"]).quantize(Decimal("0.00001")) == Decimal("0.23518")
-    assert Decimal(matches[1]["fineOunces"]).quantize(Decimal("0.00001")) == Decimal("0.11759")
+    assert Decimal(matches[0]["fineOunces"]).quantize(Decimal("0.00001")) == Decimal("0.23542")
+    assert Decimal(matches[1]["fineOunces"]).quantize(Decimal("0.00001")) == Decimal("0.11771")
     selection = manual_holdings.CoinInput(catalog_slug=matches[0]["slug"])
     saved = manual_holdings.coin_details(selection, {})
     assert saved["source"] == "royal-mint"
     assert manual_holdings.coin_details(selection, saved) == saved
     valued = manual_holdings.value_coin({"coin": saved, "quantity": "2", "costBasis": None}, (Decimal(2000), now()))
-    assert valued["marketValue"] == "940.73"
+    assert valued["marketValue"] == "941.68"
 
 
 @pytest.mark.asyncio
