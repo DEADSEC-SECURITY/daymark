@@ -163,7 +163,7 @@ a.warranty-link:hover { border-color: var(--strong-line); background: light-dark
 .claim-dot svg { width: 14px; height: 14px; }
 .claim-step:where(:not(:disabled)):hover .claim-dot { border-color: var(--teal); }
 .claim-step[aria-pressed="true"] .claim-dot { border-color: var(--teal); color: var(--teal-dark); box-shadow: 0 0 0 3px #17604b29; }
-.reached .claim-dot, .reached .claim-step[aria-pressed="true"] .claim-dot { border-color: var(--primary-fill); background: var(--primary-fill); color: white; }
+.reached .claim-dot, .reached .claim-step[aria-pressed="true"] .claim-dot { border-color: var(--primary-fill); background: var(--primary-fill); color: var(--on-primary, white); }
 /* A notch joining the choices to the step they belong to. */
 .claim-path > li.choosing::after { content: ''; position: absolute; inset-block-end: -18px; inset-inline-start: calc(50% - 6px);
   inline-size: 11px; block-size: 11px; rotate: 45deg; border: 1px solid var(--line); border-block-end: 0; border-inline-end: 0;
