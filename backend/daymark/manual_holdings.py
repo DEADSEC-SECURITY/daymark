@@ -1,6 +1,6 @@
 """Manual investment positions using the same valuation snapshots as connected portfolios."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
 from uuid import UUID
@@ -9,6 +9,8 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, select
 
+from .coin_prices import (COIN_SLUG, CoinPricesUnavailable, coin_catalog, dealer_offers, find_coins,
+                          fine_ounces, metal_quotes)
 from .db import MANUAL_SOURCE, Account, BankItem, InvestmentSnapshot, Profile, User, now
 from .fx import REFERENCE_CURRENCIES, CurrencyConversion, reference_rates
 from .manual_accounts import apply_balance_change, opening_dates
@@ -20,6 +22,23 @@ MAX_HOLDINGS = 50
 MAX_VALUE = Decimal("9999999999.99")
 
 
+class CoinInput(BaseModel):
+    catalog_slug: str | None = Field(default=None, pattern=f"^{COIN_SLUG}$")
+    metal: Literal["gold", "silver"] | None = None
+    weight: Decimal | None = Field(default=None, gt=0, le=1000, decimal_places=8)
+    unit: Literal["g", "ozt"] | None = None
+    purity: Decimal | None = Field(default=None, gt=0, le=100, decimal_places=6)
+
+    @model_validator(mode="after")
+    def validate_source(self):
+        fields = (self.metal, self.weight, self.unit, self.purity)
+        if self.catalog_slug and all(value is None for value in fields):
+            return self
+        if not self.catalog_slug and all(value is not None for value in fields):
+            return self
+        raise ValueError("Choose a catalog coin or enter its metal, weight, and purity.")
+
+
 class HoldingInput(BaseModel):
     name: str = Field(default="", max_length=120)
     quantity: Decimal = Field(gt=0, le=1_000_000_000, decimal_places=8)
@@ -27,11 +46,18 @@ class HoldingInput(BaseModel):
     unit_price: Decimal | None = Field(default=None, ge=0, le=1_000_000_000, decimal_places=8)
     unit_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     market_symbol: str | None = Field(default=None, pattern=f"^{SYMBOL}$")
-    asset_type: Literal["equity", "commodity", "custom"] = "custom"
+    asset_type: Literal["equity", "commodity", "custom", "coin"] = "custom"
+    coin: CoinInput | None = None
 
     @model_validator(mode="after")
     def validate_pricing(self):
-        if self.market_symbol:
+        if self.asset_type == "coin" and self.coin:
+            if (self.market_symbol is not None or self.unit_price is not None or self.unit_currency is not None
+                    or (not self.coin.catalog_slug and not self.name.strip())):
+                raise ValueError("Enter a coin name for custom specs. Coin pricing uses EUR metal value.")
+        elif self.coin is not None or self.asset_type == "coin":
+            raise ValueError("Specify a gold or silver coin.")
+        elif self.market_symbol:
             if self.unit_price is not None or self.unit_currency is not None or self.asset_type == "custom":
                 raise ValueError("Choose a listed security or commodity for market pricing.")
         elif self.unit_price is None or not self.name.strip():
@@ -87,6 +113,33 @@ def manual_value(row, body, existing):
     row["originalValue"] = {"amount": format(body.unit_price, "f"), "currency": source,
                             "recordedAt": recorded.isoformat(), "rateDate": rate_date.isoformat() if rate_date else None}
     return value_position(row, value, recorded.date())
+
+
+def coin_details(coin, existing):
+    if coin.catalog_slug:
+        if existing.get("slug") == coin.catalog_slug:
+            return {key: existing[key] for key in ("slug", "name", "metal", "fineOunces", "source")}
+        try:
+            match = coin_catalog().get(coin.catalog_slug)
+        except CoinPricesUnavailable:
+            raise HTTPException(502, "Coin lookup is unavailable. You can enter weight and purity instead.") from None
+        if match is None:
+            raise HTTPException(422, "Choose a coin from the catalog or enter its weight and purity.")
+        return {**match, "source": "bullion-price-check"}
+    return {"metal": coin.metal, "weight": str(coin.weight), "unit": coin.unit, "purity": str(coin.purity),
+            "fineOunces": str(fine_ounces(coin.weight, coin.unit, coin.purity))}
+
+
+def value_coin(row, quote):
+    spot, observed = quote
+    valued = {**row, "coin": {**row["coin"], "spotEur": str(spot), "spotAsOf": observed.isoformat()}}
+    return value_position(valued, Decimal(row["coin"]["fineOunces"]) * spot, observed.date())
+
+
+def coin_quote(quotes, row):
+    quote = quotes.get(row["coin"]["metal"])
+    recorded = row["coin"].get("spotAsOf")
+    return quote if quote and (not recorded or quote[1].isoformat() >= recorded) else None
 
 
 def with_account_value(row, conversion):
@@ -157,7 +210,7 @@ def fresh_quote(row, quote):
     return quote[1] >= row["marketTimestamp"] and (quote[3] or "") >= row.get("fxRateDate", "")
 
 
-def update_quotes(db, account, quotes):
+def update_quotes(db, account, quotes, spots):
     snapshot, holdings = holding_rows(db, account)
     by_currency = {currency: account_quotes(quotes, currency)
                    for currency in {row["currency"] for row in holdings if can_refresh_quote(row)}}
@@ -165,9 +218,20 @@ def update_quotes(db, account, quotes):
     updated = []
     available = set()
     for row in holdings:
+        if row.get("pricing") == "metal":
+            quote = coin_quote(spots, row)
+            if quote:
+                try:
+                    row = with_account_value(value_coin(row, quote), conversion)
+                    available.add(row["id"])
+                except HTTPException:
+                    # Keep the previous coin value if its conversion or new value is unavailable.
+                    pass
+            updated.append(row)
+            continue
         quote = by_currency[row["currency"]].get(row["symbol"]) if can_refresh_quote(row) else None
         if quote:
-            available.add(row["symbol"])
+            available.add(row["id"])
         updated.append(with_account_value(value_market_quote(row, quote), conversion)
                        if quote and fresh_quote(row, quote) else row)
     save_positions(db, account, snapshot, updated)
@@ -183,18 +247,24 @@ def account_market_symbols(holdings):
     return {row["symbol"] for row in holdings if can_refresh_quote(row)}
 
 
+def account_metals(holdings):
+    return {row["coin"]["metal"] for row in holdings if row.get("pricing") == "metal"}
+
+
 def refresh_scheduled_quotes(factory, api_key):
     with factory() as db:
         entries = list(db.execute(select(InvestmentSnapshot, Profile.owner_id)
             .join(Account, and_(Account.profile_id == InvestmentSnapshot.profile_id, Account.id == InvestmentSnapshot.account_id))
             .join(BankItem, BankItem.id == Account.item_id).join(Profile, Profile.id == Account.profile_id)
             .where(BankItem.environment == MANUAL_SOURCE, Account.kind == "investment")))
-        accounts = [(row.profile_id, row.account_id, owner, account_market_symbols(row.holdings or []))
+        accounts = [(row.profile_id, row.account_id, owner, account_market_symbols(row.holdings or []),
+                     account_metals(row.holdings or []))
                     for row, owner in entries]
-    symbols = set().union(*(ids for _, _, _, ids in accounts))
-    quotes = current_quotes(api_key, symbols)
-    for profile_id, account_id, owner, symbols in accounts:
-        if not symbols.intersection(quotes):
+    symbols = set().union(*(ids for _, _, _, ids, _ in accounts))
+    quotes = current_quotes(api_key, symbols) if api_key else {}
+    spots = metal_quotes(set().union(*(metals for _, _, _, _, metals in accounts)))
+    for profile_id, account_id, owner, symbols, metals in accounts:
+        if not (symbols.intersection(quotes) or metals.intersection(spots)):
             continue
         try:
             with factory.begin() as db:
@@ -202,7 +272,7 @@ def refresh_scheduled_quotes(factory, api_key):
                 if user is None:
                     continue
                 lock_owned_profile(db, user, profile_id)
-                update_quotes(db, manual_account(db, profile_id, account_id), quotes)
+                update_quotes(db, manual_account(db, profile_id, account_id), quotes, spots)
         except HTTPException:
             # A deleted account or an out-of-range valuation must not stop updates for other accounts.
             continue
@@ -233,6 +303,29 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         except MarketUnavailable:
             raise HTTPException(502, "Market lookup is temporarily unavailable.") from None
 
+    @app.get(path + "/coins")
+    def coins(profile_id: str, account_id: str, db: Database, user: ReadUser,
+              query: str = Query(min_length=1, max_length=80)):
+        require_profile(db, user, profile_id, owner=True)
+        manual_account(db, profile_id, account_id)
+        try:
+            return find_coins(query)
+        except CoinPricesUnavailable:
+            raise HTTPException(502, "Coin lookup is temporarily unavailable. Enter weight and purity instead.") from None
+
+    @app.get(path + "/{holding_id}/dealer-offers")
+    def offers(profile_id: str, account_id: str, holding_id: UUID, db: Database, user: ReadUser):
+        require_profile(db, user, profile_id, owner=True)
+        account = manual_account(db, profile_id, account_id)
+        _, rows = holding_rows(db, account)
+        slug = next((row.get("coin", {}).get("slug") for row in rows if row["id"] == str(holding_id)), None)
+        if not slug:
+            raise HTTPException(404, "No catalog coin is linked to this holding.")
+        try:
+            return dealer_offers(slug)
+        except CoinPricesUnavailable:
+            raise HTTPException(502, "Dealer offers are temporarily unavailable.") from None
+
     @app.put(path + "/{holding_id}")
     def save(profile_id: str, account_id: str, holding_id: UUID, body: HoldingInput, db: Database, user: WriteUser):
         require_profile(db, user, profile_id, owner=True)
@@ -241,7 +334,14 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         row = {"id": identity, "quantity": format(body.quantity.normalize(), "f"), "currency": account.currency,
                "costBasis": format(body.cost_basis, ".2f") if body.cost_basis is not None else None,
                "assetType": body.asset_type}
-        if body.market_symbol:
+        if body.coin:
+            _, previous = holding_rows(db, account)
+            saved_coin = next((record.get("coin", {}) for record in previous if record["id"] == identity), {})
+            details = coin_details(body.coin, saved_coin)
+            name = details.get("name") or body.name.strip()
+            row.update(symbol=name, description=name, pricing="metal", coin=details)
+            spot = metal_quotes({details["metal"]}).get(details["metal"])
+        elif body.market_symbol:
             api_key = finnhub_key(db, settings)
             if not api_key:
                 raise HTTPException(503, "Market pricing requires a Finnhub key.")
@@ -272,8 +372,17 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         ):
             raise HTTPException(409, "That ticker is already in this account. Edit its existing position.")
         existing = next((previous for previous in rows if previous["id"] == identity), None)
-        row["currency"] = existing["currency"] if existing else account.currency
-        if body.market_symbol:
+        row["currency"] = "EUR" if body.coin else existing["currency"] if existing else account.currency
+        if body.coin:
+            previous_coin = existing.get("coin", {}) if existing else {}
+            if previous_coin.get("metal") == details["metal"] and previous_coin.get("spotAsOf"):
+                recorded = datetime.fromisoformat(previous_coin["spotAsOf"])
+                if spot is None or spot[1] < recorded:
+                    spot = (Decimal(previous_coin["spotEur"]), recorded)
+            if spot is None:
+                raise HTTPException(502, "The EUR metal price is temporarily unavailable. Try again later.")
+            priced = value_coin(row, spot)
+        elif body.market_symbol:
             quote = account_quotes({body.market_symbol: quote}, row["currency"]).get(body.market_symbol)
             if quote is None:
                 raise HTTPException(502, "An ECB exchange rate is unavailable for this market quote.")
@@ -302,19 +411,20 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         require_profile(db, user, profile_id, owner=True)
         account = manual_account(db, profile_id, account_id)
         api_key = finnhub_key(db, settings)
-        if not api_key:
-            raise HTTPException(503, "Market pricing requires a Finnhub key.")
         _, rows = holding_rows(db, account)
         symbols = account_market_symbols(rows)
-        quotes = current_quotes(api_key, symbols)
-        if symbols and not quotes:
-            raise HTTPException(502, "Market quotes or exchange rates are temporarily unavailable. Previous values were kept.")
+        metals = account_metals(rows)
+        if not api_key and not metals:
+            raise HTTPException(503, "Stock market pricing requires a Finnhub key.")
+        quotes = current_quotes(api_key, symbols) if api_key else {}
+        spots = metal_quotes(metals)
         lock_owned_profile(db, user, profile_id)
         db.refresh(account)
         db.expire_all()
-        updated, available = update_quotes(db, account, quotes)
-        if symbols and not available:
+        updated, available = update_quotes(db, account, quotes, spots)
+        if (symbols or metals) and not available:
             raise HTTPException(502, "Market quotes or exchange rates are temporarily unavailable. Previous values were kept.")
         db.commit()
-        market_symbols = {row["symbol"] for row in updated if row.get("pricing") == "market"}
-        return {**position_totals(account, updated), "unavailable": sorted(market_symbols - available)}
+        unavailable = {row["symbol"] for row in updated if row.get("pricing") in {"market", "metal"}
+                       and row["id"] not in available}
+        return {**position_totals(account, updated), "unavailable": sorted(unavailable)}

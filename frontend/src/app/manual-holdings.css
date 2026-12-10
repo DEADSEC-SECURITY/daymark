@@ -18,6 +18,7 @@
 }
 .holding-row > span { display: grid; gap: 2px; min-inline-size: 0; overflow-wrap: anywhere; }
 .holding-row .icon-button { min-inline-size: 44px; min-block-size: 44px; }
+.dealer-link { justify-self: start; min-height: 36px; font-size: .84rem; }
 
 .holding-form {
   --holding-line: var(--line);
@@ -30,6 +31,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
+.valuation-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .valuation-option {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -110,8 +112,18 @@
 .holding-details.manual-details { grid-template-columns: .7fr 1fr 1.16fr; }
 .holding-form > .modal-actions { margin-block-start: 0; }
 
+.coin-specs, .coin-dealer-prices { display: grid; gap: 12px; }
+.coin-specs { margin-block-start: 6px; padding-block-start: 12px; border-block-start: 1px solid var(--line); }
+.coin-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.coin-dealer-prices p { margin: 0; }
+.coin-offers { margin: 0; padding: 0; list-style: none; }
+.coin-offers li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 11px 0; border-block-start: 1px solid var(--line); }
+.coin-offers small { display: block; color: var(--muted); }
+
 @media (max-width: 500px) {
   .holding-form { gap: 15px; }
+  .valuation-options, .coin-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .valuation-option:last-child { grid-column: 1 / -1; min-height: 54px; }
   .valuation-option { padding: 8px 9px; gap: 6px; }
   .valuation-option > svg { inline-size: 19px; block-size: 19px; }
   .holding-details.manual-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }

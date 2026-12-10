@@ -7,14 +7,27 @@ import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
 import { dateKey, errorText, WorkflowResource } from './workflow-tools';
 
-type AssetType = 'equity' | 'commodity' | 'custom';
-type Pricing = 'market' | 'manual';
+type AssetType = 'equity' | 'commodity' | 'custom' | 'coin';
+type Pricing = 'market' | 'manual' | 'metal';
+type Metal = 'gold' | 'silver';
+
+interface CoinMatch { slug: string; name: string; metal: Metal; fineOunces: string }
+interface CoinDetails {
+  metal: Metal; fineOunces: string; weight?: string; unit?: 'g' | 'ozt'; purity?: string;
+  slug?: string; name?: string; spotAsOf: string;
+}
+interface DealerOffers {
+  currency: string;
+  sourceUrl: string;
+  offers: {dealer: string; price: string; checkedAt: string}[];
+}
 
 interface Position {
   id: string; symbol: string; description: string; currency: string; quantity: string;
   quote: string; costBasis: string | null; marketValue: string; unrealizedPnl: string | null;
   originalValue?: {amount: string; currency: string; recordedAt: string; rateDate: string | null};
   pricing: Pricing; assetType: AssetType; valuationDate: string; marketUnit?: string; fxRateDate?: string;
+  coin?: CoinDetails;
 }
 
 interface Match { symbol: string; name: string; currency: string; kind: 'equity'; exchange: string }
@@ -40,6 +53,12 @@ export class ManualHoldings {
   readonly pricing = signal<Pricing>('manual');
   readonly results = signal<Match[]>([]);
   readonly choice = signal<Match | null>(null);
+  readonly coinResults = signal<CoinMatch[]>([]);
+  readonly selectedCoin = signal<CoinMatch | null>(null);
+  readonly dealerPosition = signal<Position | null>(null);
+  readonly dealerOffers = signal<DealerOffers | null>(null);
+  readonly dealerLoading = signal(false);
+  readonly dealerError = signal('');
   readonly lookupError = signal('');
   readonly searching = signal(false);
   readonly searched = signal(false);
@@ -48,12 +67,16 @@ export class ManualHoldings {
   readonly hasMarketHoldings = computed(() => this.supportsMarketCurrency()
     && (this.resource.data()?.holdings.some(row => row.pricing === 'market' && row.assetType === 'equity'
       && (row.currency === 'USD' || row.marketUnit === 'USD')) ?? false));
+  readonly hasCoinHoldings = computed(() => this.resource.data()?.holdings.some(row => row.pricing === 'metal') ?? false);
   readonly sourceCurrencies = computed(() => [...new Set([
     this.account().currency ?? 'USD', ...(this.store.currencyDisplay()?.supported ?? ['EUR', 'USD']),
   ])].sort());
   readonly canPriceDraft = computed(() => this.supportsMarketCurrency()
     && this.draft()?.position?.assetType !== 'commodity' && this.resource.data()?.marketConfigured === true);
   readonly date = dateLabel;
+  private readonly dealerTime = new Intl.DateTimeFormat('en-US', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
+  });
   readonly decimal = formatDecimal;
   readonly money = money;
   private request = 0;
@@ -73,6 +96,7 @@ export class ManualHoldings {
       this.store.activeId();
       untracked(() => {
         this.close();
+        this.closeDealers();
         this.remove.set(null);
         void this.resource.load();
       });
@@ -80,6 +104,7 @@ export class ManualHoldings {
   }
 
   holdingValue(position: Position): string {
+    if (position.pricing === 'metal') return money(Number(position.marketValue) * 100, false, 'EUR');
     const original = position.originalValue;
     const value = original
       ? this.readout.amount(Number(original.amount) * Number(position.quantity) * 100,
@@ -94,6 +119,10 @@ export class ManualHoldings {
     this.clearSearch();
     this.draft.set({id: position?.id ?? crypto.randomUUID(), position});
     this.pricing.set(position?.pricing ?? (this.canPriceDraft() ? 'market' : 'manual'));
+    this.selectedCoin.set(position?.coin?.slug ? {
+      slug: position.coin.slug, name: position.coin.name ?? position.description,
+      metal: position.coin.metal, fineOunces: position.coin.fineOunces,
+    } : null);
     this.choice.set(position?.pricing === 'market' && this.canPriceDraft() ? {
       symbol: position.symbol, name: position.description, currency: position.marketUnit ?? position.currency, kind: 'equity', exchange: '',
     } : null);
@@ -102,6 +131,12 @@ export class ManualHoldings {
   close(): void {
     this.draft.set(null);
     this.clearSearch();
+  }
+
+  setPricing(pricing: Pricing): void {
+    if (pricing === this.pricing()) return;
+    this.clearSearch();
+    this.pricing.set(pricing);
   }
 
   selectAsset(match: Match, quantity: HTMLInputElement): void {
@@ -118,6 +153,7 @@ export class ManualHoldings {
   private clearSearch(): void {
     this.request++;
     this.results.set([]);
+    this.coinResults.set([]);
     this.searched.set(false);
     this.searching.set(false);
     this.lookupError.set('');
@@ -145,20 +181,74 @@ export class ManualHoldings {
     }
   }
 
+  selectCoin(coin: CoinMatch): void {
+    this.selectedCoin.set(coin);
+    this.clearSearch();
+  }
+
+  async searchCoins(query: string): Promise<void> {
+    this.clearSearch();
+    if (!query.trim()) return;
+    const request = this.request;
+    this.searching.set(true);
+    try {
+      const params = new URLSearchParams({query: query.trim()});
+      const matches = await this.store.api.profile<CoinMatch[]>(this.store.activeId(), 'GET', this.path() + '/coins?' + params);
+      if (request === this.request) {
+        this.coinResults.set(matches);
+        this.searched.set(true);
+      }
+    } catch (error) {
+      if (request === this.request) this.lookupError.set(errorText(error));
+    } finally {
+      if (request === this.request) this.searching.set(false);
+    }
+  }
+
+  async showDealers(position: Position): Promise<void> {
+    this.dealerPosition.set(position);
+    this.dealerOffers.set(null);
+    this.dealerError.set('');
+    this.dealerLoading.set(true);
+    try {
+      const offers = await this.store.api.profile<DealerOffers>(
+        this.store.activeId(), 'GET', this.path() + '/' + position.id + '/dealer-offers');
+      if (this.dealerPosition() === position) this.dealerOffers.set(offers);
+    } catch (error) {
+      if (this.dealerPosition() === position) this.dealerError.set(errorText(error));
+    } finally {
+      if (this.dealerPosition() === position) this.dealerLoading.set(false);
+    }
+  }
+
+  closeDealers(): void {
+    this.dealerPosition.set(null);
+  }
+
+  dealerCheckedAt(iso: string): string {
+    return this.dealerTime.format(new Date(iso));
+  }
+
   async save(form: HTMLFormElement): Promise<void> {
     const draft = this.draft();
     const match = this.choice();
     const market = this.pricing() === 'market';
+    const metal = this.pricing() === 'metal';
     if (!draft || this.resource.saving() || (market && (!this.canPriceDraft() || !match))) return;
     const fields = new FormData(form);
+    const selected = this.selectedCoin();
+    const coin = metal ? selected ? {catalog_slug: selected.slug} : {
+      metal: fields.get('metal'), weight: fields.get('weight'), unit: fields.get('weight_unit'), purity: fields.get('purity'),
+    } : null;
     const saved = await this.resource.save('PUT', this.path() + '/' + draft.id, {
-      name: market ? match?.name : fields.get('name'),
+      name: market ? match?.name : selected && metal ? selected.name : fields.get('name'),
       quantity: fields.get('quantity'),
       cost_basis: fields.get('basis') || null,
-      unit_price: market ? null : fields.get('price'),
-      unit_currency: market ? null : fields.get('unit_currency'),
+      unit_price: market || metal ? null : fields.get('price'),
+      unit_currency: market || metal ? null : fields.get('unit_currency'),
       market_symbol: market ? match?.symbol : null,
-      asset_type: market ? match?.kind : 'custom',
+      asset_type: metal ? 'coin' : market ? match?.kind : 'custom',
+      coin,
     }, draft.position ? 'Holding updated.' : 'Holding added.');
     if (saved) {
       this.close();

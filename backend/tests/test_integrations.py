@@ -3131,6 +3131,85 @@ async def test_vehicle_values_history_sale_and_credential_usage(runtime):
 
 
 @pytest.mark.asyncio
+async def test_coin_holdings_track_eur_metal_value_and_separate_dealer_offers(runtime, monkeypatch):
+    from decimal import Decimal
+    from daymark import coin_prices, fx, manual_holdings
+
+    settings, factory = runtime
+    owner = login(runtime, "coin-owner")
+    stranger = login(runtime, "coin-viewer")
+    base = "/api/profiles/" + owner[2]
+    observed = now() - timedelta(minutes=5)
+    fixture_rates = fx.ReferenceRates({observed.date(): {"EUR": Decimal(1), "USD": Decimal("1.25")}})
+    monkeypatch.setattr(fx, "reference_rates", lambda today: fixture_rates)
+    prices = {"gold": Decimal("2000"), "silver": Decimal("25")}
+
+    def quotes(metals):
+        return {metal: (prices[metal], observed) for metal in metals if metal in prices}
+
+    def bullion(url, **params):
+        if url == coin_prices.BULLION_URL + "/api/v1/catalog":
+            assert params == {"type": "products"}
+            return {"products": [
+                {"slug": "maple", "name": "Canadian Silver Maple Leaf", "metal": "silver", "troy_oz": 1},
+                {"slug": "silver-bar", "name": "1 oz Silver Bar", "metal": "silver", "troy_oz": 1},
+            ]}
+        assert url == coin_prices.BULLION_URL + "/api/v1/prices/maple"
+        return {"product": {"slug": "maple"}, "freshness": {"prices_stale": False},
+                "dealers": [{"dealer": "Example dealer", "price_usd": 90, "checked": observed.isoformat()}]}
+
+    coin_prices.cached_catalog.cache_clear()
+    coin_prices.cached_dealer_offers.cache_clear()
+    monkeypatch.setattr(coin_prices, "provider_json", bullion)
+    monkeypatch.setattr(manual_holdings, "metal_quotes", quotes)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        account = await client.post(base + "/accounts/manual", headers=owner[1], json={
+            "request_id": str(uuid4()), "name": "Coin collection", "kind": "investment", "currency": "USD",
+            "opening_date": observed.date().isoformat(), "opening_balance": 10000,
+        })
+        assert account.status_code == 201, account.text
+        account_id = account.json()["id"]
+        path = base + f"/accounts/{account_id}/manual-holdings"
+        query = path + "/coins?query=silver"
+        assert [coin["slug"] for coin in (await client.get(query)).json()] == ["maple"]
+        holding_url = path + "/" + str(uuid4())
+        holding = await client.put(holding_url, headers=owner[1], json={
+            "asset_type": "coin", "quantity": "2", "cost_basis": "40", "coin": {"catalog_slug": "maple"},
+        })
+        assert holding.status_code == 200, holding.text
+        position = holding.json()
+        assert (position["currency"], position["marketValue"], position["unrealizedPnl"]) == ("EUR", "50.00", "10.00")
+        assert position["accountValue"]["amount"] == 6250
+        offers = (await client.get(holding_url + "/dealer-offers")).json()
+        assert offers["currency"] == "USD" and offers["offers"][0]["price"] == "90.00"
+        use_identity(client, stranger)
+        assert (await client.get(query)).status_code == 404
+        assert (await client.get(holding_url + "/dealer-offers")).status_code == 404
+        use_identity(client, owner)
+        custom = await client.put(path + "/" + str(uuid4()), headers=owner[1], json={
+            "asset_type": "coin", "name": "Custom gold coin", "quantity": "1",
+            "coin": {"metal": "gold", "weight": "31.1034768", "unit": "g", "purity": "50"},
+        })
+        assert custom.status_code == 200, custom.text
+        assert custom.json()["marketValue"] == "1000.00"
+        assert (await client.get(custom.request.url.path + "/dealer-offers")).status_code == 404
+        totals = (await client.get(path)).json()
+        assert totals["cashBalance"] == 10000 and totals["holdingsValue"] == 131250
+        prices["silver"] = Decimal("30")
+        manual_holdings.refresh_scheduled_quotes(factory, None)
+        totals = (await client.get(path)).json()
+        assert totals["holdingsValue"] == 132500
+        prices.clear()
+        assert (await client.post(path + "/refresh", headers=owner[1])).status_code == 502
+        assert (await client.get(path)).json()["holdingsValue"] == 132500
+        with factory() as db:
+            assert db.get(Account, account_id).balance == 142500
+    coin_prices.cached_catalog.cache_clear()
+    coin_prices.cached_dealer_offers.cache_clear()
+
+
+@pytest.mark.asyncio
 async def test_eur_manual_investment_converts_usd_quotes_and_keeps_values_without_fx(runtime, monkeypatch):
     from decimal import Decimal
     from daymark import manual_holdings, market_prices
