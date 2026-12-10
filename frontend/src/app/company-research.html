@@ -1,0 +1,164 @@
+<a class="return-link" routerLink="/investments" [queryParams]="{account: account()}"><span aria-hidden="true">←</span> Investments</a>
+
+<header class="company-header">
+  <div>
+    <h1>{{ name() }}</h1>
+    @if (name() !== symbol()) { <p class="secondary">{{ meta() }}</p> }
+  </div>
+  @if (current(); as quote) {
+    <div class="quote">
+      <strong>{{ price(quote.price, currency()) }}</strong>
+      <span class="secondary">Quote as of {{ quote.quotedAt | date:'mediumDate' }}</span>
+    </div>
+  }
+</header>
+
+@if (!valid()) {
+  <p class="panel notice" role="alert">This company link has an invalid ticker or currency.</p>
+} @else if (!store.live || !store.isOwner()) {
+  <p class="panel notice">Company research is available to the profile owner.</p>
+} @else if (research.error()) {
+  <section class="panel notice" role="alert">
+    <p>{{ research.error() }}</p>
+    <button class="button" type="button" (click)="research.load()">Retry</button>
+  </section>
+} @else if (data(); as result) {
+  @if (result.profile; as company) {
+    <nav class="section-links" aria-label="Company research sections">
+      <a href="#company-overview">Overview</a>
+      <a href="#company-financials">Financials</a>
+      <a href="#company-earnings">Earnings</a>
+      <a href="#company-news">News</a>
+      @if (positions().length) { <a href="#company-positions">Your positions</a> }
+    </nav>
+    <div class="company-source secondary">
+      <span>Finnhub · {{ result.stale ? 'Saved data from' : 'Updated' }} {{ result.updatedAt | date:'medium' }}</span>
+      @if (company.ipoDate) { <span>Listed {{ date(company.ipoDate, true) }}</span> }
+      @if (company.website) {
+        <a [href]="company.website" target="_blank" rel="noopener noreferrer">Company website ↗</a>
+      }
+    </div>
+
+    <div class="research-overview" id="company-overview">
+      <section class="panel research-panel price-panel" aria-labelledby="company-price-title">
+        <div class="panel-heading">
+          <h2 id="company-price-title">Price history</h2>
+          @if ((result.prices?.length ?? 0) > 1) {
+            <div class="segments" role="group" aria-label="Price history range">
+              @for (item of ranges; track item.days) {
+                <button type="button" [attr.aria-pressed]="range() === item.days" (click)="range.set(item.days)">{{ item.label }}</button>
+              }
+            </div>
+          }
+        </div>
+        @if (history().length > 1) {
+          @let change = rangeChange();
+          <p class="price-change" [class.inflow]="(change ?? 0) > 0">
+            {{ metric(change, 'percent') }} since {{ date(history()[0].date, true) }}
+          </p>
+          <daymark-net-worth-chart [label]="symbol() + ' recorded share price'"
+            [history]="history()" [currency]="currency()" [range]="range()" [netWorth]="history().at(-1)!.balance" />
+          <small>Chart uses the quotes Daymark has saved.</small>
+        } @else if (current()) {
+          <p class="secondary chart-empty">Daymark needs another saved quote in this range to chart a price change.</p>
+        } @else {
+          <p class="secondary chart-empty">Quote history is unavailable for this listing.</p>
+        }
+      </section>
+      <section class="panel research-panel" aria-labelledby="company-key-title">
+        <h2 id="company-key-title">Key metrics</h2>
+        <dl class="metric-list">
+          @for (metric of overview(); track metric.label) {
+            <div><dt>{{ metric.label }}</dt><dd>{{ metric.value }}</dd></div>
+          }
+        </dl>
+      </section>
+    </div>
+
+    <div class="panel research-panel research-financials">
+      <section id="company-financials" aria-labelledby="company-financials-title">
+        <h2 id="company-financials-title">Financials</h2>
+        @if (groups().length) {
+          <div class="metric-groups">
+            @for (group of groups(); track group.title) {
+              <div>
+                <h3>{{ group.title }}</h3>
+                <dl class="metric-list">
+                  @for (row of group.rows; track row.label) {
+                    <div><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+                  }
+                </dl>
+              </div>
+            }
+          </div>
+          <small>TTM means trailing 12 months. YoY means year over year.</small>
+        } @else { <p class="secondary">Finnhub has no financial metrics for this listing.</p> }
+      </section>
+
+      <section id="company-earnings" aria-labelledby="company-earnings-title">
+        <h2 id="company-earnings-title">Quarterly earnings</h2>
+        @if (result.earnings?.length) {
+          <div class="table-frame earnings-table">
+            <table class="data-table" aria-label="Quarterly earnings per share">
+              <thead><tr><th scope="col">Period ended</th><th scope="col" class="table-number">Actual EPS</th>
+                <th scope="col" class="table-number">Est. EPS</th><th scope="col" class="table-number">Surprise</th></tr></thead>
+              <tbody>
+                @for (row of result.earnings; track row.date) {
+                  <tr><th scope="row">{{ date(row.date, true) }}</th>
+                    <td class="table-number">{{ metric(row.actual, 'price') }}</td>
+                    <td class="table-number">{{ metric(row.estimate, 'price') }}</td>
+                    <td class="table-number">{{ metric(row.surprisePercent, 'percent') }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <p class="secondary">Finnhub has no earnings history for this listing.</p> }
+        @if (recommendations(); as latest) {
+          <h3>Analyst recommendations</h3>
+          <small>{{ date(latest.date, true) }}</small>
+          <dl class="metric-list">
+            <div><dt>Strong buy</dt><dd>{{ latest.strongBuy ?? '—' }}</dd></div>
+            <div><dt>Buy</dt><dd>{{ latest.buy ?? '—' }}</dd></div>
+            <div><dt>Hold</dt><dd>{{ latest.hold ?? '—' }}</dd></div>
+            <div><dt>Sell</dt><dd>{{ latest.sell ?? '—' }}</dd></div>
+            <div><dt>Strong sell</dt><dd>{{ latest.strongSell ?? '—' }}</dd></div>
+          </dl>
+        }
+      </section>
+    </div>
+
+    <section class="panel research-panel" id="company-news" aria-labelledby="company-news-title">
+      <h2 id="company-news-title">Recent news</h2>
+      @if (result.news?.length) {
+        <ul class="news-list">
+          @for (article of result.news; track article.url) {
+            <li>
+              <a [href]="article.url" target="_blank" rel="noopener noreferrer">{{ article.headline }}</a>
+              <small>{{ article.publisher }}{{ article.publisher ? ' · ' : '' }}{{ article.publishedAt | date:'mediumDate' }}</small>
+            </li>
+          }
+        </ul>
+      } @else { <p class="secondary">No recent headlines are available for this listing.</p> }
+    </section>
+  } @else {
+    <p class="panel notice secondary" role="status">
+      @switch (result.status) {
+        @case ('pending') { Research for this holding will appear after the midnight Eastern refresh. }
+        @case ('unconfigured') { Company research requires a Finnhub key in Daymark Admin. }
+        @case ('temporary') { Finnhub research is temporarily unavailable. }
+        @default { Finnhub has no matching research for this ticker and currency. }
+      }
+    </p>
+  }
+
+  @if (positions().length) {
+    <section class="panel research-panel positions-panel" id="company-positions" aria-labelledby="company-positions-title">
+      <h2 id="company-positions-title">Your positions</h2>
+      @for (position of positions(); track position.account + position.id) {
+        <daymark-holding-facts [asset]="position" />
+      }
+    </section>
+  }
+} @else {
+  <p class="panel notice secondary" role="status">Loading company research…</p>
+}

@@ -1,0 +1,48 @@
+:host { display: grid; gap: var(--panel-gap); }
+h2 { font-size: clamp(1.13rem, 1.4vw, 1.35rem); }
+h3 { font-size: .93rem; letter-spacing: 0; }
+.return-link { justify-self: start; display: inline-flex; align-items: center; gap: 9px; color: var(--teal); font-weight: 600; }
+.return-link:hover, .company-source a:hover, .news-list a:hover { text-decoration: underline; }
+.company-header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 14px 28px; }
+.company-header h1 { overflow-wrap: anywhere; }
+.company-header p { margin-top: 5px; }
+.quote { display: grid; gap: 3px; text-align: end; font-variant-numeric: tabular-nums; }
+.quote strong { font-size: clamp(1.6rem, 3vw, 2.6rem); line-height: 1.1; letter-spacing: -.04em; }
+.quote span, .company-source { font-size: .85rem; }
+.section-links { display: flex; flex-wrap: wrap; gap: 0 24px; border-bottom: 1px solid var(--strong-line); }
+.section-links a { padding-block: 8px 11px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 590; }
+.section-links a:hover, .section-links a:focus-visible { border-color: var(--teal); color: var(--teal); }
+.company-source { display: flex; gap: 5px 20px; flex-wrap: wrap; margin-top: calc(-.45 * var(--panel-gap)); }
+.company-source a, .news-list a { color: var(--teal); }
+.research-overview { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(235px, 1fr); gap: var(--panel-gap); }
+.research-panel, .notice { padding: clamp(15px, 2vw, 25px); }
+.research-panel > h2, .research-financials h2 { margin-bottom: 10px; }
+.research-panel[id], .research-panel section[id], .research-overview { scroll-margin-top: 75px; }
+.notice .button { margin-top: 8px; }
+.chart-empty { min-height: 106px; display: grid; align-content: center; }
+.price-change { font-size: .86rem; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.price-panel daymark-net-worth-chart { display: block; }
+.metric-list { margin: 0; font-size: .89rem; }
+.metric-list > div { display: flex; justify-content: space-between; gap: 8px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.metric-list > div:last-child { border-bottom: 0; }
+.metric-list dt { color: var(--muted); }
+.metric-list dd { text-align: end; font-weight: 610; font-variant-numeric: tabular-nums; }
+.research-financials { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 25px; }
+.research-financials section { min-width: 0; }
+.research-financials section + section { padding-inline-start: 22px; border-inline-start: 1px solid var(--line); }
+.metric-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 173px), 1fr)); gap: 14px; margin-bottom: 8px; }
+.metric-groups h3 { padding: 6px 8px; background: var(--background); border-radius: 5px; }
+.earnings-table { overflow-x: auto; margin-bottom: 14px; }
+.earnings-table .data-table { font-size: .83rem; white-space: nowrap; }
+.news-list li { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 3px 14px; border-top: 1px solid var(--line); padding-block: 11px; }
+.news-list a { overflow-wrap: anywhere; }
+.positions-panel daymark-holding-facts + daymark-holding-facts { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+@container workspace (max-width: 940px) {
+  .research-financials { grid-template-columns: minmax(0, 1fr); }
+  .research-financials section + section { padding-inline-start: 0; padding-block-start: 18px; border-inline-start: 0; border-block-start: 1px solid var(--line); }
+}
+@container workspace (max-width: 620px) {
+  .research-overview { grid-template-columns: minmax(0, 1fr); }
+  .quote { text-align: start; }
+  .section-links { gap: 0 15px; }
+}
