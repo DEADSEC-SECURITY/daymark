@@ -86,7 +86,13 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
                         </div>
                         <ul class="overview-tile-legend">
                           @for (part of side.parts; track part.label) {
-                            <li><i [style.background]="part.color"></i>{{ part.label }} {{ money(part.amount, false, row.currency) }}</li>
+                            <li><i [style.background]="part.color"></i>
+                              @if (part.label === 'Physical assets' && store.isOwner()) {
+                                <a class="asset-drilldown" routerLink="/physical-assets">{{ part.label }} {{ money(part.amount, false, row.currency) }}</a>
+                              } @else {
+                                {{ part.label }} {{ money(part.amount, false, row.currency) }}
+                              }
+                            </li>
                           }
                         </ul>
                       }
@@ -181,6 +187,8 @@ interface OverviewData { history: Record<string, Point[]>; combined: CombinedNet
     </ng-template>
   `,
   styles: `
+    .asset-drilldown { text-decoration: underline; text-underline-offset: 3px; }
+    .asset-drilldown:hover { color: var(--text); }
     .overview-fx { margin-top: 8px; font-size: .88rem; }
     .overview-fx a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
   `,

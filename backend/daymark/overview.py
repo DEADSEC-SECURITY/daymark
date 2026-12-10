@@ -8,6 +8,7 @@ from .db import MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, InvestmentSna
 from .fx import primary_conversion, reference_rates
 from .ledger import transaction_json
 from .manual_holdings import holding_value
+from .physical_asset_records import is_physical_holding
 from .recurring import list_series, upcoming
 from .review import needs_review_condition
 from .security import require_profile
@@ -74,7 +75,7 @@ def holding_asset_splits(accounts):
             kind = row.get("assetType")
             if kind in {"motorcycle", "rv"}:
                 vehicles += holding_value(row)
-            elif kind in {"coin", "trading_card", "watch", "real_estate", "physical"} or row.get("pricing") == "metal":
+            elif is_physical_holding(row):
                 physical += holding_value(row)
         if physical or vehicles:
             splits[account_id] = {"physical": physical, "vehicles": vehicles}

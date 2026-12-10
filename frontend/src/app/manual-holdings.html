@@ -33,7 +33,7 @@
             {{ position.coin ? (position.quantity === '1' ? 'coin' : 'coins') : position.quantity === '1' ? 'unit' : 'units' }}
             @if (position.asset; as details) { · {{ trackedAssets[details.kind].label }} }
             @if (position.assetType === 'physical') { · Physical asset }
-            · {{ position.coin ? 'Metal value' : position.fxRateDate ? 'USD quote converted to EUR' : position.pricing === 'market' || position.pricing === 'crypto' ? 'Market quote' : 'Manual value' }}
+            · {{ position.appraisal?.active ? 'Appraised value' : position.coin ? 'Metal value' : position.fxRateDate ? 'USD quote converted to EUR' : position.pricing === 'market' || position.pricing === 'crypto' ? 'Market quote' : 'Manual value' }}
             · {{ date(position.valuationDate, true) }}
             @if (position.originalValue; as original) {
               @if (original.currency !== position.currency) { · Entered in {{ original.currency }} }
@@ -280,7 +280,7 @@
           <div class="manual-unit">
             <label class="workflow-field">Value per unit
               <input name="price" type="number" min="0" max="1000000000" step="any" inputmode="decimal"
-                [value]="entry.position?.originalValue?.amount ?? entry.position?.quote ?? ''" required>
+                [value]="entry.position?.originalValue?.amount ?? entry.position?.referenceValuation?.quote ?? entry.position?.quote ?? ''" required>
             </label>
             <div class="workflow-field">
               <label class="sr-only" for="holding-value-currency">Value currency</label>
@@ -322,7 +322,9 @@
 @if (dealerPosition(); as position) {
   <daymark-modal title="Dealer prices" [context]="position.description" (dismissed)="closeDealers()">
     <div class="coin-dealer-prices">
-      <p><strong>{{ holdingValue(position) }}</strong> metal value for the holding <span class="secondary">· {{ date(position.valuationDate, true) }}</span></p>
+      @if (!position.appraisal?.active) {
+        <p><strong>{{ holdingValue(position) }}</strong> metal value for the holding <span class="secondary">· {{ date(position.valuationDate, true) }}</span></p>
+      }
       <p class="secondary">U.S. dealer asking prices per coin in USD, before shipping and tax.</p>
       @if (dealerLoading()) { <p role="status">Loading dealer offers…</p> }
       @if (dealerError()) {

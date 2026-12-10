@@ -12,11 +12,12 @@ from sqlalchemy import and_, select
 from .asset_prices import ASSET_KEY_FIELDS, ASSET_PROVIDERS, AssetDetails, AssetKind, AssetPriceUnavailable, asset_price, crypto_prices
 from .coin_prices import (COIN_SLUG, CoinPricesUnavailable, coin_spec, dealer_offers, find_coins,
                           fine_ounces, metal_quotes)
-from .db import MANUAL_SOURCE, Account, BankItem, InvestmentSnapshot, Profile, User, now
+from .db import MANUAL_SOURCE, Account, BankItem, InvestmentSnapshot, PhysicalAssetRecord, Profile, User, now
 from .fx import REFERENCE_CURRENCIES, CurrencyConversion, reference_rates
 from .manual_accounts import apply_balance_change, opening_dates
 from .market_credentials import finnhub_key
 from .market_prices import SYMBOL, MarketUnavailable, current_quotes, market_quote, search_symbols, supports_market_pricing
+from .physical_asset_records import is_physical_holding, record_physical_valuations, reference_value
 from .runtime_integrations import asset_price_keys, provider_value
 from .security import lock_owned_profile, require_profile
 
@@ -150,6 +151,28 @@ def value_coin(row, quote):
     return value_position(valued, Decimal(row["coin"]["fineOunces"]) * spot, observed.date())
 
 
+def apply_appraisal(row, appraisal):
+    row = {key: value for key, value in row.items() if key not in {"appraisal", "referenceValuation"}}
+    if not appraisal:
+        return row
+    row["appraisal"] = appraisal
+    if not appraisal["active"]:
+        return row
+    day = date.fromisoformat(appraisal["date"])
+    converted = CurrencyConversion(row["currency"], now().date()).value(
+        Decimal(appraisal["unitValue"]), appraisal["currency"], day)
+    if converted is None:
+        raise HTTPException(502, "An exchange rate is unavailable for this appraisal.")
+    row["referenceValuation"] = {key: row[key] for key in ("quote", "marketValue", "valuationDate")}
+    return value_position(row, converted[0], day)
+
+
+def reprice_physical(row, account, appraisal):
+    reference = reference_value(row)
+    priced = value_position(reference, Decimal(reference["quote"]), date.fromisoformat(reference["valuationDate"]))
+    return with_account_value(apply_appraisal(priced, appraisal), CurrencyConversion(account.currency, now().date()))
+
+
 def value_crypto(row, quote):
     price, observed = quote
     return value_position({**row, "assetQuoteAsOf": observed.isoformat()}, price, observed.date())
@@ -196,6 +219,7 @@ def save_positions(db, account, snapshot, holdings):
     if snapshot is None:
         snapshot = InvestmentSnapshot(profile_id=account.profile_id, account_id=account.id)
         db.add(snapshot)
+    record_physical_valuations(db, account, existing, holdings)
     snapshot.holdings, snapshot.holdings_date = holdings, day
 
 
@@ -254,7 +278,7 @@ def update_quotes(db, account, quotes, spots, crypto):
             quote = coin_quote(spots, row)
             if quote:
                 try:
-                    row = with_account_value(value_coin(row, quote), conversion)
+                    row = with_account_value(apply_appraisal(value_coin(row, quote), row.get("appraisal")), conversion)
                     available.add(row["id"])
                 except HTTPException:
                     # Keep the previous coin value if its conversion or new value is unavailable.
@@ -436,6 +460,15 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
             raise HTTPException(409, "That ticker is already in this account. Edit its existing position.")
         existing = next((previous for previous in rows if previous["id"] == identity), None)
         row["currency"] = "EUR" if body.coin or auto_crypto else existing["currency"] if existing else account.currency
+        if existing and is_physical_holding(existing):
+            activity = db.get(PhysicalAssetRecord, (profile_id, account_id, identity))
+            if activity and not is_physical_holding(row):
+                raise HTTPException(409, "This holding has an inventory record. Keep its physical asset type.")
+            if activity and activity.data.get("lots") and (
+                not is_physical_holding(row) or row["currency"] != existing["currency"]
+                or row["quantity"] != existing["quantity"] or row["costBasis"] != existing["costBasis"]
+            ):
+                raise HTTPException(409, "Manage quantity and cost basis from the Physical assets page.")
         if auto_crypto:
             if (existing and existing.get("pricing") == "crypto"
                     and existing["asset"]["reference"] == row["asset"]["reference"]):
@@ -464,7 +497,9 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
                          date.fromisoformat(existing["valuationDate"]), existing.get("fxRateDate"))
             priced = value_market_quote(row, quote)
         else:
-            priced = manual_value(row, body, existing)
+            priced = manual_value(row, body, reference_value(existing) if existing else None)
+        if existing and is_physical_holding(priced):
+            priced = apply_appraisal(priced, existing.get("appraisal"))
         priced = with_account_value(priced, CurrencyConversion(account.currency, now().date()))
         save_positions(db, account, snapshot, sorted([*other_rows, priced], key=lambda holding: (holding["symbol"], holding["id"])))
         db.commit()
@@ -474,6 +509,11 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
     def remove(profile_id: str, account_id: str, holding_id: UUID, db: Database, user: WriteUser):
         lock_owned_profile(db, user, profile_id)
         account = manual_account(db, profile_id, account_id)
+        record = db.get(PhysicalAssetRecord, (profile_id, account_id, str(holding_id)))
+        if record and record.data.get("lots"):
+            raise HTTPException(409, "Record a sale to close this holding and keep its purchase and sale history.")
+        if record:
+            db.delete(record)
         snapshot, rows = holding_rows(db, account)
         save_positions(db, account, snapshot, [row for row in rows if row["id"] != str(holding_id)])
         db.commit()

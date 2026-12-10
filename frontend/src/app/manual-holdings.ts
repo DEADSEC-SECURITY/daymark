@@ -61,6 +61,8 @@ interface Position {
   pricing: Pricing | 'crypto'; assetType: AssetType; valuationDate: string; marketUnit?: string; fxRateDate?: string;
   coin?: CoinDetails;
   asset?: {kind: TrackedKind} & Record<string, string | number | boolean>;
+  appraisal?: {active: boolean};
+  referenceValuation?: {quote: string};
 }
 
 interface Match { symbol: string; name: string; currency: string; kind: 'equity'; exchange: string }
