@@ -6,6 +6,10 @@ Daymark uses FastAPI, PostgreSQL, Alembic, and Celery. Use the [root setup guide
 
 Use an OAuth2/OpenID Connect application with a confidential client, authorization code flow, PKCE, and strict redirect matching. Match `DAYMARK_OIDC_ISSUER` to the issuer emitted by Authentik’s discovery document. Request `openid profile email`. Restrict the Authentik application to the people or groups you intend to admit. Daymark identifies people by issuer and subject and creates an empty personal profile on first sign-in.
 
+Configure Authentik recovery and set `DAYMARK_OIDC_RECOVERY_PATH` to its flow path, for example `/if/flow/default-recovery-flow/`. Daymark shows the link on its sign-in page. If you have a separate email verification flow, set `DAYMARK_OIDC_EMAIL_VERIFICATION_PATH` so users can start it from Settings → Notifications. Both links use the issuer host. Authentik owns the reset and verification email delivery.
+
+With a running worker and an outgoing mail transport, Daymark queues a welcome message after a new account first signs in with a verified email, then sends a notice for each successful sign-in. Each email includes the registered address and sign-in time. Delivery uses the OIDC provider's verified address and retries for up to a day without holding up sign-in.
+
 For sharing, the recipient first signs in and must have a verified email claim. Configure Authentik to emit `email_verified` for addresses your provider has verified. A display name or unverified address never grants access. Invitees enter their own profiles by default and can select profiles explicitly shared with them.
 
 ## Plaid and background sync

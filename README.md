@@ -232,6 +232,8 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_SESSION_SECRET` | `backend/.env` | Required, at least 32 characters | Random secret for sign-in state and CSRF protection. |
 | `DAYMARK_ENCRYPTION_KEY` | `backend/.env` | Required, generated Fernet key | Encrypts stored Plaid access credentials, the Finnhub key, and SMTP settings saved in Admin. |
 | `DAYMARK_OIDC_ISSUER` | `backend/.env` | Required | Exact issuer value from Authentik discovery. |
+| `DAYMARK_OIDC_RECOVERY_PATH` | `backend/.env` | Unset | Authentik flow path used for the password-reset link on the sign-in page. |
+| `DAYMARK_OIDC_EMAIL_VERIFICATION_PATH` | `backend/.env` | Unset | Authentik flow path used to confirm the registered address from Settings → Notifications. |
 | `DAYMARK_OIDC_CLIENT_ID` | `backend/.env` | Required | Authentik OAuth client ID. |
 | `DAYMARK_OIDC_CLIENT_SECRET` | `backend/.env` | Required | Authentik confidential-client secret. |
 | `DAYMARK_PLAID_ENVIRONMENT` | `backend/.env` | `sandbox`, or `production` | Selects the Plaid environment. |

@@ -81,6 +81,7 @@ def mount_notifications(app, Database, ReadUser, WriteUser, settings):
         row = db.get(NotificationPreferences, profile_id)
         return {"items": profile_alerts(db, profile_id, now().date()),
                 "emailAvailable": bool(user.email) and notification_email_available(db, settings),
+                "emailVerificationUrl": None if user.email else settings.oidc_flow_url(settings.oidc_email_verification_path),
                 "digest": bool(row and row.digest_enabled), "alerts": bool(row and row.alerts_enabled)}
 
     @app.put(path, status_code=204)

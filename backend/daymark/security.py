@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import secrets
 from datetime import timedelta
+from email.headerregistry import Address
+from email.errors import HeaderParseError
 
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client import OAuth
@@ -10,7 +12,7 @@ from httpx import HTTPError
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
-from .db import BrowserSession, Profile, User, Viewer, now
+from .db import AccountEmail, BrowserSession, Profile, User, Viewer, now
 
 COOKIE_NAME = "daymark_session"
 SESSION_HOURS = 12
@@ -89,19 +91,20 @@ def create_oauth(settings, client_secret=None):
     return oauth.authentik
 
 
-def create_session(db, settings, claims):
+def create_session(db, settings, claims, *, queue_email=False):
     subject = claims.get("sub")
     if claims.get("iss") != settings.oidc_issuer or not isinstance(subject, str) or not 0 < len(subject) <= 255:
         raise HTTPException(401, "The identity provider returned an invalid identity")
     email = claims.get("email") if claims.get("email_verified") is True else None
     email = email.strip().lower() if isinstance(email, str) and len(email) <= 320 else None
     name = str(claims.get("name") or claims.get("preferred_username") or email or "Daymark user")[:160]
-    query = select(User).where(User.issuer == settings.oidc_issuer, User.subject == subject)
+    query = select(User).where(User.issuer == settings.oidc_issuer, User.subject == subject).with_for_update()
     user = db.scalar(query)
     if not user:
         try:
             with db.begin_nested():
-                user = User(issuer=settings.oidc_issuer, subject=subject, name=name, email=email)
+                user = User(issuer=settings.oidc_issuer, subject=subject, name=name, email=email,
+                            needs_welcome_email=queue_email)
                 db.add(user)
                 db.flush()
                 profile = Profile(owner_id=user.id, name=name)
@@ -124,6 +127,15 @@ def create_session(db, settings, claims):
         ).values(admin_until=None))
     db.add(BrowserSession(digest=digest(token), user_id=user.id, admin_until=admin_until,
                           expires_at=time + timedelta(hours=SESSION_HOURS)))
+    if queue_email and settings.broker_url and email:
+        try:
+            recipient = Address(addr_spec=email)
+        except (ValueError, HeaderParseError):
+            recipient = None
+        if recipient and recipient.domain and recipient.addr_spec == email:
+            db.add(AccountEmail(user_id=user.id, recipient=email, welcome=user.needs_welcome_email,
+                                created_at=time, next_attempt_at=time))
+            user.needs_welcome_email = False
     return token
 
 

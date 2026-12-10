@@ -1501,11 +1501,16 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
     import hashlib
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
+    from daymark.db import AccountEmail
 
     settings, factory = runtime
     internal_origin = "https://daymark.internal.test"
     public_origin = "https://daymark.example.test"
-    settings = settings.model_copy(update={"origin": internal_origin, "public_origin": public_origin})
+    settings = settings.model_copy(update={
+        "origin": internal_origin, "public_origin": public_origin,
+        "oidc_recovery_path": "/if/flow/daymark-recovery/",
+        "broker_url": SecretStr("redis://127.0.0.1:6379/0"),
+    })
     browser_origin = public_origin if public else internal_origin
     issuer = settings.oidc_issuer.rstrip("/")
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -1532,6 +1537,8 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
 
     oauth.client_kwargs["transport"] = httpx.MockTransport(authentik_fixture)
     async with api_client(create_app(settings, factory=factory, oauth=oauth), browser_origin) as client:
+        options = await client.get("/api/auth/options")
+        assert options.json() == {"passwordRecoveryUrl": "https://auth.example.test/if/flow/daymark-recovery/"}
         redirect = await client.get("/api/auth/login", headers={"X-Forwarded-Host": "unexpected.test"})
         assert redirect.status_code == 302
         auth_params.update(parse_qs(urlsplit(redirect.headers["location"]).query))
@@ -1547,6 +1554,10 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
         assert session["admin"] is True
         replay = await client.get("/api/auth/callback", params={"code": "test-auth-code", "state": auth_params["state"][0]})
         assert replay.status_code == 401
+        with factory() as db:
+            assert [(email.recipient, email.welcome) for email in db.scalars(select(AccountEmail))] == [
+                ("signed@example.test", True),
+            ]
         headers = {"X-Daymark-CSRF": session["csrfToken"]}
         other_origin = internal_origin if public else public_origin
         denied = await client.post("/api/logout", headers={**headers, "Origin": other_origin})
@@ -3615,6 +3626,52 @@ class FakeMailServer:
     @property
     def messages(self):
         return [(session["host"], message) for session in self.sessions for message in session["messages"]]
+
+
+def test_account_emails_wait_for_verification_and_retry_delivery(runtime, monkeypatch):
+    from daymark.account_email import deliver_account_emails
+    from daymark.db import AccountEmail
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={
+        "broker_url": SecretStr("redis://127.0.0.1:6379/0"),
+        "smtp_host": "smtp.example.test", "smtp_sender_email": "daymark@example.test",
+    })
+    claims = {"iss": settings.oidc_issuer, "sub": "new-user", "email": "registered@example.test"}
+    with factory.begin() as db:
+        create_session(db, settings, {**claims, "email_verified": False}, queue_email=True)
+        assert db.scalar(select(AccountEmail)) is None
+    mail = FakeMailServer(monkeypatch)
+    mail.down = True
+    with factory.begin() as db:
+        create_session(db, settings, {**claims, "email_verified": True}, queue_email=True)
+    deliver_account_emails(factory, settings)
+    with factory.begin() as db:
+        pending = db.scalar(select(AccountEmail))
+        assert pending.welcome
+        pending.next_attempt_at = now() - timedelta(seconds=1)
+    mail.down = False
+    deliver_account_emails(factory, settings)
+    deliver_account_emails(factory, settings)
+    assert [message["Subject"] for _, message in mail.messages] == ["Welcome to Daymark"]
+    assert mail.messages[0][1]["To"] == claims["email"]
+    assert claims["email"] in mail.messages[0][1].get_content()
+
+    with factory.begin() as db:
+        create_session(db, settings, {**claims, "email_verified": True}, queue_email=True)
+        create_session(db, settings, {**claims, "email": "updated@example.test", "email_verified": True}, queue_email=True)
+    deliver_account_emails(factory, settings)
+    assert [(message["Subject"], message["To"]) for _, message in mail.messages] == [
+        ("Welcome to Daymark", claims["email"]), ("New sign-in to Daymark", "updated@example.test"),
+    ]
+    with factory.begin() as db:
+        assert db.scalar(select(AccountEmail)) is None
+
+
+def test_password_recovery_uses_the_configured_identity_provider(runtime):
+    settings, _ = runtime
+    assert settings.oidc_flow_url(None) is None
+    assert settings.oidc_flow_url("/if/flow/daymark-recovery/") == "https://auth.example.test/if/flow/daymark-recovery/"
 
 
 def test_smtp_environment_settings_follow_the_validation_rules():

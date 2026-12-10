@@ -10,6 +10,7 @@ interface NotificationSettings {
   digest: boolean;
   alerts: boolean;
   emailAvailable: boolean;
+  emailVerificationUrl?: string | null;
   items: {id: string; label: string; title: string; due: string | null; path: string; urgent: boolean}[];
 }
 interface PushSettings {publicKey: string | null; active: boolean}
@@ -25,8 +26,11 @@ interface PushSettings {publicKey: string | null; active: boolean}
       <section class="panel settings-card">
         <header class="panel-heading"><h2>Email preferences</h2></header>
         <p class="secondary">{{ data.emailAvailable
-          ? 'Daymark sends reminders to the verified email on your sign-in account.'
+          ? 'Sign-in alerts and enabled reminders go to the verified email on your account.'
           : 'Email delivery needs a verified sign-in address and a configured mail service.' }}</p>
+        @if (data.emailVerificationUrl) {
+          <p><a class="text-action" [href]="data.emailVerificationUrl">Verify your account email</a></p>
+        }
         <div class="switch-row"><span id="weekly-digest">Weekly digest</span>
           <button daymarkSwitch [checked]="data.digest" [disabled]="resource.saving() || (!data.emailAvailable && !data.digest)"
             aria-labelledby="weekly-digest" (click)="save(!data.digest, data.alerts)"></button></div>
