@@ -90,16 +90,17 @@ def coin_spec(slug):
 
 def find_coins(query):
     query = re.sub(r"\bgeorge (?:the )?(?:5|five|fifth)\b", "george v", query.casefold())
+    query = re.sub(r"£\s*1\b", "one pound", query)
     terms = [term for term in re.findall(r"[a-z0-9]+", query) if term not in {"coin", "coins"}]
     if not terms:
         return []
 
-    def matches(coin):
-        name = (coin["name"] + " " + coin["metal"]).casefold()
+    def matches(coin, aliases=""):
+        name = f'{coin["name"]} {coin["metal"]} {aliases}'.casefold()
         words = re.findall(r"[a-z0-9]+", name)
         return all(term in words if len(term) == 1 else term in name for term in terms)
 
-    presets = [coin for coin in ROYAL_MINT_COINS.values() if matches(coin)]
+    presets = [coin for slug, coin in ROYAL_MINT_COINS.items() if matches(coin, ROYAL_MINT_ALIASES[slug])]
     try:
         dealer_catalog = coin_catalog()
     except CoinPricesUnavailable:
@@ -115,16 +116,20 @@ def fine_ounces(weight, unit, purity):
     return ounces * purity / 100
 
 
-# Nominal weights and 22-carat alloy from the linked Royal Mint specifications.
+# Standard weights and 22-carat alloy from the Coinage Act 1870.
 ROYAL_MINT_COINS = {
     slug: {"slug": slug, "name": name, "metal": "gold", "source": "royal-mint",
            "sourceUrl": source, "fineOunces": str(fine_ounces(Decimal(grams), "g", Decimal(22) / 24 * 100))}
     for slug, name, grams, source in (
-        ("daymark-george-v-full-sovereign", "George V Full Sovereign", "7.98",
+        ("daymark-george-v-full-sovereign", "George V Full Sovereign", "7.98805",
          "https://www.royalmint.com/shop/coin-sets/The-George-V-First-and-Last-Sovereign-Set/"),
-        ("daymark-george-v-half-sovereign", "George V Half-Sovereign", "3.99",
+        ("daymark-george-v-half-sovereign", "George V Half-Sovereign", "3.99402",
          "https://www.royalmint.com/sovereign/all/George-V-Half-Sovereign/"),
     )
+}
+ROYAL_MINT_ALIASES = {
+    "daymark-george-v-full-sovereign": "united kingdom uk british great britain one pound 1 pound 20 shillings",
+    "daymark-george-v-half-sovereign": "united kingdom uk british great britain half pound 10 shillings",
 }
 
 
