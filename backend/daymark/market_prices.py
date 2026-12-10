@@ -19,6 +19,10 @@ class MarketRateLimited(MarketUnavailable):
     pass
 
 
+class MarketRestricted(MarketUnavailable):
+    pass
+
+
 def finnhub(endpoint, api_key, **query):
     return _finnhub(endpoint, api_key, dict, query)
 
@@ -35,6 +39,8 @@ def _finnhub(endpoint, api_key, response_type, query):
         response = client.getresponse()
         if response.status == 429:
             raise MarketRateLimited
+        if response.status == 403:
+            raise MarketRestricted
         if response.status != 200:
             raise MarketUnavailable
         payload = json.loads(response.read(2 * 1024 * 1024), parse_float=Decimal)

@@ -90,7 +90,8 @@ def search_cache(db, query, api_key=None):
 
 def serialize_company(row, *, configured, held):
     if row is not None and row.payload is not None:
-        return {"status": "available" if row.payload.get("profile") else "unavailable",
+        status = "available" if row.payload.get("profile") else row.payload.get("status", "unavailable")
+        return {"status": status,
                 "profile": None, **row.payload, "updatedAt": utc(row.refreshed_at),
                 "stale": utc(row.refreshed_at) + FRESH_FOR <= now()}
     return {"status": ("unconfigured" if not configured else "pending" if held and row is None
@@ -144,8 +145,65 @@ def news_rows(rows):
     return sorted(result.values(), key=lambda row: row["publishedAt"], reverse=True)[:12]
 
 
+REPORTED_CONCEPTS = {
+    "RevenueFromContractWithCustomerExcludingAssessedTax": "revenue",
+    "SalesRevenueNet": "revenue",
+    "Revenues": "revenue",
+    "NetIncomeLoss": "netIncome",
+    "GrossProfit": "grossProfit",
+    "OperatingIncomeLoss": "operatingIncome",
+    "Assets": "assets",
+    "Liabilities": "liabilities",
+    "StockholdersEquity": "equity",
+    "NetCashProvidedByUsedInOperatingActivities": "operatingCash",
+    "PaymentsToAcquirePropertyPlantAndEquipment": "capitalSpending",
+}
+
+
+def reported_rows(rows):
+    reports = {}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("report"), dict):
+            continue
+        day = date_value(str(row.get("endDate", ""))[:10])
+        if not day:
+            continue
+        amounts = {}
+        for section in ("ic", "bs", "cf"):
+            facts = row["report"].get(section)
+            if not isinstance(facts, list):
+                continue
+            for fact in facts:
+                if not isinstance(fact, dict):
+                    continue
+                concept = str(fact.get("concept") or "").replace(":", "_")
+                key = REPORTED_CONCEPTS.get(concept.removeprefix("us-gaap_")) if concept.startswith("us-gaap_") else None
+                currency = str(fact.get("unit") or "").upper()
+                value = numeric(fact.get("value"))
+                if key and CURRENCY.fullmatch(currency) and value is not None:
+                    amounts.setdefault(key, {"value": value, "currency": currency})
+        if amounts:
+            reports.setdefault(day, {"date": day, "amounts": amounts})
+    return sorted(reports.values(), key=lambda row: row["date"], reverse=True)[:3]
+
+
+def ownership_rows(rows):
+    result = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name, shares = row.get("name"), numeric(row.get("share"))
+        filing = date_value(row.get("filingDate"))
+        if isinstance(name, str) and name.strip() and shares is not None and shares > 0:
+            result.append({"name": name[:150], "shares": shares, "date": filing})
+    return sorted(result, key=lambda row: row["shares"], reverse=True)[:8]
+
+
 def company_research(api_key, symbol, currency, previous):
-    row = market.finnhub("stock/profile2", api_key, symbol=symbol)
+    try:
+        row = market.finnhub("stock/profile2", api_key, symbol=symbol)
+    except market.MarketRestricted:
+        return {"status": "restricted"}
     profile = market.normalize_company_profile(row, symbol, currency)
     if not profile:
         if previous.get("profile"):
@@ -153,7 +211,9 @@ def company_research(api_key, symbol, currency, previous):
         return {}
     profile.update({field: value for field in ("marketCapitalization", "shareOutstanding")
                     if (value := numeric(row.get(field))) is not None})
-    data = {**previous, "profile": profile}
+    data = {key: value for key, value in previous.items() if key != "status"}
+    data["profile"] = profile
+    coverage = {"prices": "missing"}
 
     def metrics():
         result = market.finnhub("stock/metric", api_key, symbol=symbol, metric="all").get("metric")
@@ -171,6 +231,18 @@ def company_research(api_key, symbol, currency, previous):
                                                 "quotedAt": traded.astimezone(timezone.utc).isoformat()}
         return sorted(points.values(), key=lambda point: point["date"])[-366:]
 
+    def dataset(endpoint, collection, **params):
+        rows = market.finnhub(endpoint, api_key, symbol=symbol, **params).get(collection)
+        return rows if isinstance(rows, list) else []
+
+    def targets():
+        row = market.finnhub("stock/price-target", api_key, symbol=symbol)
+        values = {key: value for key in ("targetLow", "targetHigh", "targetMean", "targetMedian", "numberAnalysts")
+                  if (value := numeric(row.get(key))) is not None}
+        if row.get("symbol") != symbol or not any(key.startswith("target") and value > 0 for key, value in values.items()):
+            return None
+        return {**values, "date": date_value(str(row.get("lastUpdated", ""))[:10])}
+
     today = now().date()
     requests = [
         ("metrics", metrics),
@@ -181,14 +253,28 @@ def company_research(api_key, symbol, currency, previous):
         ("news", lambda: news_rows(market.finnhub_rows("company-news", api_key, symbol=symbol, **{
             "from": (today - timedelta(days=14)).isoformat(), "to": today.isoformat(),
         }))),
+        ("reported", lambda: reported_rows(dataset("stock/financials-reported", "data", freq="annual",
+                                                   **{"from": (today - timedelta(days=3 * 366)).isoformat()}))),
+        ("targets", targets),
+        ("ownership", lambda: ownership_rows(dataset("stock/ownership", "ownership", limit=8))),
     ]
     if currency == "USD":
         requests.insert(0, ("prices", quote_history))
+    throttled = False
     for field, fetch in requests:
+        if throttled:
+            coverage[field] = "temporary"
+            continue
         try:
             data[field] = fetch()
+        except market.MarketRestricted:
+            data.pop(field, None)
+            coverage[field] = "restricted"
         except market.MarketRateLimited:
-            break
+            throttled = True
+            coverage[field] = "temporary"
         except market.MarketUnavailable:
-            continue
-    return data
+            coverage[field] = "temporary"
+        else:
+            coverage[field] = "available" if data[field] else "missing"
+    return {**data, "coverage": coverage}

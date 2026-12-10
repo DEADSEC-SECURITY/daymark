@@ -46,3 +46,15 @@ h3 { font-size: .93rem; letter-spacing: 0; }
   .quote { text-align: start; }
   .section-links { gap: 0 15px; }
 }
+
+.research-missing { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--muted); font-size: .8rem; font-weight: 500; }
+.blurred-data { display: inline-block; inline-size: 1.6rem; block-size: .55rem; border-radius: 3px; background: var(--muted); filter: blur(2px); opacity: .35; }
+.coverage-notice { border: 1px dashed var(--line); border-radius: 7px; padding: 12px; display: grid; gap: 8px; }
+.coverage-notice p { font-size: .85rem; }
+.coverage-notice a { color: var(--teal); text-decoration: underline; }
+.placeholder-lines { display: grid; gap: 5px; justify-items: start; }
+.placeholder-lines .blurred-data:nth-child(1) { inline-size: min(82%, 13rem); }
+.placeholder-lines .blurred-data:nth-child(2) { inline-size: min(65%, 9rem); }
+.placeholder-lines .blurred-data:nth-child(3) { inline-size: min(50%, 6rem); }
+.research-financials section > h3 { margin: 16px 0 5px; }
+.metric-list dd { flex-shrink: 0; }
