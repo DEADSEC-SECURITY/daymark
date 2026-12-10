@@ -1278,13 +1278,18 @@ async def test_receipt_backfill_and_interrupted_upload_cleanup(runtime, photo_st
 
 
 @pytest.mark.asyncio
-async def test_signed_oidc_callback_with_pkce_and_state(runtime):
+@pytest.mark.parametrize("public", [False, True])
+async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
     import base64
     import hashlib
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
 
     settings, factory = runtime
+    internal_origin = "https://daymark.internal.test"
+    public_origin = "https://daymark.example.test"
+    settings = settings.model_copy(update={"origin": internal_origin, "public_origin": public_origin})
+    browser_origin = public_origin if public else internal_origin
     issuer = settings.oidc_issuer.rstrip("/")
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     auth_params = {}
@@ -1309,11 +1314,12 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime):
         return httpx.Response(200, json={"access_token": "synthetic-test-value", "token_type": "Bearer", "id_token": token})
 
     oauth.client_kwargs["transport"] = httpx.MockTransport(authentik_fixture)
-    async with api_client(create_app(settings, factory=factory, oauth=oauth), settings.origin) as client:
-        redirect = await client.get("/api/auth/login")
+    async with api_client(create_app(settings, factory=factory, oauth=oauth), browser_origin) as client:
+        redirect = await client.get("/api/auth/login", headers={"X-Forwarded-Host": "unexpected.test"})
         assert redirect.status_code == 302
         auth_params.update(parse_qs(urlsplit(redirect.headers["location"]).query))
         assert auth_params["code_challenge_method"] == ["S256"]
+        assert auth_params["redirect_uri"] == [browser_origin + "/api/auth/callback"]
         invalid = await client.get("/api/auth/callback", params={"code": "test-auth-code", "state": "wrong"})
         assert invalid.status_code == 401
         response = await client.get("/api/auth/callback", params={"code": "test-auth-code", "state": auth_params["state"][0]})
@@ -1324,6 +1330,11 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime):
         assert session["admin"] is True
         replay = await client.get("/api/auth/callback", params={"code": "test-auth-code", "state": auth_params["state"][0]})
         assert replay.status_code == 401
+        headers = {"X-Daymark-CSRF": session["csrfToken"]}
+        other_origin = internal_origin if public else public_origin
+        denied = await client.post("/api/logout", headers={**headers, "Origin": other_origin})
+        assert denied.status_code == 403
+        assert (await client.post("/api/logout", headers={**headers, "Origin": browser_origin})).status_code == 204
 
 
 @pytest.mark.asyncio

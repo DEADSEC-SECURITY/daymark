@@ -34,12 +34,14 @@ class DaymarkMCP(FastMCP):
         return await super().call_tool(name, arguments)
 
 
-def create_mcp(app, factory, origin):
+def create_mcp(app, factory, origin, public_origin=None):
+    origins = [origin, public_origin] if public_origin else [origin]
     server = DaymarkMCP(ProfileActions(app, origin),
                         instructions="Work with the profile assigned to this credential. Monetary amounts use integer minor units. Use search tools to get Daymark IDs before calling a tool that requires them.",
                         stateless_http=True, json_response=True, streamable_http_path="/mcp",
                         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True,
-                            allowed_hosts=[urlsplit(origin).netloc, "localhost:*", "127.0.0.1:*"], allowed_origins=[origin]))
+                            allowed_hosts=[*(urlsplit(value).netloc for value in origins), "localhost:*", "127.0.0.1:*"],
+                            allowed_origins=origins))
 
     def profile(ctx):
         return ctx.request_context.request.state.daymark_mcp_access.profile_id

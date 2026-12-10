@@ -133,7 +133,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
                 return JSONResponse({"detail": "A valid Daymark credential is required"}, status_code=401,
                                     headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})
             origin = request.headers.get("Origin")
-            if origin and origin != settings.origin:
+            if origin and origin != settings.request_origin(request.headers.get("Host", "")):
                 return JSONResponse({"detail": "Invalid request origin"}, status_code=403)
             request.state.daymark_mcp_access = access
         response = await call_next(request)
@@ -158,8 +158,9 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
 
     @app.get("/api/auth/login")
     async def login(request: Request):
+        origin = settings.request_origin(request.headers.get("Host", ""))
         return await oauth.authorize_redirect(
-            request, settings.origin + "/api/auth/callback", nonce=secrets.token_urlsafe(24),
+            request, origin + "/api/auth/callback", nonce=secrets.token_urlsafe(24),
         )
 
     @app.get("/api/auth/callback")
@@ -572,6 +573,6 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_reports_routes(app, Database, ReadUser, WriteUser)
     mount_warranties(app, Database, ReadUser, WriteUser, factory, receipt_storage)
     mount_review_routes(app, Database, ReadUser, WriteUser)
-    mcp = create_mcp(app, factory, settings.origin)
+    mcp = create_mcp(app, factory, settings.origin, settings.public_origin)
     app.router.routes.extend(mcp.streamable_http_app().routes)
     return app
