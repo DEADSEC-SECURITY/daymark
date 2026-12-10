@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, select
 
 from .asset_prices import ASSET_KEY_FIELDS, ASSET_PROVIDERS, AssetDetails, AssetKind, AssetPriceUnavailable, asset_price, crypto_prices
-from .coin_prices import (COIN_SLUG, CoinPricesUnavailable, coin_catalog, dealer_offers, find_coins,
+from .coin_prices import (COIN_SLUG, CoinPricesUnavailable, coin_spec, dealer_offers, find_coins,
                           fine_ounces, metal_quotes)
 from .db import MANUAL_SOURCE, Account, BankItem, InvestmentSnapshot, Profile, User, now
 from .fx import REFERENCE_CURRENCIES, CurrencyConversion, reference_rates
@@ -131,14 +131,15 @@ def manual_value(row, body, existing):
 def coin_details(coin, existing):
     if coin.catalog_slug:
         if existing.get("slug") == coin.catalog_slug:
-            return {key: existing[key] for key in ("slug", "name", "metal", "fineOunces", "source")}
+            return {key: existing[key] for key in ("slug", "name", "metal", "fineOunces", "source", "sourceUrl")
+                    if key in existing}
         try:
-            match = coin_catalog().get(coin.catalog_slug)
+            match = coin_spec(coin.catalog_slug)
         except CoinPricesUnavailable:
             raise HTTPException(502, "Coin lookup is unavailable. You can enter weight and purity instead.") from None
         if match is None:
             raise HTTPException(422, "Choose a coin from the catalog or enter its weight and purity.")
-        return {**match, "source": "bullion-price-check"}
+        return match
     return {"metal": coin.metal, "weight": str(coin.weight), "unit": coin.unit, "purity": str(coin.purity),
             "fineOunces": str(fine_ounces(coin.weight, coin.unit, coin.purity))}
 
@@ -353,11 +354,11 @@ def mount_manual_holdings(app, Database, ReadUser, WriteUser, settings):
         require_profile(db, user, profile_id, owner=True)
         account = manual_account(db, profile_id, account_id)
         _, rows = holding_rows(db, account)
-        slug = next((row.get("coin", {}).get("slug") for row in rows if row["id"] == str(holding_id)), None)
-        if not slug:
-            raise HTTPException(404, "No catalog coin is linked to this holding.")
+        coin = next((row.get("coin") for row in rows if row["id"] == str(holding_id)), None)
+        if not coin or not coin.get("slug") or coin.get("source") == "royal-mint":
+            raise HTTPException(404, "Dealer prices are unavailable for this holding.")
         try:
-            return dealer_offers(slug)
+            return dealer_offers(coin["slug"])
         except CoinPricesUnavailable:
             raise HTTPException(502, "Dealer offers are temporarily unavailable.") from None
 
