@@ -84,7 +84,8 @@ small { font-size: .85em; color: var(--muted); }
 .collapsed .sidebar-foot { padding: 10px 0 0; }
 .sidebar-backdrop { display: none; }
 
-.workspace { width: 100%; min-width: 0; padding: clamp(24px, 2.5vw, 38px) var(--page-gutter) max(36px, var(--page-gutter)); }
+/* Page layouts query this container, so they respond to the content area whether the sidebar is open or collapsed. */
+.workspace { width: 100%; min-width: 0; padding: clamp(24px, 2.5vw, 38px) var(--page-gutter) max(36px, var(--page-gutter)); container: workspace / inline-size; }
 .page-title { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; margin: 0 0 var(--panel-gap); }
 .page-title .secondary { margin-top: 6px; font-size: clamp(.92rem, 1.3vw, 1.16rem); }
 .panel { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
@@ -437,7 +438,6 @@ daymark-transaction-notes { display: block; }
 @media (max-width: 1240px) {
   .sidebar { padding-inline: 16px; }
   .worth-panel { padding: 25px 23px; }
-  .transaction-table.detail-open .date-col { display: none; }
 }
 @media (max-width: 1080px) {
   .shell, .shell.collapsed { grid-template-columns: 64px minmax(0, 1fr); }
@@ -461,18 +461,33 @@ daymark-transaction-notes { display: block; }
   .worth-head { grid-template-columns: repeat(3,minmax(0,1fr)) auto; }
   .chart-range { margin-top: 3px; }
 }
-@media (max-width: 920px) {
+/* While transaction details sit beside the table (the content area is wider than 860px), the table gives up columns. */
+@container workspace (min-width: 861px) and (max-width: 1100px) {
+  .transaction-table.detail-open .date-col { display: none; }
+}
+@container workspace (min-width: 861px) and (max-width: 1000px) {
+  .transaction-table.detail-open .account-col { display: none; }
+}
+@container workspace (max-width: 940px) {
+  .account-layout { grid-template-columns: clamp(320px, 44%, 400px) minmax(0,1fr); }
+}
+@container workspace (max-width: 800px) {
   .settings-layout, .integration-layout { grid-template-columns: minmax(0,1fr); }
 }
-@media (max-width: 860px) {
-  .transaction-layout.with-detail { grid-template-columns: minmax(0,1fr); }
-  .transaction-table.detail-open .date-col { display: table-cell; }
-  .worth-head { grid-template-columns: repeat(3,minmax(0,1fr)); }
+@container workspace (max-width: 744px) {
   .filters { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+}
+@container workspace (max-width: 700px) {
+  .account-layout { grid-template-columns: minmax(0,1fr); }
+}
+@container workspace (max-width: 688px) {
+  .transaction-table .account-col { display: none; }
+}
+@media (max-width: 860px) {
+  .worth-head { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
 @media (max-width: 800px) {
   .recent-panel, .ledger-panel, .transaction-detail, .settings-panel { padding: 17px 15px; }
-  .transaction-table .account-col { display: none; }
   .net-chart { margin-top: 26px; }
 }
 @media (max-width: 640px) {
@@ -752,24 +767,35 @@ a.overview-clear:hover { border-color: var(--strong-line); background: var(--sid
 .reward-summary small { display: block; }
 .reward-summary dd { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 
-@media (max-width: 985px) {
-  .report-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 820px) {
-  .report-workspace, .review-layout.review-selected, .recurring-layout { grid-template-columns: minmax(0, 1fr); }
-  .recurring-summary { grid-template-columns: minmax(0, 1fr); }
-  .review-detail { order: -1; }
-}
-@media (max-width: 720px) {
-  .overview-grid { grid-template-columns: minmax(0, 1fr); }
+@container workspace (max-width: 1040px) {
+  /* A side column no longer fits beside the main one: its cards move below, two across. */
+  .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .overview-main, .overview-side { display: contents; }
+  .overview-worth, .overview-transactions { grid-column: 1 / -1; }
   .overview-upcoming { order: 1; }
   .overview-review, .overview-clear { order: 2; }
-  .overview-accounts { order: 3; }
+  .overview-accounts, .overview-card-guide { order: 3; }
   .overview-transactions { order: 4; }
+  .recurring-layout { grid-template-columns: minmax(0, 1fr); }
+  .recurring-side { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; }
+}
+@container workspace (max-width: 862px) {
+  .report-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container workspace (max-width: 760px) {
+  .report-workspace, .review-layout.review-selected { grid-template-columns: minmax(0, 1fr); }
+  .review-detail { order: -1; }
+}
+@container workspace (max-width: 613px) {
+  .overview-grid { grid-template-columns: minmax(0, 1fr); }
   .overview-card-guide { order: 5; }
-  .card-guide-more { min-height: 44px; }
   .report-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container workspace (max-width: 520px) {
+  .recurring-summary { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .card-guide-more { min-height: 44px; }
 }
 @media (max-width: 450px) {
   .reward-pair { grid-template-columns: minmax(0, 1fr); }
@@ -790,7 +816,7 @@ a.overview-clear:hover { border-color: var(--strong-line); background: var(--sid
 .sidebar-currency[aria-checked="true"] { color: var(--teal-dark); }
 .sidebar-currency[aria-checked="true"] svg { color: inherit; }
 .transaction-conversion-mobile { display: none; }
-@media (max-width: 760px) {
+@container workspace (max-width: 650px) {
   .transaction-table .transaction-conversion { display: none; }
   .transaction-conversion-mobile { display: block; font-weight: 450; margin-block-start: 3px; }
 }

@@ -59,13 +59,18 @@ td small { display: block; color: var(--muted); }
 .company-facts dd { margin: 4px 0 0; font-weight: 650; overflow-wrap: anywhere; }
 .company-section { border-top: 1px solid var(--line); padding-top: 13px; }
 .company-section .button { justify-self: start; }
-@media (max-width: 900px) {
-  .investment-page { grid-template-columns: minmax(0, 1fr); }
+@container workspace (max-width: 1040px) {
+  /* The side column no longer fits: gains and allocation sit side by side under the chart. */
+  .investment-page { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .investment-main, .investment-side { display: contents; }
+  .investment-main > *, .coverage-panel { grid-column: 1 / -1; }
   .gains-panel { order: 1; }
   .allocation-panel { order: 2; }
   .holdings-panel { order: 3; }
   .coverage-panel { order: 4; }
+}
+@container workspace (max-width: 613px) {
+  .investment-page { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 580px) {
   .investment-page { gap: 12px; }

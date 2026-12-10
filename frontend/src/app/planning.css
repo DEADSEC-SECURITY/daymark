@@ -68,9 +68,14 @@
   .budget-row { grid-template-columns: minmax(0, 1fr) auto auto; padding-block: 8px; }
   .budget-row .budget-meter { grid-column: 1 / -1; grid-row: 2; }
 }
-@media (max-width: 900px) {
+@container workspace (max-width: 940px) {
+  /* The side column no longer fits: its cards move under the category budgets, side by side. */
   .budget-layout { grid-template-columns: minmax(0, 1fr); }
+  .budget-side { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; }
+}
+@container workspace (max-width: 620px) {
+  .budget-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
-  .budget-summary, .pool-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pool-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

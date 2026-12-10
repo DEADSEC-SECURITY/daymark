@@ -103,7 +103,7 @@
 .modal-footer.removing { background: light-dark(#fbeeeb, #3e2724); color: light-dark(#7c2a1f, #f4b3a8); }
 .goal-remove-confirm { justify-content: space-between; }
 .goal-editor-error { overflow-wrap: anywhere; }
-@media (max-width: 820px) {
+@container workspace (max-width: 707px) {
   .goal-columns { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
