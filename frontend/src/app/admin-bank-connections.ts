@@ -1,17 +1,14 @@
-import { TitleCasePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AdminData } from './admin-data';
 import { AdminKeyRow, type KeyService } from './admin-keys';
-import { FormSelect } from './form-select';
 import { Icon } from './icon';
 import { LiveApi } from './live-api';
 import { PreviewStore } from './preview-store';
-import { errorText } from './workflow-tools';
 
 @Component({
   selector: 'daymark-admin-bank-connections',
-  imports: [AdminKeyRow, FormSelect, Icon, RouterLink, TitleCasePipe],
+  imports: [AdminKeyRow, Icon, RouterLink],
   styleUrl: './admin-settings.css',
   templateUrl: './admin-bank-connections.html',
 })
@@ -19,13 +16,6 @@ export default class AdminBankConnectionsPage {
   private readonly data = inject(AdminData);
   private readonly api = inject(LiveApi);
   readonly store = inject(PreviewStore);
-  readonly teller = computed(() => this.data.settings()?.integrations.teller);
-  readonly tellerEditing = signal(false);
-  readonly tellerMode = signal<string | null>(null);
-  readonly tellerEnvironment = computed(() => this.tellerMode() ?? this.teller()?.environment ?? 'sandbox');
-  readonly tellerBusy = signal(false);
-  readonly tellerError = signal('');
-  readonly tellerNote = signal('');
 
   readonly plaid = computed<KeyService>(() => {
     const settings = this.data.settings()?.integrations.plaid;
@@ -48,33 +38,4 @@ export default class AdminBankConnectionsPage {
       },
     };
   });
-
-  editTeller(open: boolean): void {
-    this.tellerEditing.set(open);
-    this.tellerMode.set(null);
-    this.tellerError.set('');
-    this.tellerNote.set('');
-  }
-
-  async saveTeller(form: HTMLFormElement): Promise<void> {
-    const fields = new FormData(form);
-    await this.updateTeller('PUT', Object.fromEntries(fields));
-    form.querySelectorAll('textarea').forEach(field => field.value = '');
-  }
-
-  async resetTeller(): Promise<void> { await this.updateTeller('DELETE'); }
-
-  private async updateTeller(method: 'PUT' | 'DELETE', body?: object): Promise<void> {
-    if (this.tellerBusy()) return;
-    this.tellerBusy.set(true);
-    this.tellerError.set('');
-    this.tellerNote.set('');
-    try {
-      await this.api.request(method, '/api/admin/teller', body);
-      await this.data.load();
-      this.editTeller(false);
-      this.tellerNote.set(method === 'PUT' ? 'Teller application saved.' : 'Using server settings.');
-    } catch (error) { this.tellerError.set(errorText(error)); }
-    finally { this.tellerBusy.set(false); }
-  }
 }

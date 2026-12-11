@@ -15,15 +15,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from .bank_provider_clients import (
-    BANK_SOURCES, ENABLE_SOURCE, HISTORY_DAYS, PROVIDER_PAYLOAD_ERRORS, TELLER_SOURCE, BankProviderError,
-    EnableBanking, Teller, currency_code, fingerprint, teller_configured, text_value,
-    verify_teller_enrollment,
+    ENABLE_SOURCE, HISTORY_DAYS, PROVIDER_PAYLOAD_ERRORS, BankProviderError,
+    EnableBanking, currency_code, fingerprint, text_value,
 )
-from .db import BankItem, EnableBankingSettings, LinkSession, Profile, now
+from .db import TELLER_SOURCE, BankItem, EnableBankingSettings, LinkSession, Profile, now
 from .ibkr import IBKR_SOURCE, sync_connection as sync_existing_connection
 from .ledger import persist_transactions, save_accounts
 from .plaid import PlaidError
-from .runtime_integrations import teller_settings
 from .security import require_profile
 
 ENABLE_CALLBACK = "/api/bank-connections/enable-banking/callback"
@@ -43,15 +41,8 @@ class EnableLinkStart(LinkStart):
     bank: str = Field(min_length=1, max_length=200)
 
 
-class TellerSuccess(BaseModel):
-    access_token: SecretStr = Field(min_length=8, max_length=200)
-    user_id: str = Field(pattern=r"^usr_[a-zA-Z0-9_-]{1,150}$")
-    enrollment_id: str = Field(pattern=r"^enr_[a-zA-Z0-9_-]{1,150}$")
-    signatures: list[str] = Field(min_length=1, max_length=8)
-
-
 def connection_sources(settings):
-    return (settings.plaid_environment, IBKR_SOURCE, *BANK_SOURCES)
+    return (settings.plaid_environment, IBKR_SOURCE, ENABLE_SOURCE)
 
 
 def aware(value):
@@ -72,10 +63,7 @@ def load_credential(plaid, value):
 def revoke_provider(db, plaid, item):
     details = load_credential(plaid, item.token_ciphertext)
     try:
-        if item.environment == ENABLE_SOURCE:
-            enable_client(db, plaid, item.profile_id).revoke(details["session_id"])
-        else:
-            Teller(teller_settings(db, plaid.settings), details["token"]).revoke()
+        enable_client(db, plaid, item.profile_id).revoke(details["session_id"])
     except BankProviderError as error:
         if not error.reconnect:
             raise
@@ -87,7 +75,9 @@ def sync_connection(factory, plaid, item_id):
         if item is None:
             return False
         profile, provider = item.profile_id, item.environment
-    if provider not in BANK_SOURCES:
+    if provider == TELLER_SOURCE:
+        return False
+    if provider != ENABLE_SOURCE:
         return sync_existing_connection(factory, plaid, item_id)
 
     with factory.begin() as db:
@@ -106,19 +96,12 @@ def sync_connection(factory, plaid, item_id):
         # Overlap posted transactions to catch delayed and corrected postings.
         earliest = now().date() - timedelta(days=HISTORY_DAYS)
         since = max(earliest, last_import.date() - timedelta(days=14)) if last_import else earliest
-        if provider == ENABLE_SOURCE:
-            expiry = datetime.fromisoformat(credential["expires"])
-            if aware(expiry) <= now():
-                raise BankProviderError("ENABLE_BANKING_CONSENT_EXPIRED", reconnect=True)
-            with factory() as db:
-                client = enable_client(db, plaid, profile)
-            accounts, entries = client.fetch(credential, since)
-        else:
-            with factory() as db:
-                active = teller_settings(db, plaid.settings)
-            if credential["environment"] != active.teller_environment:
-                raise BankProviderError("TELLER_ENVIRONMENT_CHANGED", reconnect=True)
-            accounts, entries = Teller(active, credential["token"]).fetch(credential["enrollment"], since)
+        expiry = datetime.fromisoformat(credential["expires"])
+        if aware(expiry) <= now():
+            raise BankProviderError("ENABLE_BANKING_CONSENT_EXPIRED", reconnect=True)
+        with factory() as db:
+            client = enable_client(db, plaid, profile)
+        accounts, entries = client.fetch(credential, since)
     except BankProviderError as error:
         failure = error
     except PROVIDER_PAYLOAD_ERRORS:
@@ -220,7 +203,7 @@ def mount_bank_connections(app, Database, ReadUser, WriteUser, plaid, settings, 
     async def connector_validation(request, error):
         # Pydantic includes rejected input in errors by default. Hide bank tokens and PEM contents.
         route = getattr(request.scope.get("route"), "path", None)
-        if route in {base + "/enable-banking", base + "/teller/links/{link_id}/complete", "/api/admin/teller"}:
+        if route == base + "/enable-banking":
             return JSONResponse({"detail": "Check the bank provider settings and try again."}, status_code=422)
         return await request_validation_exception_handler(request, error)
 
@@ -234,10 +217,8 @@ def mount_bank_connections(app, Database, ReadUser, WriteUser, plaid, settings, 
     def status(profile_id: str, request: Request, db: Database, user: ReadUser):
         require_profile(db, user, profile_id, owner=True)
         enable = db.get(EnableBankingSettings, profile_id)
-        teller = teller_settings(db, settings)
         return {"enableBanking": {"configured": enable is not None,
-                                  "callback": settings.request_origin(request.headers.get("host", "")) + ENABLE_CALLBACK},
-                "teller": {"configured": teller_configured(teller), "environment": teller.teller_environment}}
+                                  "callback": settings.request_origin(request.headers.get("host", "")) + ENABLE_CALLBACK}}
 
     @app.put(base + "/enable-banking", status_code=204)
     def save_enable_settings(profile_id: str, body: EnableCredentials, db: Database, user: WriteUser):
@@ -345,51 +326,3 @@ def mount_bank_connections(app, Database, ReadUser, WriteUser, plaid, settings, 
             except BankProviderError:
                 pass
         return RedirectResponse("/accounts?bankConnection=connected", status_code=303)
-
-    @app.post(base + "/teller/links", status_code=201)
-    def start_teller(profile_id: str, body: LinkStart, db: Database, user: WriteUser):
-        require_profile(db, user, profile_id, owner=True, lock=True)
-        active = teller_settings(db, settings)
-        if not teller_configured(active):
-            raise BankProviderError("TELLER_NOT_CONFIGURED")
-        target = reconnect_item(db, profile_id, TELLER_SOURCE, body.reconnect_item_id)
-        old = load_credential(plaid, target.token_ciphertext) if target else {}
-        if old and old["environment"] != active.teller_environment:
-            raise HTTPException(409, "Use the original Teller environment to reconnect.")
-        session = LinkSession(profile_id=profile_id, provider=TELLER_SOURCE, expires_at=now() + timedelta(minutes=20),
-                              reconnect_item_id=target.id if target else None,
-                              token_ciphertext=plaid.seal(active.teller_environment))
-        db.add(session)
-        db.commit()
-        return {"id": session.id, "nonce": session.id, "applicationId": active.teller_application_id,
-                "environment": active.teller_environment, "enrollmentId": old.get("enrollment")}
-
-    @app.post(base + "/teller/links/{link_id}/complete", status_code=202)
-    def complete_teller(profile_id: str, link_id: UUID, body: TellerSuccess, db: Database, user: WriteUser,
-                        background: BackgroundTasks):
-        require_profile(db, user, profile_id, owner=True, lock=True)
-        session = require_link(db, profile_id, link_id, TELLER_SOURCE)
-        active = teller_settings(db, settings)
-        if not teller_configured(active):
-            raise BankProviderError("TELLER_NOT_CONFIGURED")
-        if session.item_id:
-            return {"id": session.item_id}
-        if not session.token_ciphertext or plaid.open(session.token_ciphertext) != active.teller_environment:
-            raise HTTPException(409, "Restart the Teller authorization.")
-        if not verify_teller_enrollment(active, session.id, body, body.access_token.get_secret_value()):
-            raise HTTPException(422, "Teller could not verify this enrollment. Start again.")
-        target = reconnect_item(db, profile_id, TELLER_SOURCE, session.reconnect_item_id)
-        provider_id = active.teller_environment + ":" + body.enrollment_id
-        if target and target.provider_id != provider_id:
-            raise HTTPException(409, "Reconnect the original Teller enrollment.")
-        token = body.access_token.get_secret_value()
-        teller = Teller(active, token)
-        with teller.client() as client:
-            rows = teller.accounts(client, body.enrollment_id)
-        if not rows:
-            raise HTTPException(422, "Teller returned no accessible accounts.")
-        institution = text_value((rows[0].get("institution") or {}).get("name"), "Teller")
-        item_id = finish_link(db, plaid, profile_id, session, provider_id, institution,
-                              {"token": token, "environment": active.teller_environment, "enrollment": body.enrollment_id}, target)
-        dispatch(background, item_id)
-        return {"id": item_id}

@@ -2,38 +2,26 @@
 
 import json
 import re
-from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
-from .bank_provider_clients import TELLER_SOURCE, BankProviderError, Teller, teller_signing_key
-from .db import BankItem, InstanceSecret
+from .db import InstanceSecret
 from .asset_prices import ASSET_KEY_FIELDS
 from .email_delivery import (
     SMTP_CONFIG, EmailUnavailable, SmtpConfig, email_sender, email_transport, save_smtp, saved_smtp, verify_smtp,
 )
 from .market_credentials import FINNHUB_KEY, finnhub_key, save_finnhub_key, save_instance_secret
 from .market_prices import MarketUnavailable, company_profile, market_quote
-from .runtime_integrations import BREVO_FIELDS, PLAID_FIELDS, TELLER_CONFIG, integration_status, teller_settings
+from .runtime_integrations import BREVO_FIELDS, PLAID_FIELDS, integration_status
 from .security import is_admin_session
 from .vehicle_provider import CARAPI_KEY, FLAGS, VEHICLE_SETTINGS, vehicle_admin_status
 
 API = "/api/admin"
 TEST_SYMBOL = "AAPL"
 EMAIL_FIELDS = "Enter the SMTP host, port, security, and sender address."
-
-
-class TellerConfiguration(BaseModel):
-    application_id: str = Field(pattern=r"^app_[A-Za-z0-9_-]{1,100}$")
-    environment: Literal["sandbox", "development", "production"]
-    signing_key: SecretStr = Field(min_length=32, max_length=1024)
-    certificate: SecretStr | None = Field(default=None, max_length=16000)
-    private_key: SecretStr | None = Field(default=None, max_length=16000)
 
 
 async def bounded_json(request, limit, too_long, invalid):
@@ -206,44 +194,6 @@ def mount_admin(app, Database, ReadUser, WriteUser, settings):
         except IntegrityError:
             raise HTTPException(409, "The integration settings changed. Try again.") from None
         return integration_status(db, settings)
-
-    def check_teller_change(db, requested):
-        previous = teller_settings(db, settings)
-        if (previous.teller_application_id, previous.teller_environment) != (
-                requested.teller_application_id, requested.teller_environment) and db.scalar(select(BankItem.id).where(
-                BankItem.environment == TELLER_SOURCE, BankItem.status != "disconnected").limit(1)):
-            raise HTTPException(409, "Disconnect existing Teller enrollments before switching application or environment.")
-
-    @app.put(API + "/teller")
-    def save_teller(body: TellerConfiguration, request: Request, db: Database, user: WriteUser):
-        require_admin(request, db, user)
-        values = {"teller_" + name: value for name, value in body}
-        active = settings.model_copy(update=values)
-        if body.environment != "sandbox" and (not body.certificate or not body.private_key):
-            raise HTTPException(422, "Supply both Teller mTLS files for live bank data.")
-        try:
-            teller_signing_key(body.signing_key.get_secret_value())
-            with Teller(active, "").client():
-                pass
-        except (BankProviderError, ValueError, TypeError):
-            raise HTTPException(422, "Check the Teller signing key and mTLS certificate pair.") from None
-        check_teller_change(db, active)
-        save_instance_secret(db, settings, TELLER_CONFIG, json.dumps({key: value.get_secret_value()
-                             if isinstance(value, SecretStr) else value for key, value in values.items()}))
-        try:
-            db.commit()
-        except IntegrityError:
-            raise HTTPException(409, "The Teller settings changed. Try again.") from None
-        return integration_status(db, settings)["teller"]
-
-    @app.delete(API + "/teller", status_code=204)
-    def reset_teller(request: Request, db: Database, user: WriteUser):
-        require_admin(request, db, user)
-        check_teller_change(db, settings)
-        stored = db.get(InstanceSecret, TELLER_CONFIG)
-        if stored is not None:
-            db.delete(stored)
-            db.commit()
 
     @app.post(API + "/finnhub/test")
     def test_finnhub(request: Request, db: Database, user: WriteUser):

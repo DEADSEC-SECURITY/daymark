@@ -1,19 +1,14 @@
-"""Read-only account information clients for Enable Banking and Teller."""
+"""Read-only account information clients for Enable Banking."""
 
-import base64
 from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
 import re
-import ssl
-from tempfile import NamedTemporaryFile
 from uuid import UUID
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.serialization import load_der_public_key, load_pem_private_key, load_pem_public_key
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 import httpx
 import jwt
@@ -21,10 +16,9 @@ import jwt
 from .db import now
 
 ENABLE_SOURCE = "enablebank"
-TELLER_SOURCE = "teller"
-BANK_SOURCES = (ENABLE_SOURCE, TELLER_SOURCE)
 HISTORY_DAYS = 90
 PAGE_SIZE = 100
+PROVIDER_PAYLOAD_ERRORS = (ValueError, KeyError, TypeError, AttributeError, InvalidOperation)
 
 
 class BankProviderError(Exception):
@@ -204,120 +198,3 @@ class EnableBanking:
             else:
                 raise BankProviderError("ENABLE_BANKING_PAGINATION")
         return accounts, transactions
-
-
-def teller_configured(settings):
-    live = settings.teller_environment != "sandbox"
-    return bool(settings.teller_application_id and settings.teller_signing_key and
-                (not live or (settings.teller_certificate and settings.teller_private_key)))
-
-
-def decode_b64(value):
-    return base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
-
-
-def teller_signing_key(value):
-    key_data = value.strip().replace("\\n", "\n")
-    if key_data.startswith("-----BEGIN"):
-        key = load_pem_public_key(key_data.encode())
-    else:
-        raw = decode_b64(key_data)
-        key = Ed25519PublicKey.from_public_bytes(raw) if len(raw) == 32 else load_der_public_key(raw)
-    if not isinstance(key, Ed25519PublicKey):
-        raise ValueError("Expected an Ed25519 public key")
-    return key
-
-
-def verify_teller_enrollment(settings, nonce, body, access_token):
-    try:
-        key = teller_signing_key(settings.teller_signing_key.get_secret_value())
-        message = ".".join((nonce, access_token, body.user_id, body.enrollment_id, settings.teller_environment))
-        for signature in body.signatures:
-            try:
-                key.verify(decode_b64(signature), sha256(message.encode()).digest())
-                return True
-            except (ValueError, InvalidSignature):
-                continue
-    except (ValueError, TypeError):
-        raise BankProviderError("TELLER_SIGNING_KEY_INVALID") from None
-    return False
-
-
-class Teller:
-    def __init__(self, settings, token):
-        self.settings = settings
-        self.token = token
-
-    def client(self):
-        context = ssl.create_default_context()
-        if self.settings.teller_environment != "sandbox":
-            if not teller_configured(self.settings):
-                raise BankProviderError("TELLER_NOT_CONFIGURED")
-            try:
-                with NamedTemporaryFile() as cert, NamedTemporaryFile() as key:
-                    for target, value in ((cert, self.settings.teller_certificate), (key, self.settings.teller_private_key)):
-                        target.write(value.get_secret_value().replace("\\n", "\n").encode())
-                        target.flush()
-                    context.load_cert_chain(cert.name, key.name)
-            except (OSError, ValueError):
-                raise BankProviderError("TELLER_CERTIFICATE_INVALID") from None
-        return httpx.Client(base_url="https://api.teller.io", auth=(self.token, ""),
-                            verify=context, timeout=12, trust_env=False)
-
-    def accounts(self, client, enrollment):
-        rows = provider_json(client, "GET", "/accounts", "TELLER")
-        return [row for row in rows if row.get("enrollment_id") == enrollment and row.get("status") != "closed"]
-
-    def revoke(self):
-        with self.client() as client:
-            provider_json(client, "DELETE", "/accounts", "TELLER")
-
-    def fetch(self, enrollment, since):
-        accounts, transactions = [], []
-        with self.client() as client:
-            for row in self.accounts(client, enrollment):
-                identity = required_id(row["id"], r"acc_[A-Za-z0-9_-]{1,150}")
-                currency = currency_code(row["currency"])
-                base = f"/accounts/{identity}"
-                kind = row.get("type", "depository")
-                links = row.get("links") or {}
-                balance = None
-                if links.get("balances"):
-                    payload = provider_json(client, "GET", base + "/balances", "TELLER")
-                    value = payload.get("ledger")
-                    balance = safe_amount(value) if value is not None else None
-                subtype = text_value(row.get("subtype")).replace("_", " ") or None
-                accounts.append(account_entry(identity, text_value(row.get("name"), "Bank account"),
-                                               currency, balance, country="US", kind=kind,
-                                               subtype=subtype, mask=text_value(row.get("last_four"))[:4] or None))
-                if not links.get("transactions"):
-                    continue
-                params = {"start_date": since.isoformat(), "count": PAGE_SIZE}
-                seen = set()
-                for _ in range(100):
-                    page = provider_json(client, "GET", base + "/transactions", "TELLER", params=params)
-                    for transaction in page:
-                        if transaction.get("account_id") != identity:
-                            raise ValueError("Mismatched transaction account")
-                        if transaction.get("status") != "posted":
-                            continue
-                        description = text_value(transaction.get("description"), "Bank transaction")
-                        counterparty = (transaction.get("details") or {}).get("counterparty") or {}
-                        transactions.append(transaction_entry(identity, transaction["id"], transaction["date"],
-                                                              safe_amount(transaction["amount"]), currency,
-                                                              text_value(counterparty.get("name"), description), description))
-                    if len(page) < PAGE_SIZE:
-                        break
-                    cursor = page[-1]["id"]
-                    if cursor in seen:
-                        raise BankProviderError("TELLER_PAGINATION")
-                    seen.add(cursor)
-                    params["from_id"] = cursor
-                else:
-                    raise BankProviderError("TELLER_PAGINATION")
-        if not accounts:
-            raise BankProviderError("TELLER_NO_ACCOUNTS", reconnect=True)
-        return accounts, transactions
-
-
-PROVIDER_PAYLOAD_ERRORS = (ValueError, KeyError, TypeError, AttributeError, InvalidOperation)

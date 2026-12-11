@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import or_, select
 from sqlalchemy.orm import lazyload
 
-from .db import BankItem, NotificationPreferences, PersonalDebt, Profile, User, Warranty, now
+from .db import TELLER_SOURCE, BankItem, NotificationPreferences, PersonalDebt, Profile, User, Warranty, now
 from .debt_interest import debt_totals
 from .email_delivery import EmailUnavailable, email_sender, email_transport, notification_email_available
 from .reimbursements import list_reimbursements
@@ -66,7 +66,8 @@ def profile_alerts(db, profile_id, today):
         if entry["remaining"] > 0:
             add("reimbursement", entry["id"], entry["person"], "/transactions")
 
-    for item in db.scalars(select(BankItem).where(BankItem.profile_id == profile_id, BankItem.status == "reconnect")):
+    for item in db.scalars(select(BankItem).where(BankItem.profile_id == profile_id, BankItem.status == "reconnect",
+                                                BankItem.environment != TELLER_SOURCE)):
         add("connection", item.id, item.institution, "/accounts", urgent=True)
 
     return sorted(items, key=lambda row: (not row["urgent"], row["due"] or today, row["label"], row["id"]))

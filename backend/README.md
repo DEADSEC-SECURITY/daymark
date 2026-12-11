@@ -31,17 +31,11 @@ Keep the database, encryption key, and backups in separate protected locations. 
 
 Set `DAYMARK_PLAID_COUNTRY_CODES` to a JSON array of the regions enabled for your Plaid client, for example `["US","CA","PT"]`. Plaid controls regional and institution coverage. To enable signed transaction webhooks, expose `POST /api/webhooks/plaid` over the public origin and set `DAYMARK_PLAID_WEBHOOKS=true`. New connections register automatically. For an existing connection, an authenticated profile owner can send `PUT /api/profiles/{profile_id}/connections/{item_id}/webhook` with the normal browser session and CSRF header. Scheduled sync provides a fallback if a webhook is delayed. [Plaid Link regions](https://plaid.com/docs/api/link/) · [Plaid webhook verification](https://plaid.com/docs/api/webhooks/webhook-verification/)
 
-## Enable Banking and Teller
+## Enable Banking
 
-Daymark reads balances and posted transactions from both providers using the existing Celery worker and Beat schedule. The first sync requests up to 90 days of history, subject to bank coverage. Connections refresh about every 12 hours and can be refreshed from **Accounts → Sync now**. A reconnect preserves the Daymark account and transaction IDs. Each profile owner authorizes their own connections. If a bank is already connected through another provider, use a single feed for it to avoid counting the same account twice. Use a test profile or installation for Sandbox accounts.
-
-### Enable Banking
+Daymark reads balances and posted transactions from Enable Banking using the existing Celery worker and Beat schedule. The first sync requests up to 90 days of history, subject to bank coverage. Connections refresh about every 12 hours and can be refreshed from **Accounts → Sync now**. A reconnect preserves the Daymark account and transaction IDs. Each profile owner authorizes their own connections. If a bank is already connected through another provider, use a single feed for it to avoid counting the same account twice. Use a test profile or installation for Sandbox accounts.
 
 Follow the [Enable Banking setup guide](../docs/integrations/enable-banking.md) to register an application, copy its redirect and legal URLs, and authorize a bank account.
-
-### Teller
-
-Follow the [Teller setup guide](../docs/integrations/teller.md) to configure your application and environment. For deployment variables, PEM values can be multiline or use literal newline escapes.
 
 ## Notifications
 

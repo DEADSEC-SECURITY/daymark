@@ -6,7 +6,6 @@ Configure the integrations you want to use. Each profile owner authorizes their 
 | --- | --- |
 | Enable Banking | [Connect European payment accounts](enable-banking.md) |
 | Plaid | [Configure Sandbox or production and connect a bank](plaid.md) |
-| Teller | [Configure the US bank and credit card connector](teller.md) |
 | Interactive Brokers | [Set up Flex Web Service and choose brokerage accounts](interactive-brokers.md) |
 | Authentik | [Set up sign-in and account recovery](../../backend/README.md#authentik) |
 | Brevo or SMTP | [Configure email delivery](../../backend/README.md#notifications) |

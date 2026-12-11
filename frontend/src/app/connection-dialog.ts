@@ -1,5 +1,5 @@
 import { Component, DestroyRef, OnInit, computed, inject, input, output, signal, viewChild } from '@angular/core';
-import { BankProviderSetup, type AdditionalProvider } from './bank-provider-setup';
+import { BankProviderSetup } from './bank-provider-setup';
 import { Icon, type IconName } from './icon';
 import { IbkrSetup } from './ibkr-setup';
 import { ManualAccount } from './manual-account';
@@ -8,12 +8,11 @@ import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
 import { VehicleEditor } from './vehicle-editor';
 
-type Provider = 'plaid' | 'ibkr' | 'manual' | 'car' | AdditionalProvider;
+type Provider = 'plaid' | 'ibkr' | 'manual' | 'car' | 'enablebank';
 export type ConnectionResult = { provider: Provider; accountId?: string };
 
 const providers: { id: Provider; name: string; description: string; icon: IconName }[] = [
   { id: 'plaid', name: 'Plaid', description: 'Banks, credit cards, and more', icon: 'accounts' },
-  { id: 'teller', name: 'Teller', description: 'US banks and credit cards', icon: 'accounts' },
   { id: 'enablebank', name: 'Enable Banking', description: 'European bank accounts, including Portugal', icon: 'accounts' },
   { id: 'ibkr', name: 'Interactive Brokers', description: 'Direct brokerage balance sync', icon: 'reports' },
   { id: 'manual', name: 'Manual account', description: 'Track balances and activity yourself', icon: 'wallet' },
@@ -45,9 +44,8 @@ const providers: { id: Provider; name: string; description: string; icon: IconNa
         </div>
       } @else if (mode() === 'ibkr') {
         <daymark-ibkr-setup [target]="reconnect()" (back)="goBack()" (connected)="added.emit({provider: 'ibkr'})" />
-      } @else if (additionalProvider(); as provider) {
-        <daymark-bank-provider-setup [provider]="provider" [target]="reconnect()" (back)="goBack()"
-          (connected)="added.emit({provider})" />
+      } @else if (mode() === 'enablebank') {
+        <daymark-bank-provider-setup [target]="reconnect()" (back)="goBack()" />
       } @else if (store.live) {
         @if (reconnect(); as target) {
           <p class="secondary">Sign in to {{ target.institution }} again to resume syncing your existing accounts.</p>
@@ -124,7 +122,7 @@ const providers: { id: Provider; name: string; description: string; icon: IconNa
 export class ConnectionDialog implements OnInit {
   readonly store = inject(PreviewStore);
   readonly reconnect = input<BankStatus | null>(null);
-  readonly initialProvider = input<AdditionalProvider | null>(null);
+  readonly initialProvider = input<'enablebank' | null>(null);
   private readonly profile = this.store.activeId();
   readonly closed = output<void>();
   readonly added = output<ConnectionResult>();
@@ -132,10 +130,6 @@ export class ConnectionDialog implements OnInit {
   readonly mode = signal<'choose' | Provider>('choose');
   private readonly ibkrSetup = viewChild(IbkrSetup);
   private readonly bankSetup = viewChild(BankProviderSetup);
-  readonly additionalProvider = computed(() => {
-    const mode = this.mode();
-    return mode === 'enablebank' || mode === 'teller' ? mode : null;
-  });
   readonly step = signal<'launch' | 'review'>('launch');
   readonly selection = signal(this.store.connections().slice(0, 1).map((account) => account.id));
   readonly count = computed(() => this.selection().length);
@@ -147,7 +141,6 @@ export class ConnectionDialog implements OnInit {
 
   readonly title = computed(() => this.mode() === 'ibkr' ? 'Interactive Brokers'
     : this.mode() === 'enablebank' ? 'Enable Banking'
-    : this.mode() === 'teller' ? 'Teller'
     : this.reconnect() ? 'Reconnect bank'
     : this.step() === 'review' ? 'Choose accounts to add'
     : this.mode() === 'plaid' ? 'Connect with Plaid' : 'Add account');
@@ -155,7 +148,7 @@ export class ConnectionDialog implements OnInit {
   ngOnInit(): void {
     const target = this.reconnect();
     const source = target?.environment;
-    if (source) this.mode.set(source === 'ibkr' || source === 'enablebank' || source === 'teller' ? source : 'plaid');
+    if (source) this.mode.set(source === 'ibkr' || source === 'enablebank' ? source : 'plaid');
     else this.mode.set(this.initialProvider() ?? 'choose');
   }
 
