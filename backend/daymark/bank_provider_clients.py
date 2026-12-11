@@ -93,10 +93,11 @@ def account_entry(identity, name, currency, amount, *, country, kind="depository
             "country": country, "balances": {"current": amount, "iso_currency_code": currency}}
 
 
-def transaction_entry(account, identity, day, amount, currency, merchant, description):
+def transaction_entry(account, identity, day, amount, currency, merchant, description, merchant_category_code=None):
     # The shared ledger importer uses a positive outflow amount from its feed.
     return {"account_id": account, "transaction_id": fingerprint(account, identity), "date": day_string(day),
-            "amount": amount, "iso_currency_code": currency, "name": merchant, "original_description": description}
+            "amount": amount, "iso_currency_code": currency, "name": merchant, "original_description": description,
+            "merchant_category_code": merchant_category_code}
 
 
 def parse_enable_key(pem):
@@ -187,7 +188,7 @@ class EnableBanking:
                         duplicates[base_id] += 1
                         identity = f"{base_id}:{duplicates[base_id]}"
                     transactions.append(transaction_entry(entry["id"], identity, day, amount, transaction_currency,
-                                                          merchant, description or merchant))
+                                                          merchant, description or merchant, row.get("merchant_category_code")))
                 continuation = page.get("continuation_key")
                 if not continuation:
                     break

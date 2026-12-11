@@ -16,7 +16,7 @@ from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from .db import Account, BalanceSnapshot, Category, Transaction
-from .ledger import classify, normalize, profile_rules
+from .ledger import classify, normalize, profile_rules, provider_categories
 from .manual_accounts import opening_dates
 from .ofx_import import statement_row, statement_transactions
 from .review import imported_tags
@@ -291,6 +291,7 @@ def write_import(db, profile_id, body, result, specs):
         raise HTTPException(422, "Only rows marked as possible duplicates can be included manually.")
     accepted = {entry["row"] for entry in result["rows"] if entry["status"] == "ready"} | body.include_possible
     rules = profile_rules(db, profile_id) if body.kind == "transactions" else []
+    choices = provider_categories(db, profile_id) if body.kind == "transactions" else {}
     credit_accounts = set()
     for number in sorted(accepted):
         if body.kind == "balances":
@@ -310,7 +311,7 @@ def write_import(db, profile_id, body, result, specs):
             if category:
                 entry.category_id, entry.category_source = category.id, "manual"
             else:
-                classify(entry, rules)
+                classify(entry, rules, choices)
             db.add(entry)
             if entry.amount > 0 and not entry.transfer:
                 credit_accounts.add(account.id)

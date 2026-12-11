@@ -100,12 +100,48 @@
             </button>
           </li>
         } @empty {
-          <li class="empty">{{ tab() === 'settled' ? 'No settled debts yet.'
-            : tab() === 'shared' ? 'No one has shared a debt with you yet.'
-            : tab() === 'people' ? 'No debts recorded for this person.'
-            : 'No open debts. Add a loan to track repayments.' }}</li>
+          @if (!shownReimbursements().length && !(showsReimbursements() && reimbursements.loading())) {
+            <li class="empty">{{ tab() === 'settled' ? 'No settled debts yet.'
+              : tab() === 'shared' ? 'No one has shared a debt with you yet.'
+              : tab() === 'people' ? 'No debts recorded for this person.'
+              : 'No open debts. Add a loan to track repayments.' }}</li>
+          }
         }
       </ul>
+      @if (showsReimbursements()) {
+        @if (reimbursements.error()) {
+          <p class="form-error" role="alert">Could not load reimbursements. <button class="text-action" type="button" (click)="reimbursements.load()">Retry</button></p>
+        } @else if (reimbursements.loading() && !reimbursements.data()) {
+          <p class="empty" role="status">Loading reimbursements…</p>
+        } @else if (shownReimbursements().length) {
+          <section aria-labelledby="debt-reimbursements-title">
+            <header class="panel-heading debt-list-heading"><h3 id="debt-reimbursements-title">Reimbursements</h3></header>
+            <ul class="debt-list">
+              @for (entry of shownReimbursements(); track entry.id) {
+                <li>
+                  <a class="debt-row" routerLink="/transactions" [queryParams]="{selected: entry.purchases[0]?.id ?? entry.payments[0]?.id}"
+                    [attr.aria-label]="'View reimbursement for ' + entry.person">
+                    <span class="avatar" aria-hidden="true">{{ initials(entry.person) }}</span>
+                    <span class="account-name">
+                      <strong>{{ entry.person }}</strong>
+                      <small>{{ entry.purchases.length === 1 ? entry.purchases[0].merchant : entry.purchases.length + ' linked purchases' }}</small>
+                    </span>
+                    <span class="debt-row-progress">
+                      <span class="meter" aria-hidden="true"><span [style.inline-size.%]="entry.expected ? 100 * (entry.expected - entry.remaining) / entry.expected : 0"></span></span>
+                      <small>{{ readout.label(entry.received, entry.currency, today) }} received of {{ readout.label(entry.expected, entry.currency, today) }}</small>
+                    </span>
+                    <span class="debt-row-value">
+                      @if (entry.remaining > 0) {
+                        <strong>{{ readout.label(entry.remaining, entry.currency, today) }}</strong><small>outstanding</small>
+                      } @else { <span class="pill done">Reimbursed</span> }
+                    </span>
+                  </a>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      }
     }
   </section>
   }

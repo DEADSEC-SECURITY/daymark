@@ -86,6 +86,15 @@ export interface ReimbursementBadge {
 }
 
 export type ReimbursementBadges = Record<string, ReimbursementBadge | null>;
+export interface ReimbursementTransaction {
+  id: string; merchant: string; amount: number; date: string; currency: string;
+}
+
+export interface ReimbursementSummary {
+  id: string; person: string; personId: string; expected: number; received: number; remaining: number; currency: string;
+  purchases: ReimbursementTransaction[]; payments: (ReimbursementTransaction & {pending: boolean})[];
+}
+
 interface ReimbursementLinks {
   id: string; remaining: number;
   purchases: {id: string}[]; payments: {id: string}[]; candidates: {id: string; pending: boolean}[];
