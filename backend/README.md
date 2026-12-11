@@ -29,6 +29,25 @@ Keep the database, encryption key, and backups in separate protected locations. 
 
 Set `DAYMARK_PLAID_COUNTRY_CODES` to a JSON array of the regions enabled for your Plaid client, for example `["US","CA","PT"]`. Plaid controls regional and institution coverage. To enable signed transaction webhooks, expose `POST /api/webhooks/plaid` over the public origin and set `DAYMARK_PLAID_WEBHOOKS=true`. New connections register automatically. For an existing connection, an authenticated profile owner can send `PUT /api/profiles/{profile_id}/connections/{item_id}/webhook` with the normal browser session and CSRF header. Scheduled sync provides a fallback if a webhook is delayed. [Plaid Link regions](https://plaid.com/docs/api/link/) · [Plaid webhook verification](https://plaid.com/docs/api/webhooks/webhook-verification/)
 
+## Enable Banking and Teller
+
+Daymark reads balances and posted transactions from both providers using the existing Celery worker and Beat schedule. The first sync requests up to 90 days of history, subject to bank coverage. Connections refresh about every 12 hours and can be refreshed from **Accounts → Sync now**. A reconnect preserves the Daymark account and transaction IDs. Each profile owner authorizes their own connections. If a bank is already connected through another provider, use a single feed for it to avoid counting the same account twice. Use a test profile or installation for Sandbox accounts.
+
+### Enable Banking
+
+1. In Daymark, open **Accounts → Add account → Enable Banking** and copy the displayed redirect URL. Use the same Daymark hostname throughout setup and linking.
+2. Register an application in the Enable Banking Control Panel with that exact URL. Choose **Sandbox** for test accounts or **Production** for live data. For personal use in production, activate the app by linking your own accounts in the Control Panel.
+3. In Daymark, enter the application ID and the downloaded RSA private key. These credentials are encrypted and bound to your profile.
+4. Choose a country and institution, such as **Portugal → Banco Comercial Portugues**, and approve access in the bank's flow. Daymark queues the first sync after the redirect. **Accounts → Connections** shows the consent expiration date and lets you renew access by selecting the same accounts.
+
+The personal tier is restricted to the application owner's authorized accounts. Bank product coverage varies. [Enable Banking setup](https://enablebanking.com/docs/api/linked-accounts/) · [Portugal coverage](https://enablebanking.com/open-banking-apis?country=PT)
+
+### Teller
+
+1. In the Teller Dashboard, get your application ID and token signing public key. Download the mTLS certificate and private key for development or production.
+2. In **Admin → API keys → Teller bank connections**, select the environment and enter those credentials. Alternatively, set the `DAYMARK_TELLER_*` variables from [the environment table](../README.md#environment-variables) on both API and worker. PEM values can be multiline or use literal newline escapes. Settings saved in Daymark take precedence over the environment.
+3. In each person's own Daymark profile, open **Accounts → Add account → Teller** and authorize the bank. Use Sandbox first. Development is the free real-data test environment and allows 100 enrollments created. Teller requires approval for production use and may charge for it. [Teller environments](https://teller.io/docs/guides/environments/) · [Teller authentication](https://teller.io/docs/api/authentication/)
+
 ## Notifications
 
 **Settings → Notifications** shows due debts, pending reimbursements, upcoming recurring charges, return deadlines, expiring warranties, and reconnect requests. Optional email needs a mail service, `DAYMARK_BROKER_URL`, a Celery worker, and one Celery Beat scheduler. The worker sends it hourly. The profile owner must opt in with a verified OIDC email. Emails contain reminder counts and a link to Daymark.

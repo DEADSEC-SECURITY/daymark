@@ -1,7 +1,7 @@
 import { Component, ElementRef, HostListener, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Icon } from './icon';
-import { ConnectionDialog } from './connection-dialog';
+import { ConnectionDialog, type ConnectionResult } from './connection-dialog';
 import type { BankStatus } from './live-api';
 import { PreviewStore } from './preview-store';
 import { ProfileSwitcher } from './profile-switcher';
@@ -91,7 +91,7 @@ export class Shell {
     this.showConnection.set(true);
   }
 
-  accountAdded(result: { provider: 'plaid' | 'ibkr' | 'manual' | 'car'; accountId?: string }): void {
+  accountAdded(result: ConnectionResult): void {
     this.showConnection.set(false);
     const message = result.provider === 'ibkr' ? 'Interactive Brokers saved. The first sync was requested.'
       : result.provider === 'manual' ? 'Manual account added.'

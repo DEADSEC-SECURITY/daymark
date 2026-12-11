@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from .account_email import deliver_account_emails
 from .config import get_settings
 from .db import BankItem, BrowserSession, IntegrationUsage, LinkSession, now, session_factory
-from .ibkr import IBKR_SOURCE, sync_connection
+from .bank_connections import connection_sources, sync_connection
 from .integration_usage import RETENTION_DAYS
 from .manual_holdings import refresh_scheduled_quotes
 from .market_credentials import finnhub_key
@@ -85,7 +85,7 @@ def account_email():
 def sweep():
     with factory.begin() as db:
         ids = list(db.scalars(select(BankItem.id).where(
-            BankItem.environment.in_((settings.plaid_environment, IBKR_SOURCE)), BankItem.next_sync_at <= now(),
+            BankItem.environment.in_(connection_sources(settings)), BankItem.next_sync_at <= now(),
             BankItem.status.not_in(("reconnect", "disconnected")),
         ).order_by(BankItem.next_sync_at).limit(200)))
         db.execute(delete(BrowserSession).where(BrowserSession.expires_at <= now()))

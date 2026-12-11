@@ -8,7 +8,7 @@ from .reporting_ledger import effective_ledger, income_part
 def item_json(item):
     return {"institution": item.institution, "environment": item.environment, "status": item.status,
             "lastImportAt": item.last_import_at, "sourceUpdatedAt": item.source_updated_at,
-            "errorCode": item.error_code}
+            "errorCode": item.error_code, "country": item.country, "consentExpiresAt": item.consent_expires_at}
 
 
 def account_query(profile_id):
