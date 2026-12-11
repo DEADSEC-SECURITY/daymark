@@ -215,7 +215,8 @@ function validMonth(value: string): boolean {
           } @else if (row.categorySource === 'provider') {
             <p class="category-reason secondary">{{ row.categoryReason === 'Statement cues'
               ? 'Automatically assigned from the transaction description.' : row.categoryReason === 'Merchant category code'
-              ? 'Automatically assigned using the merchant category code.' : 'Automatically assigned using Plaid’s category.' }}</p>
+              ? 'Automatically assigned using the merchant category code.' : row.categoryReason === 'Bank transaction code'
+              ? 'Automatically assigned using the bank transaction code.' : 'Automatically assigned using Plaid’s category.' }}</p>
           } @else if (row.categorySource === 'refund') {
             <p class="category-reason secondary">Uses the original purchase’s category.</p>
           } @else if (row.categoryReason) {

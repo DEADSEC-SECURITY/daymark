@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
-from .category_cues import MERCHANT_CATEGORIES, cue_category, normalize
+from .category_cues import BANK_TRANSACTION_CATEGORIES, MERCHANT_CATEGORIES, bank_code_category, cue_category, normalize
 from .db import MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, Warranty, now
 from .plaid import PlaidError
 
@@ -146,7 +146,11 @@ def classify(transaction, rules, provider_choices=None):
     if not transaction.category_id and provider_choices and not transaction.splits:
         merchant_category = (MERCHANT_CATEGORIES.get(transaction.merchant_category_code)
                              if transaction.amount < 0 and not transaction.transfer else None)
-        if matched := provider_choices.get(merchant_category):
+        if not transaction.transfer and (matched := bank_code_category(
+            transaction.bank_transaction_code, transaction.amount, provider_choices,
+        )):
+            transaction.category_id, transaction.category_source, transaction.category_reason = matched, "provider", "Bank transaction code"
+        elif matched := provider_choices.get(merchant_category):
             transaction.category_id, transaction.category_source, transaction.category_reason = matched, "provider", "Merchant category code"
         elif hint := cue_category(transaction.merchant, transaction.description, transaction.amount, provider_choices,
                                   known_transfer=transaction.transfer):
@@ -267,6 +271,9 @@ def apply_feed_categories(row, entry):
     code = str(entry.get("merchant_category_code") or "")
     if len(code) == 4 and code.isascii() and code.isdecimal():
         row.merchant_category_code = code
+    bank_code = entry.get("bank_transaction_code")
+    if isinstance(bank_code, str) and bank_code in BANK_TRANSACTION_CATEGORIES:
+        row.bank_transaction_code = bank_code
     category = entry.get("personal_finance_category") or {}
     row.plaid_primary = (category.get("primary") or "")[:80] or None
     row.plaid_detail = (category.get("detailed") or "")[:120] or None
