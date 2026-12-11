@@ -6,7 +6,7 @@
       "name": "app-shell",
       "installMode": "prefetch",
       "resources": {
-        "files": ["/index.html", "/*.js", "/*.css", "/media/*.woff2", "/daymark.svg", "/manifest.webmanifest", "/icons/*.png"]
+        "files": ["/index.html", "/privacy.html", "/terms.html", "/*.js", "/*.css", "/media/*.woff2", "/daymark.svg", "/manifest.webmanifest", "/icons/*.png"]
       }
     }
   ],

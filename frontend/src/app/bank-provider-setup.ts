@@ -1,5 +1,6 @@
 import {Component, OnInit, inject, input, output, signal} from '@angular/core';
 import {FormSelect} from './form-select';
+import {LegalLinks} from './legal-links';
 import type {BankStatus} from './live-api';
 import {PreviewStore} from './preview-store';
 import {errorText} from './workflow-tools';
@@ -47,7 +48,7 @@ function loadTeller(): Promise<TellerConnectApi> {
 
 @Component({
   selector: 'daymark-bank-provider-setup',
-  imports: [FormSelect],
+  imports: [FormSelect, LegalLinks],
   styles: `
     .provider-fields { display: grid; gap: 14px; }
     .callback-address { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
@@ -92,6 +93,7 @@ function loadTeller(): Promise<TellerConnectApi> {
           <div class="callback-address"><code>{{ config.enableBanking.callback }}</code>
             <button type="button" class="text-action" (click)="copy(config.enableBanking.callback)">{{ copied() ? 'Copied' : 'Copy redirect URL' }}</button>
           </div>
+          <daymark-legal-links />
           <form class="provider-fields" data-defer-pwa-update (submit)="$event.preventDefault(); saveCredentials(application, key)">
             <label class="workflow-field">Application ID <input #application required autocomplete="off" maxlength="36"></label>
             <label class="workflow-field">RSA private key <textarea #key required autocomplete="off" spellcheck="false" rows="4" maxlength="16000"></textarea></label>

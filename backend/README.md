@@ -14,6 +14,8 @@ For sharing, the recipient first signs in and must have a verified email claim. 
 
 ## Plaid and background sync
 
+See the [Plaid setup guide](../docs/integrations/plaid.md) for credentials and initial linking.
+
 Use separate databases and secrets for Sandbox and production. Daymark requests Plaid Transactions and reads balances from the account records. It stores encrypted access tokens and uses the sync cursor to import added, changed, and removed transactions. Pending-to-posted replacements preserve explicit category assignments. A profile owner can apply keyword and exact-merchant rules or remember a manual correction. Financial account writes and transfers are outside the integration.
 
 When `DAYMARK_BROKER_URL` is configured, start a worker and one scheduler from `backend/`.
@@ -35,18 +37,11 @@ Daymark reads balances and posted transactions from both providers using the exi
 
 ### Enable Banking
 
-1. In Daymark, open **Accounts → Add account → Enable Banking** and copy the displayed redirect URL. Use the same Daymark hostname throughout setup and linking.
-2. Register an application in the Enable Banking Control Panel with that exact URL. Choose **Sandbox** for test accounts or **Production** for live data. For personal use in production, activate the app by linking your own accounts in the Control Panel.
-3. In Daymark, enter the application ID and the downloaded RSA private key. These credentials are encrypted and bound to your profile.
-4. Choose a country and institution, such as **Portugal → Banco Comercial Portugues**, and approve access in the bank's flow. Daymark queues the first sync after the redirect. **Accounts → Connections** shows the consent expiration date and lets you renew access by selecting the same accounts.
-
-The personal tier is restricted to the application owner's authorized accounts. Bank product coverage varies. [Enable Banking setup](https://enablebanking.com/docs/api/linked-accounts/) · [Portugal coverage](https://enablebanking.com/open-banking-apis?country=PT)
+Follow the [Enable Banking setup guide](../docs/integrations/enable-banking.md) to register an application, copy its redirect and legal URLs, and authorize a bank account.
 
 ### Teller
 
-1. In the Teller Dashboard, get your application ID and token signing public key. Download the mTLS certificate and private key for development or production.
-2. In **Admin → API keys → Teller bank connections**, select the environment and enter those credentials. Alternatively, set the `DAYMARK_TELLER_*` variables from [the environment table](../README.md#environment-variables) on both API and worker. PEM values can be multiline or use literal newline escapes. Settings saved in Daymark take precedence over the environment.
-3. In each person's own Daymark profile, open **Accounts → Add account → Teller** and authorize the bank. Use Sandbox first. Development is the free real-data test environment and allows 100 enrollments created. Teller requires approval for production use and may charge for it. [Teller environments](https://teller.io/docs/guides/environments/) · [Teller authentication](https://teller.io/docs/api/authentication/)
+Follow the [Teller setup guide](../docs/integrations/teller.md) to configure your application and environment. For deployment variables, PEM values can be multiline or use literal newline escapes.
 
 ## Notifications
 

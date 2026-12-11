@@ -30,6 +30,19 @@ test('the service worker only caches build assets and app pages', () => {
     '/recurring', '/review', '/goals', '/goals/**', '/debts', '/categories', '/sharing', '/settings', '/settings/**', '/admin', '/sign-in',
   ]);
   assert.deepEqual(config.assetGroups.flatMap((group) => group.resources.files),
-    ['/index.html', '/*.js', '/*.css', '/media/*.woff2', '/daymark.svg', '/manifest.webmanifest', '/icons/*.png']);
+    ['/index.html', '/privacy.html', '/terms.html', '/*.js', '/*.css', '/media/*.woff2', '/daymark.svg', '/manifest.webmanifest', '/icons/*.png']);
   assert.ok(config.assetGroups.every((group) => !group.resources.urls?.length));
+});
+
+test('legal pages are standalone Danish documents', () => {
+  for (const [filename, title, otherPage] of [
+    ['privacy', 'Privatlivspolitik', 'terms'],
+    ['terms', 'Brugsvilkår', 'privacy'],
+  ]) {
+    const html = readFileSync(new URL(`public/${filename}.html`, root), 'utf8');
+    assert.match(html, /<html lang="da">/);
+    assert.ok(html.includes(`<h1>${title}</h1>`));
+    assert.ok(html.includes(`href="${otherPage}.html"`));
+    assert.doesNotMatch(html, /<script\b|<app-root\b/i);
+  }
 });
