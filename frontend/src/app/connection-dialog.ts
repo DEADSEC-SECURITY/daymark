@@ -1,4 +1,5 @@
 import { Component, DestroyRef, OnInit, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { BankProviderSetup, type AdditionalProvider } from './bank-provider-setup';
 import { Icon, type IconName } from './icon';
 import { IbkrSetup } from './ibkr-setup';
 import { ManualAccount } from './manual-account';
@@ -7,11 +8,13 @@ import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
 import { VehicleEditor } from './vehicle-editor';
 
-type Provider = 'plaid' | 'ibkr' | 'manual' | 'car';
-type ConnectionResult = { provider: Provider; accountId?: string };
+type Provider = 'plaid' | 'ibkr' | 'manual' | 'car' | AdditionalProvider;
+export type ConnectionResult = { provider: Provider; accountId?: string };
 
 const providers: { id: Provider; name: string; description: string; icon: IconName }[] = [
   { id: 'plaid', name: 'Plaid', description: 'Banks, credit cards, and more', icon: 'accounts' },
+  { id: 'teller', name: 'Teller', description: 'US banks and credit cards', icon: 'accounts' },
+  { id: 'enablebank', name: 'Enable Banking', description: 'European bank accounts, including Portugal', icon: 'accounts' },
   { id: 'ibkr', name: 'Interactive Brokers', description: 'Direct brokerage balance sync', icon: 'reports' },
   { id: 'manual', name: 'Manual account', description: 'Track balances and activity yourself', icon: 'wallet' },
   { id: 'car', name: 'Car', description: 'Track vehicle value and equity', icon: 'car' },
@@ -19,7 +22,7 @@ const providers: { id: Provider; name: string; description: string; icon: IconNa
 
 @Component({
   selector: 'daymark-connection-dialog',
-  imports: [Modal, Icon, IbkrSetup, ManualAccount, VehicleEditor],
+  imports: [Modal, Icon, IbkrSetup, ManualAccount, VehicleEditor, BankProviderSetup],
   template: `
     @if (mode() === 'car') {
       <daymark-vehicle-editor (closed)="mode.set('choose')" (saved)="added.emit({provider: 'car', accountId: $event.id})" />
@@ -31,7 +34,7 @@ const providers: { id: Provider; name: string; description: string; icon: IconNa
         <p class="secondary">Choose how to add an account.</p>
         <div class="provider-options">
           @for (provider of choices; track provider.id) {
-            @if ((provider.id !== 'manual' && provider.id !== 'car') || store.live) {
+            @if (store.live || provider.id === 'plaid' || provider.id === 'ibkr') {
               <button class="provider-option" type="button" (click)="choose(provider.id)">
                 <span class="provider-icon"><svg [lucideIcon]="provider.icon"></svg></span>
                 <span class="provider-copy"><strong>{{ provider.name }}</strong><small>{{ provider.description }}</small></span>
@@ -42,6 +45,9 @@ const providers: { id: Provider; name: string; description: string; icon: IconNa
         </div>
       } @else if (mode() === 'ibkr') {
         <daymark-ibkr-setup [target]="reconnect()" (back)="goBack()" (connected)="added.emit({provider: 'ibkr'})" />
+      } @else if (additionalProvider(); as provider) {
+        <daymark-bank-provider-setup [provider]="provider" [target]="reconnect()" (back)="goBack()"
+          (connected)="added.emit({provider})" />
       } @else if (store.live) {
         @if (reconnect(); as target) {
           <p class="secondary">Sign in to {{ target.institution }} again to resume syncing your existing accounts.</p>
@@ -124,6 +130,11 @@ export class ConnectionDialog implements OnInit {
   readonly choices = providers;
   readonly mode = signal<'choose' | Provider>('choose');
   private readonly ibkrSetup = viewChild(IbkrSetup);
+  private readonly bankSetup = viewChild(BankProviderSetup);
+  readonly additionalProvider = computed(() => {
+    const mode = this.mode();
+    return mode === 'enablebank' || mode === 'teller' ? mode : null;
+  });
   readonly step = signal<'launch' | 'review'>('launch');
   readonly selection = signal(this.store.connections().slice(0, 1).map((account) => account.id));
   readonly count = computed(() => this.selection().length);
@@ -134,13 +145,16 @@ export class ConnectionDialog implements OnInit {
   private readonly lifecycle = inject(DestroyRef);
 
   readonly title = computed(() => this.mode() === 'ibkr' ? 'Interactive Brokers'
+    : this.mode() === 'enablebank' ? 'Enable Banking'
+    : this.mode() === 'teller' ? 'Teller'
     : this.reconnect() ? 'Reconnect bank'
     : this.step() === 'review' ? 'Choose accounts to add'
     : this.mode() === 'plaid' ? 'Connect with Plaid' : 'Add account');
 
   ngOnInit(): void {
     const target = this.reconnect();
-    if (target) this.mode.set(target.environment === 'ibkr' ? 'ibkr' : 'plaid');
+    const source = target?.environment;
+    if (source) this.mode.set(source === 'ibkr' || source === 'enablebank' || source === 'teller' ? source : 'plaid');
   }
 
   choose(provider: Provider): void {
@@ -158,7 +172,7 @@ export class ConnectionDialog implements OnInit {
   }
 
   dismiss(): void {
-    if (!this.ibkrSetup()?.saving()) this.closed.emit();
+    if (!this.ibkrSetup()?.saving() && !this.bankSetup()?.busy()) this.closed.emit();
   }
 
   async begin(): Promise<void> {

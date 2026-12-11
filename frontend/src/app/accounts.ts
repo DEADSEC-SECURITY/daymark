@@ -41,6 +41,7 @@ const accountSections = [
         </div>
       }
     </daymark-page-title>
+    @if (bankConnectionNotice(); as message) { <p class="status-note" role="status">{{ message }}</p> }
     <div class="account-layout">
       <div class="account-side">
         <section class="panel account-picker">
@@ -89,12 +90,21 @@ const accountSections = [
                     <span class="pill" [class.done]="item.status === 'ready'" [class.notice]="item.status === 'reconnect'">{{
                       item.status === 'ready' ? 'Synced' : item.status === 'reconnect' ? 'Reconnect required' : item.status === 'retry' ? 'Sync will retry' : item.status === 'disconnected' ? 'Disconnected' : 'Sync queued' }}</span>
                   </div>
-                  <p class="secondary">Last import {{ item.lastImportAt ? timestamp(item.lastImportAt) : 'pending' }} · {{ item.environment === 'ibkr' ? 'Statement date' : 'Bank updated' }}
-                    {{ item.sourceUpdatedAt ? (item.environment === 'ibkr' ? dateLabel(item.sourceUpdatedAt.slice(0, 10)) : timestamp(item.sourceUpdatedAt)) : 'unavailable' }}</p>
+                  <p class="secondary">{{ providerLabel(item.environment) }} · Last import {{ item.lastImportAt ? timestamp(item.lastImportAt) : 'pending' }}
+                    @if (item.sourceUpdatedAt) {
+                      · {{ item.environment === 'ibkr' ? 'Statement date' : 'Bank updated' }}
+                      {{ item.environment === 'ibkr' ? dateLabel(item.sourceUpdatedAt.slice(0, 10)) : timestamp(item.sourceUpdatedAt) }}
+                    }
+                    @if (item.consentExpiresAt && item.status !== 'disconnected') {
+                      · Consent through {{ dateLabel(item.consentExpiresAt.slice(0, 10)) }}
+                    }
+                  </p>
                   @if (item.environment === 'ibkr' && store.isOwner()) {
                     <button type="button" class="button" (click)="shell.openConnection(item)">Update connection</button>
-                  } @else if (item.status === 'reconnect' && store.isOwner() && item.environment === store.api.session()?.plaidEnvironment) {
-                    <button type="button" class="button" [attr.aria-label]="'Reconnect ' + item.institution" (click)="shell.openConnection(item)">Reconnect</button>
+                  } @else if (store.isOwner() && item.status !== 'disconnected' && (item.environment === 'enablebank' || item.status === 'reconnect')) {
+                    <button type="button" class="button" [attr.aria-label]="'Reconnect ' + item.institution" (click)="shell.openConnection(item)">
+                      {{ item.status === 'reconnect' ? 'Reconnect' : 'Renew consent' }}
+                    </button>
                   }
                   @if (store.isOwner() && item.status !== 'disconnected') {
                     <button type="button" class="text-action danger-action" (click)="disconnecting.set(item)">Disconnect</button>
@@ -252,6 +262,13 @@ export default class Accounts {
   readonly isCreditCard = isCreditCard;
   private readonly route = inject(ActivatedRoute);
   private readonly selectionQuery = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
+  readonly bankConnectionNotice = computed(() => {
+    const status = this.selectionQuery().get('bankConnection');
+    if (status === 'connected') return 'Bank connected. Daymark queued a sync.';
+    if (status === 'account-selection') return 'The bank returned different or duplicate accounts. Check the selection and try again.';
+    if (status === 'cancelled') return 'Bank authorization was cancelled.';
+    return '';
+  });
   readonly selection = signal<string | null>(null);
   private readonly balanceHistory = viewChild(BalanceHistory);
   /** One column: the account opens on its own once the list and its details no longer fit side by side. */
@@ -323,6 +340,10 @@ export default class Accounts {
   }
 
   timestamp(value: string): string { return new Date(value).toLocaleString(); }
+
+  providerLabel(source: string): string {
+    return ({ibkr: 'Interactive Brokers', teller: 'Teller', enablebank: 'Enable Banking'} as Record<string, string>)[source] ?? 'Plaid';
+  }
 
   openInvestmentSetup(): void {
     const connection = this.store.bankStatus().find(item => item.environment === 'ibkr');

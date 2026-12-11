@@ -133,6 +133,8 @@ class BankItem(Base):
     next_sync_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     status: Mapped[str] = mapped_column(String(32), default="queued")
     error_code: Mapped[str | None] = mapped_column(String(100))
+    country: Mapped[str | None] = mapped_column(String(2))
+    consent_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (UniqueConstraint("environment", "provider_id"), UniqueConstraint("profile_id", "id"))
 
 
@@ -144,6 +146,14 @@ class LinkSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     item_id: Mapped[str | None] = mapped_column(ForeignKey("bank_items.id", ondelete="SET NULL"))
     reconnect_item_id: Mapped[str | None] = mapped_column(ForeignKey("bank_items.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(String(12), default="plaid", server_default="plaid")
+
+
+class EnableBankingSettings(Base):
+    __tablename__ = "enable_banking_settings"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    application_id: Mapped[str] = mapped_column(String(36))
+    key_ciphertext: Mapped[str] = mapped_column(Text)
 
 
 class Account(Base):

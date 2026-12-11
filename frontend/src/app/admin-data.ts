@@ -37,6 +37,7 @@ export interface AdminSettings {
   integrations: {
     assetPrices?: Record<string, KeySource>;
     plaid: { environment: string; clientIdSource: KeySource; secretSource: KeySource };
+    teller?: { environment: string; applicationId: string | null; source: KeySource };
     email: { keySource: KeySource; senderEmail: string | null; senderSource: KeySource };
     sso: { secretSource: KeySource; environmentOnly: boolean };
   };

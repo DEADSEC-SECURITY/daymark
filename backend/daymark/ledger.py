@@ -218,7 +218,7 @@ def time_value(value):
     return parsed
 
 
-def save_accounts(db, item, entries):
+def save_accounts(db, item, entries, *, snapshot_source="plaid"):
     accounts = {entry.provider_id: entry for entry in db.scalars(
         select(Account).where(Account.item_id == item.id))}
     for data in entries:
@@ -240,6 +240,8 @@ def save_accounts(db, item, entries):
             account.provider_subtype = subtype[:48] if subtype else None
         account.balance = money_minor(balances.get("current"))
         account.currency = balances.get("iso_currency_code") or balances.get("unofficial_currency_code") or "unknown"
+        if data.get("country"):
+            account.country = data["country"]
     db.flush()
     today = now().date()
     for data in entries:
@@ -249,8 +251,8 @@ def save_accounts(db, item, entries):
         snapshot = db.get(BalanceSnapshot, (item.profile_id, account.id, today))
         if snapshot is None:
             db.add(BalanceSnapshot(profile_id=item.profile_id, account_id=account.id, date=today,
-                                   balance=account.balance, currency=account.currency, source="plaid"))
-        elif snapshot.source == "plaid":
+                                   balance=account.balance, currency=account.currency, source=snapshot_source))
+        elif snapshot.source == snapshot_source:
             snapshot.balance, snapshot.currency = account.balance, account.currency
     return accounts
 

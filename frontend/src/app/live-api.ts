@@ -14,6 +14,8 @@ export interface BankStatus {
   lastImportAt: string | null;
   sourceUpdatedAt: string | null;
   errorCode: string | null;
+  country?: string | null;
+  consentExpiresAt?: string | null;
 }
 export interface Snapshot extends ProfileEntry {
   accounts: Account[];

@@ -2,6 +2,7 @@ import { Component, ElementRef, computed, effect, inject, input, signal, viewChi
 import { AdminData, KeySource, VehicleFlags } from './admin-data';
 import { dateLabel, formatPrice } from './finance';
 import { FormSwitch } from './form-switch';
+import { FormSelect } from './form-select';
 import { Icon, IconName } from './icon';
 import { LiveApi } from './live-api';
 import { errorText } from './workflow-tools';
@@ -220,7 +221,7 @@ export class AdminKeyRow {
 
 @Component({
   selector: 'daymark-admin-keys',
-  imports: [AdminKeyRow],
+  imports: [AdminKeyRow, FormSelect, Icon],
   styleUrl: './admin-settings.css',
   template: `
     <section class="panel settings-card admin-card admin-page" aria-labelledby="admin-keys-title">
@@ -232,13 +233,77 @@ export class AdminKeyRow {
         @for (service of services(); track service.id) {
           <li [daymarkAdminKey]="service"></li>
         }
+        <li>
+          <details class="key-card">
+            <summary class="button"><svg lucideIcon="accounts"></svg>Teller bank connections</summary>
+            <p class="secondary">{{ teller()?.source ? 'Configured · ' + teller()?.environment : 'Set up a US bank connection provider.' }}</p>
+            <form class="form-stack" #tellerForm data-defer-pwa-update (submit)="$event.preventDefault(); saveTeller(tellerForm)">
+              <label class="workflow-field">Application ID
+                <input name="application_id" [value]="teller()?.applicationId ?? ''" placeholder="app_…" autocomplete="off" required>
+              </label>
+              <label class="workflow-field">Environment
+                <daymark-select><select name="environment" #environment [value]="tellerMode() ?? teller()?.environment ?? 'sandbox'"
+                    (change)="tellerMode.set(environment.value)">
+                  <option value="sandbox">Sandbox</option><option value="development">Development</option><option value="production">Production</option>
+                </select></daymark-select>
+              </label>
+              <label class="workflow-field">Token signing public key
+                <textarea name="signing_key" rows="2" required maxlength="1024" spellcheck="false" autocomplete="off"></textarea>
+              </label>
+              @if ((tellerMode() ?? teller()?.environment ?? 'sandbox') !== 'sandbox') {
+                <label class="workflow-field">mTLS certificate
+                  <textarea name="certificate" required rows="3" maxlength="16000" spellcheck="false" autocomplete="off"></textarea>
+                </label>
+                <label class="workflow-field">mTLS private key
+                  <textarea name="private_key" required rows="3" maxlength="16000" spellcheck="false" autocomplete="off"></textarea>
+                </label>
+              }
+              @if (tellerError()) { <p class="form-error" role="alert">{{ tellerError() }}</p> }
+              @if (tellerNote()) { <p class="secondary" role="status">{{ tellerNote() }}</p> }
+              <div class="modal-actions">
+                @if (teller()?.source === 'daymark') {
+                  <button type="button" class="button" [disabled]="tellerBusy()" (click)="resetTeller()">Use server settings</button>
+                }
+                <button class="button primary" type="submit" [disabled]="tellerBusy()">Save Teller application</button>
+              </div>
+            </form>
+          </details>
+        </li>
       </ul>
     </section>
   `,
 })
 export default class AdminKeysPage {
   readonly data = inject(AdminData);
-  private readonly session = inject(LiveApi).session;
+  private readonly api = inject(LiveApi);
+  private readonly session = this.api.session;
+  readonly teller = computed(() => this.data.settings()?.integrations.teller);
+  readonly tellerMode = signal<string | null>(null);
+  readonly tellerBusy = signal(false);
+  readonly tellerError = signal('');
+  readonly tellerNote = signal('');
+
+  async saveTeller(form: HTMLFormElement): Promise<void> {
+    const fields = new FormData(form);
+    await this.updateTeller('PUT', Object.fromEntries(fields));
+    form.querySelectorAll('textarea').forEach(field => field.value = '');
+  }
+
+  async resetTeller(): Promise<void> { await this.updateTeller('DELETE'); }
+
+  private async updateTeller(method: 'PUT' | 'DELETE', body?: object): Promise<void> {
+    if (this.tellerBusy()) return;
+    this.tellerBusy.set(true);
+    this.tellerError.set('');
+    this.tellerNote.set('');
+    try {
+      await this.api.request(method, '/api/admin/teller', body);
+      await this.data.load();
+      this.tellerMode.set(null);
+      this.tellerNote.set(method === 'PUT' ? 'Teller application saved.' : 'Using server settings.');
+    } catch (error) { this.tellerError.set(errorText(error)); }
+    finally { this.tellerBusy.set(false); }
+  }
 
   readonly services = computed<KeyService[]>(() => {
     const settings = this.data.settings();

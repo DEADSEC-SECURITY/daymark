@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     plaid_country_codes: tuple[str, ...] = ("US", "CA")
     plaid_webhooks: bool = False
     plaid_liabilities: bool = False
+    teller_environment: Literal["sandbox", "development", "production"] = "sandbox"
+    teller_application_id: str | None = None
+    teller_certificate: SecretStr | None = None
+    teller_private_key: SecretStr | None = None
+    teller_signing_key: SecretStr | None = None
     broker_url: SecretStr | None = None
     brevo_api_key: SecretStr | None = None
     brevo_sender_email: str | None = None

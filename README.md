@@ -92,6 +92,8 @@ In the [Plaid Dashboard](https://dashboard.plaid.com/developers/keys), open **Bu
 
 For a production deployment, use a separate PostgreSQL database and Daymark secrets. Configure your production Plaid credentials and set `DAYMARK_PLAID_ENVIRONMENT=production` once your Plaid team has access to Transactions in production. Connect real institutions using that deployment. [Plaid Hosted Link](https://plaid.com/docs/link/hosted-link/)
 
+Daymark can also sync European accounts through Enable Banking and US accounts through Teller. Both can run alongside Plaid and Interactive Brokers. See [Enable Banking and Teller setup](backend/README.md#enable-banking-and-teller).
+
 ### 5. Run the API, worker, and frontend
 
 Run the database migration and start the API from `backend/`.
@@ -251,6 +253,11 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_PLAID_ENVIRONMENT` | `backend/.env` | `sandbox`, or `production` | Selects the Plaid environment. |
 | `DAYMARK_PLAID_CLIENT_ID` | `backend/.env` | Required for bank linking | Client ID from the Plaid Dashboard. |
 | `DAYMARK_PLAID_SECRET` | `backend/.env` | Required for bank linking | Plaid secret that matches the selected environment. |
+| `DAYMARK_TELLER_ENVIRONMENT` | `backend/.env` | `sandbox` | Set `development` to test with real accounts or `production` for an approved live app. |
+| `DAYMARK_TELLER_APPLICATION_ID` | `backend/.env` | Optional | Teller application ID. |
+| `DAYMARK_TELLER_SIGNING_KEY` | `backend/.env` | Required for Teller | Teller's token signing public key. |
+| `DAYMARK_TELLER_CERTIFICATE` | `backend/.env` | Required for live Teller data | Client certificate PEM. |
+| `DAYMARK_TELLER_PRIVATE_KEY` | `backend/.env` | Required for live Teller data | Client private key PEM. |
 | `DAYMARK_FINNHUB_API_KEY` | `backend/.env` | Optional | Enables Finnhub public company profiles, U.S. ticker lookup, and USD market quotes. |
 | `DAYMARK_RECEIPT_S3_ENDPOINT` | `backend/.env` | `https://s3.example.com` | Private RustFS S3 endpoint. HTTP is supported only on loopback. |
 | `DAYMARK_RECEIPT_S3_BUCKET` | `backend/.env` | `daymark-receipts` | Existing private bucket for receipt photos, debt documents, and warranty files. |

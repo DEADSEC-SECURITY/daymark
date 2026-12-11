@@ -4512,3 +4512,178 @@ async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
         renewed = (await client.get(other_investments + "/research", params=params)).json()
         assert not renewed["stale"] and renewed["updatedAt"] != fresh["updatedAt"]
         assert len(renewed["prices"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_enable_banking_import_renews_consent_without_replacing_account(runtime, monkeypatch):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from daymark.bank_provider_clients import EnableBanking
+    from daymark.db import EnableBankingSettings
+
+    settings, factory = runtime
+    owner, other = (login(runtime, name) for name in ("portuguese-bank-owner", "other-profile"))
+    base = "/api/profiles/" + owner[2]
+    endpoint = base + "/bank-providers/enable-banking"
+    callback = "/api/bank-connections/enable-banking/callback"
+    bank = {"name": "Banco Comercial Portugues", "country": "PT", "maximum_consent_validity": 7776000}
+    day = now().date().isoformat()
+    revoked = []
+    exchanged = []
+    first_session, renewed_session = str(uuid4()), str(uuid4())
+
+    def provider(self, method, path, **kwargs):
+        if path == "/application":
+            return {}
+        if path == "/aspsps":
+            assert kwargs["params"]["country"] == "PT"
+            return {"aspsps": [bank]}
+        if path == "/auth":
+            assert kwargs["json"]["aspsp"] == {"name": bank["name"], "country": "PT"}
+            assert kwargs["json"]["redirect_url"] == settings.origin + callback
+            access = kwargs["json"]["access"]
+            assert access["balances"] and access["transactions"] and not access["transactions_extended_history"]
+            return {"url": "https://auth.enablebanking.com/ais/start"}
+        if path == "/sessions":
+            exchanged.append(kwargs["json"]["code"])
+            return {"session_id": first_session if len(exchanged) == 1 else renewed_session,
+                    "aspsp": {"name": bank["name"], "country": "PT"},
+                    "access": {"valid_until": (now() + timedelta(days=90)).isoformat()},
+                    "accounts": [{"uid": str(uuid4()), "currency": "EUR", "cash_account_type": "CACC",
+                                  "identification_hash": "same-account", "account_id": {"iban": "PT000001234"}}]}
+        if method == "DELETE":
+            revoked.append(path.rsplit("/", 1)[-1])
+            return None
+        if path.endswith("/balances"):
+            return {"balances": [{"balance_type": "CLAV", "balance_amount": {"currency": "EUR", "amount": "500"}},
+                                 {"balance_type": "CLBD", "balance_amount": {"currency": "EUR", "amount": "495.67"}}]}
+        assert path.endswith("/transactions")
+        if kwargs["params"].get("continuation_key"):
+            return {"transactions": [{"entry_reference": "credit", "status": "BOOK", "booking_date": day,
+                                      "transaction_amount": {"amount": "50", "currency": "EUR"},
+                                      "credit_debit_indicator": "CRDT", "debtor": {"name": "Example employer"}}]}
+        return {"continuation_key": "second", "transactions": [
+            {"entry_reference": "debit", "status": "BOOK", "booking_date": day,
+             "transaction_amount": {"amount": "20.15", "currency": "EUR"},
+             "credit_debit_indicator": "DBIT", "creditor": {"name": "Market"}},
+            {"status": "PDNG"}]}
+
+    monkeypatch.setattr(EnableBanking, "request", provider)
+    pem = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.put(endpoint, headers=owner[1], json={
+            "application_id": str(uuid4()), "private_key": pem})).status_code == 204
+        with factory() as db:
+            assert "BEGIN PRIVATE KEY" not in db.get(EnableBankingSettings, owner[2]).key_ciphertext
+        config = (await client.get(base + "/bank-providers")).json()
+        assert config["enableBanking"] == {"configured": True, "callback": settings.origin + callback}
+        assert (await client.get(endpoint + "/institutions", params={"country": "PT"})).json() == [bank["name"]]
+        link = (await client.post(endpoint + "/links", headers=owner[1], json={
+            "bank": bank["name"], "country": "PT"})).json()
+        use_identity(client, other)
+        assert (await client.get(callback, params={"state": link["id"], "code": "other"})).status_code == 404
+        assert not exchanged
+        use_identity(client, owner)
+        completed = await client.get(callback, params={"state": link["id"], "code": "owner-approved"})
+        assert completed.headers["location"] == "/accounts?bankConnection=connected"
+        await client.get(callback, params={"state": link["id"], "code": "replayed"})
+        assert len(exchanged) == 1
+        snapshot = (await client.get(base + "/snapshot")).json()
+        account, = snapshot["accounts"]
+        assert (account["currency"], account["balance"], account["country"]) == ("EUR", 49567, "PT")
+        assert sorted(row["amount"] for row in snapshot["transactions"]) == [-2015, 5000]
+        connection, = snapshot["connections"]
+        assert connection["status"] == "ready" and connection["consentExpiresAt"]
+        renew = (await client.post(endpoint + "/links", headers=owner[1], json={
+            "bank": bank["name"], "country": "PT", "reconnect_item_id": connection["id"]})).json()
+        assert (await client.get(callback, params={"state": renew["id"], "code": "renewed"})).status_code == 303
+        again = (await client.get(base + "/snapshot")).json()
+        assert again["accounts"][0]["id"] == account["id"]
+        assert {row["id"] for row in again["transactions"]} == {row["id"] for row in snapshot["transactions"]}
+        assert revoked == [first_session]
+        assert (await client.delete(base + "/connections/" + connection["id"], headers=owner[1])).status_code == 204
+        assert revoked == [first_session, renewed_session]
+        history = (await client.get(base + "/snapshot")).json()
+        assert history["connections"][0]["status"] == "disconnected" and len(history["transactions"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_teller_sandbox_enrollment_import_is_signed_and_profile_scoped(runtime, monkeypatch):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from daymark.bank_provider_clients import Teller
+
+    settings, factory = runtime
+    owner, other = (login(runtime, person) for person in ("teller-owner", "teller-other"))
+    admin = login(runtime, "teller-admin", daymark_admin=True)
+    key = Ed25519PrivateKey.generate()
+    pem = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    settings = settings.model_copy(update={"teller_application_id": "app_synthetic",
+                                           "teller_signing_key": SecretStr(pem.decode())})
+    base = "/api/profiles/" + owner[2]
+    links = base + "/bank-providers/teller/links"
+    day = now().date().isoformat()
+    revoked = []
+
+    def teller_http(request):
+        assert request.url.host == "api.teller.io"
+        assert request.headers.get("Authorization", "").startswith("Basic ")
+        path = request.url.path
+        if request.method == "DELETE":
+            revoked.append(path)
+            return httpx.Response(204)
+        if path == "/accounts":
+            return httpx.Response(200, json=[{"id": "acc_fixture", "enrollment_id": "enr_fixture", "currency": "USD",
+                "type": "credit", "subtype": "credit_card", "status": "open", "name": "Synthetic Card", "last_four": "4321",
+                "institution": {"name": "Example US Bank"}, "links": {"transactions": "ignored", "balances": "ignored"}}])
+        if path == "/accounts/acc_fixture/balances":
+            return httpx.Response(200, json={"ledger": "23.45"})
+        assert path == "/accounts/acc_fixture/transactions" and request.url.params.get("start_date")
+        return httpx.Response(200, json=[
+            {"id": "txn_debit", "date": day, "amount": "24", "status": "posted", "account_id": "acc_fixture",
+             "description": "Store purchase"},
+            {"id": "txn_credit", "date": day, "amount": "-0.55", "status": "posted", "account_id": "acc_fixture",
+             "description": "Refund"},
+            {"id": "txn_pending", "status": "pending", "account_id": "acc_fixture"},
+        ])
+
+    monkeypatch.setattr(Teller, "client", lambda self: httpx.Client(
+        base_url="https://api.teller.io", auth=(self.token, ""), transport=httpx.MockTransport(teller_http)))
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        endpoint = "/api/admin/teller"
+        configuration = {"application_id": "app_synthetic", "environment": "sandbox", "signing_key": pem.decode()}
+        use_identity(client, owner)
+        assert (await client.put(endpoint, headers=owner[1], json=configuration)).status_code == 403
+        use_identity(client, admin)
+        invalid = await client.put(endpoint, headers=admin[1], json={**configuration, "signing_key": "do-not-echo"})
+        assert invalid.status_code == 422 and "do-not-echo" not in invalid.text
+        saved = await client.put(endpoint, headers=admin[1], json=configuration)
+        assert saved.status_code == 200 and saved.json()["source"] == "daymark"
+        assert "BEGIN PUBLIC KEY" not in saved.text
+        use_identity(client, owner)
+        first = await client.post(links, json={}, headers=owner[1])
+        assert first.status_code == 201, first.text
+        link = first.json()
+        token = "test_token_fixture"
+        message = ".".join((link["nonce"], token, "usr_fixture", "enr_fixture", "sandbox"))
+        signature = base64.b64encode(key.sign(sha256(message.encode()).digest())).decode()
+        body = {"access_token": token, "enrollment_id": "enr_fixture", "user_id": "usr_fixture", "signatures": [signature]}
+        complete = links + "/" + link["id"] + "/complete"
+        assert (await client.post(complete, json={**body, "access_token": "test_token_swapped"}, headers=owner[1])).status_code == 422
+        use_identity(client, other)
+        assert (await client.post(complete, json=body, headers=other[1])).status_code == 404
+        use_identity(client, owner)
+        result = await client.post(complete, json=body, headers=owner[1])
+        assert result.status_code == 202, result.text
+        assert (await client.post(complete, json=body, headers=owner[1])).json() == result.json()
+        snapshot = (await client.get(base + "/snapshot")).json()
+        account, = snapshot["accounts"]
+        assert (account["isCreditCard"], account["balance"], account["currency"]) == (True, 2345, "USD")
+        assert sorted(row["amount"] for row in snapshot["transactions"]) == [-2400, 55]
+        assert not any(token in str(value) for value in snapshot["connections"])
+        assert (await client.post(base + "/sync", headers=owner[1])).json()["queued"] == 1
+        assert len((await client.get(base + "/snapshot")).json()["transactions"]) == 2
+        assert (await client.delete(base + "/connections/" + result.json()["id"], headers=owner[1])).status_code == 204
+        assert revoked == ["/accounts"]
