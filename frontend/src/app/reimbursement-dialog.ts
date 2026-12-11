@@ -1,16 +1,11 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { dateLabel, money, type Transaction } from './finance';
+import { dateLabel, money, type ReimbursementSummary, type Transaction } from './finance';
 import { FormSelect } from './form-select';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
 import { errorText, initials, minor, WorkflowResource } from './workflow-tools';
 
-interface ReimbursementRow { id: string; merchant: string; amount: number; date: string; currency: string }
-interface Reimbursement {
-  id: string; person: string; expected: number; received: number; remaining: number; currency: string;
-  purchases: ReimbursementRow[]; payments: ReimbursementRow[];
-}
 interface SharedReimbursement {
   id: string; owner: string; createdOn: string; expected: number; received: number; remaining: number; currency: string;
 }
@@ -63,7 +58,7 @@ export class ReimbursementDialog {
   readonly newPersonName = signal('');
   readonly busy = signal(false);
   readonly error = signal('');
-  readonly list = new WorkflowResource<Reimbursement[]>(this.store, () => '/reimbursements');
+  readonly list = new WorkflowResource<ReimbursementSummary[]>(this.store, () => '/reimbursements');
   readonly shared = new WorkflowResource<SharedReimbursement[]>(this.store, () => '/reimbursements/shared');
   readonly people = new WorkflowResource<{id: string; name: string}[]>(this.store, () => '/people');
   readonly open = computed(() => (this.list.data() ?? []).filter(entry => entry.remaining > 0));
@@ -92,17 +87,17 @@ export class ReimbursementDialog {
     });
   }
 
-  covers(entry: Reimbursement): string {
+  covers(entry: ReimbursementSummary): string {
     const [first, ...rest] = entry.purchases;
     const dates = entry.purchases.map(row => row.date).sort();
     return first.merchant + (rest.length ? ' and ' + rest.length + ' more · since ' : ' · ') + dateLabel(dates[0], true);
   }
 
-  share(entry: Reimbursement): number {
+  share(entry: ReimbursementSummary): number {
     return entry.expected > 0 ? Math.min(100, Math.max(0, entry.received / entry.expected * 100)) : 0;
   }
 
-  owed(entry: Reimbursement): string {
+  owed(entry: ReimbursementSummary): string {
     if (!entry.remaining) return 'paid back';
     return entry.received ? 'of ' + money(entry.expected, false, entry.currency) + ' owed' : 'still owed';
   }

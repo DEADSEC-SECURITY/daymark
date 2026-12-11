@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update
 
 from .db import MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, ReimbursementTransaction, Transaction, now
 from .fx import primary_conversion
-from .ledger import account_json, classify, find_category, profile_rules, transaction_json
+from .ledger import account_json, classify, find_category, profile_rules, provider_categories, transaction_json
 from .security import lock_owned_profile
 
 
@@ -101,7 +101,8 @@ def assign_category(db, entry, body):
         entry.review_status = "reviewed"
     else:
         matching = set(db.scalars(choices))
-        classify(entry, [rule for rule in profile_rules(db, entry.profile_id) if rule.category_id in matching])
+        eligible = {key: value for key, value in provider_categories(db, entry.profile_id).items() if value in matching}
+        classify(entry, [rule for rule in profile_rules(db, entry.profile_id) if rule.category_id in matching], eligible)
 
 
 def get_manual_account(db, profile_id, account_id):

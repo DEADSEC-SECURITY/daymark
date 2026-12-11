@@ -1,8 +1,9 @@
 import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { DebtPayoff } from './debt-payoff';
-import { money } from './finance';
+import { money, type ReimbursementSummary } from './finance';
 import { Icon } from './icon';
 import { CurrencyReadout } from './currency-readout';
 import { PreviewStore } from './preview-store';
@@ -60,7 +61,7 @@ function matchScore(name: string, query: string): number {
 
 @Component({
   selector: 'daymark-debts',
-  imports: [FormSelect, DebtPayoff, Icon, Modal, NgTemplateOutlet, PageTitle],
+  imports: [FormSelect, DebtPayoff, Icon, Modal, NgTemplateOutlet, PageTitle, RouterLink],
   templateUrl: './debts.html',
   styleUrl: './debts.css',
 })
@@ -68,6 +69,7 @@ export default class Debts {
   readonly store = inject(PreviewStore);
   readonly readout = inject(CurrencyReadout);
   readonly resource = new WorkflowResource<Debt[]>(this.store, () => '/debts');
+  readonly reimbursements = new WorkflowResource<ReimbursementSummary[]>(this.store, () => '/reimbursements');
   readonly people = new WorkflowResource<Person[]>(this.store, () => '/people');
   readonly shared = new WorkflowResource<Debt[]>(this.store, () => '/debts/shared');
   readonly dialog = signal<'edit' | 'detail' | 'person' | null>(null);
@@ -108,6 +110,14 @@ export default class Debts {
   readonly opened = computed(() => (this.resource.data() ?? []).filter(entry => entry.outstanding > 0)
     .sort((a, b) => (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999')));
   readonly settled = computed(() => (this.resource.data() ?? []).filter(entry => entry.outstanding === 0));
+  readonly showsReimbursements = computed(() => this.tab() === 'open' || this.tab() === 'settled' ||
+    (this.tab() === 'people' && !!this.personFilter()));
+  readonly shownReimbursements = computed(() => {
+    const tab = this.tab();
+    if (!this.showsReimbursements()) return [];
+    return (this.reimbursements.data() ?? []).filter(entry => tab === 'people'
+      ? entry.personId === this.personFilter()?.id : (entry.remaining > 0) === (tab === 'open'));
+  });
   readonly shown = computed(() => {
     if (this.tab() === 'shared') return this.shared.data() ?? [];
     if (this.tab() === 'people') return this.personFilter()
@@ -117,12 +127,16 @@ export default class Debts {
   });
   readonly balances = computed(() => {
     const totals = new Map<string, {currency: string; lent: number; borrowed: number}>();
-    for (const debt of this.opened()) {
-      const converted = this.readout.amount(debt.outstanding, debt.currency, debt.asOf);
-      const currency = converted === null ? debt.currency : this.store.primaryCurrency()!;
+    const add = (amount: number, source: string, date: string, direction: Direction) => {
+      const converted = this.readout.amount(amount, source, date);
+      const currency = converted === null ? source : this.store.primaryCurrency()!;
       const row = totals.get(currency) ?? {currency, lent: 0, borrowed: 0};
-      row[debt.direction] += converted ?? debt.outstanding;
+      row[direction] += converted ?? amount;
       totals.set(currency, row);
+    };
+    for (const debt of this.opened()) add(debt.outstanding, debt.currency, debt.asOf, debt.direction);
+    for (const entry of this.reimbursements.data() ?? []) {
+      if (entry.remaining > 0) add(entry.remaining, entry.currency, this.today, 'lent');
     }
     return Array.from(totals.values()).sort((a, b) => a.currency.localeCompare(b.currency));
   });
@@ -133,6 +147,7 @@ export default class Debts {
       if (!this.store.primaryCurrency()) return;
       const days = rows.flatMap(debt => [debt.asOf, debt.openedOn, ...debt.repayments.map(payment => payment.paidOn)]
         .map(date => ({date, currency: debt.currency})));
+      for (const entry of this.reimbursements.data() ?? []) days.push({date: this.today, currency: entry.currency});
       untracked(() => void this.readout.load(days));
     });
     effect(() => {
@@ -145,6 +160,7 @@ export default class Debts {
         this.resource.status.set('');
         if (owner) {
           void this.resource.load();
+          void this.reimbursements.load();
           void this.people.load();
           void this.shared.load();
         }

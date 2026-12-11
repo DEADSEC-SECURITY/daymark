@@ -4565,7 +4565,8 @@ async def test_enable_banking_import_renews_consent_without_replacing_account(ru
         return {"continuation_key": "second", "transactions": [
             {"entry_reference": "debit", "status": "BOOK", "booking_date": day,
              "transaction_amount": {"amount": "20.15", "currency": "EUR"},
-             "credit_debit_indicator": "DBIT", "creditor": {"name": "Market"}},
+             "credit_debit_indicator": "DBIT", "creditor": {"name": "Generic POS terminal"},
+             "merchant_category_code": "5411"},
             {"status": "PDNG"}]}
 
     monkeypatch.setattr(EnableBanking, "request", provider)
@@ -4594,6 +4595,9 @@ async def test_enable_banking_import_renews_consent_without_replacing_account(ru
         account, = snapshot["accounts"]
         assert (account["currency"], account["balance"], account["country"]) == ("EUR", 49567, "PT")
         assert sorted(row["amount"] for row in snapshot["transactions"]) == [-2015, 5000]
+        debit = next(row for row in snapshot["transactions"] if row["amount"] < 0)
+        assert debit["categoryReason"] == "Merchant category code"
+        assert debit["categoryId"] == next(row["id"] for row in snapshot["categories"] if row["name"] == "Groceries")
         connection, = snapshot["connections"]
         assert connection["status"] == "ready" and connection["consentExpiresAt"]
         renew = (await client.post(endpoint + "/links", headers=owner[1], json={
@@ -4654,3 +4658,48 @@ async def test_retired_teller_keeps_history_and_never_syncs(runtime):
         assert after["transactions"] == before["transactions"]
     with factory() as db:
         assert db.get(BankItem, item_id).token_ciphertext == ""
+
+
+def test_statement_cues_backfill_without_overriding_manual_or_ambiguous_entries(runtime):
+    from daymark.ledger import persist_transactions
+
+    settings, factory = runtime
+    owner = login(runtime, "statement-cues-owner")
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment=settings.plaid_environment,
+                        provider_id="statement-cues-feed", institution="Example Bank",
+                        token_ciphertext="unused-in-this-test")
+        db.add(item)
+        db.flush()
+        account = Account(profile_id=owner[2], item_id=item.id, provider_id="fixture-account",
+                          name="Checking", kind="checking", currency="EUR")
+        db.add(account)
+        db.flush()
+        choices = provider_categories(db, owner[2])
+        day = now().date() - timedelta(days=180)
+        patterns = [
+            ("credit-card", "PAGAMENTO CARTÃO DE CRÉDITO", -75, "unassigned", None, "Credit Card Payment"),
+            ("stamp", "Imposto do Selo", -12, "unassigned", None, "Miscellaneous"),
+            ("grocery", "COMPRA PINGO DOCE LISBOA", -75, "unassigned", None, "Groceries"),
+            ("inter-account", "Transf entre contas próprias", 50, "unassigned", None, "Transfer"),
+            ("unclear", "TRF DE CONTACTO A", 50, "unassigned", None, None),
+            ("multibanco", "Pagamento Multibanco referência 84757", -50, "unassigned", None, None),
+            ("wrong-sign", "Ordenado", -75, "unassigned", None, None),
+            ("manual-choice", "PAGAMENTO CARTÃO DE CRÉDITO", -75, "manual", choices["Rent"], "Rent"),
+            ("manual-clear", "Imposto do Selo", -12, "manual", None, None),
+        ]
+        rows = {}
+        for key, label, amount, source, initial, expected in patterns:
+            row = Transaction(profile_id=owner[2], item_id=item.id, account_id=account.id,
+                              provider_id=key, date=day, merchant=label, description=label,
+                              amount=amount, currency="EUR", pending=False, category_source=source, category_id=initial)
+            rows[key] = row
+            db.add(row)
+        db.flush()
+        persist_transactions(db, item, {account.provider_id: account}, [])
+        for key, _, _, source, _, expected in patterns:
+            assert rows[key].category_id == choices.get(expected), key
+            if source == "manual":
+                assert rows[key].category_source == "manual"
+            elif expected:
+                assert rows[key].category_reason == "Statement cues"

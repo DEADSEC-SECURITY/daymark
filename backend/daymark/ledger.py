@@ -1,11 +1,10 @@
-import re
-import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
+from .category_cues import MERCHANT_CATEGORIES, cue_category, normalize
 from .db import MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, Warranty, now
 from .plaid import PlaidError
 
@@ -69,12 +68,6 @@ PLAID_PRIMARY_CATEGORIES = {
 }
 
 
-def normalize(value):
-    chars = unicodedata.normalize("NFKD", value).lower()
-    text = "".join(char for char in chars if not unicodedata.category(char).startswith("M"))
-    return " ".join(re.findall(r"[^\W_]+", text, re.UNICODE))
-
-
 def seed_categories(db, profile_id):
     categories = {}
     for position, (name, (kind, children)) in enumerate(STARTER_GROUPS.items()):
@@ -96,14 +89,19 @@ def profile_rules(db, profile_id):
 
 
 def provider_categories(db, profile_id):
-    categories = db.execute(select(Category.automatic_key, Category.id).where(
-        Category.profile_id == profile_id, Category.automatic_key.is_not(None), Category.archived_at.is_(None),
+    categories = db.execute(select(Category.automatic_key, Category.id, Category.name, Category.kind).where(
+        Category.profile_id == profile_id, Category.group.is_(False), Category.archived_at.is_(None),
     ))
     matches = {}
-    for key, category_id in categories:
+    optional = {}
+    aliases = {"taxes": "Taxes", "bank fees": "Bank Fees", "financial fees": "Bank Fees"}
+    for key, category_id, name, kind in categories:
         # Existing profiles can have duplicate leaf names in different groups.
-        matches[key] = category_id if key not in matches else None
-    return matches
+        if key:
+            matches[key] = category_id if key not in matches else None
+        if kind == "expense" and (alias := aliases.get(normalize(name))):
+            optional[alias] = category_id if alias not in optional else None
+    return optional | matches
 
 
 def needs_review(row):
@@ -145,6 +143,14 @@ def classify(transaction, rules, provider_choices=None):
     transaction.category_id = provider_choices.get(name) if provider_choices else None
     transaction.category_source = "provider" if transaction.category_id else "unassigned"
     transaction.category_reason = None
+    if not transaction.category_id and provider_choices and not transaction.splits:
+        merchant_category = (MERCHANT_CATEGORIES.get(transaction.merchant_category_code)
+                             if transaction.amount < 0 and not transaction.transfer else None)
+        if matched := provider_choices.get(merchant_category):
+            transaction.category_id, transaction.category_source, transaction.category_reason = matched, "provider", "Merchant category code"
+        elif hint := cue_category(transaction.merchant, transaction.description, transaction.amount, provider_choices,
+                                  known_transfer=transaction.transfer):
+            transaction.category_id, transaction.category_source, transaction.category_reason = hint, "provider", "Statement cues"
 
 
 def find_category(db, profile_id, category_id, *, assignable=False):
@@ -257,7 +263,10 @@ def save_accounts(db, item, entries, *, snapshot_source="plaid"):
     return accounts
 
 
-def apply_plaid_category(row, entry):
+def apply_feed_categories(row, entry):
+    code = str(entry.get("merchant_category_code") or "")
+    if len(code) == 4 and code.isascii() and code.isdecimal():
+        row.merchant_category_code = code
     category = entry.get("personal_finance_category") or {}
     row.plaid_primary = (category.get("primary") or "")[:80] or None
     row.plaid_detail = (category.get("detailed") or "")[:120] or None
@@ -270,7 +279,7 @@ def enrich_transactions(rows, entries, rules, provider_choices):
     for entry in entries:
         row = rows.get(entry["transaction_id"])
         if row:
-            apply_plaid_category(row, entry)
+            apply_feed_categories(row, entry)
             classify(row, rules, provider_choices)
 
 
@@ -280,6 +289,7 @@ def persist_transactions(db, item, accounts, pages, history=()):
     provider_choices = provider_categories(db, item.profile_id)
     enrich_transactions(rows, history, rules, provider_choices)
     removed = set()
+    updated = set()
     changed_accounts = {accounts[entry["account_id"]].id for entry in history if entry.get("account_id") in accounts}
     for page in pages:
         for entry in [*page.get("added", []), *page.get("modified", [])]:
@@ -288,6 +298,7 @@ def persist_transactions(db, item, accounts, pages, history=()):
                 raise PlaidError("PLAID_ACCOUNT_MISSING")
             changed_accounts.add(account.id)
             key = entry["transaction_id"]
+            updated.add(key)
             row = rows.get(key)
             if not row:
                 row = Transaction(profile_id=item.profile_id, item_id=item.id, provider_id=key)
@@ -300,7 +311,7 @@ def persist_transactions(db, item, accounts, pages, history=()):
             row.amount = -money_minor(entry["amount"])
             row.currency = entry.get("iso_currency_code") or entry.get("unofficial_currency_code") or account.currency
             row.pending = bool(entry.get("pending"))
-            apply_plaid_category(row, entry)
+            apply_feed_categories(row, entry)
             pending = rows.get(entry.get("pending_transaction_id"))
             if pending and pending.category_source == "manual" and row.category_source != "manual":
                 row.category_id = pending.category_id
@@ -329,6 +340,13 @@ def persist_transactions(db, item, accounts, pages, history=()):
                 row.review_status = "needs_review"
             classify(row, rules, provider_choices)
         removed.update(entry["transaction_id"] for entry in page.get("removed", []))
+    # Reapply improvements to older, unresolved imports on the next successful sync.
+    for key, row in rows.items():
+        if (key not in updated and key not in removed and row.category_source == "unassigned"
+                and not row.pending and not row.splits and row.review_status != "reviewed"):
+            classify(row, rules, provider_choices)
+            if row.category_id:
+                changed_accounts.add(row.account_id)
     db.flush()
     for key in removed:
         if key in rows:

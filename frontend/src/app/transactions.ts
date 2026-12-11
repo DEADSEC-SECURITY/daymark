@@ -213,7 +213,9 @@ function validMonth(value: string): boolean {
               @else { Matched keyword “{{ rule.phrase }}”. }
             </p>
           } @else if (row.categorySource === 'provider') {
-            <p class="category-reason secondary">Automatically assigned using Plaid’s category.</p>
+            <p class="category-reason secondary">{{ row.categoryReason === 'Statement cues'
+              ? 'Automatically assigned from the transaction description.' : row.categoryReason === 'Merchant category code'
+              ? 'Automatically assigned using the merchant category code.' : 'Automatically assigned using Plaid’s category.' }}</p>
           } @else if (row.categorySource === 'refund') {
             <p class="category-reason secondary">Uses the original purchase’s category.</p>
           } @else if (row.categoryReason) {

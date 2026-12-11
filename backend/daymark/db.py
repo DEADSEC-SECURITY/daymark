@@ -354,6 +354,7 @@ class Transaction(Base):
     category_reason: Mapped[str | None] = mapped_column(Text)
     plaid_primary: Mapped[str | None] = mapped_column(String(80))
     plaid_detail: Mapped[str | None] = mapped_column(String(120))
+    merchant_category_code: Mapped[str | None] = mapped_column(String(4))
     note: Mapped[str | None] = mapped_column(Text)
     merchant_override: Mapped[str | None] = mapped_column(String(120))
     review_status: Mapped[str | None] = mapped_column(String(16))

@@ -1,18 +1,17 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { canTrackReimbursement, dateLabel, money, reimbursementBadges, type ReimbursementBadges, type Transaction } from './finance';
+import { canTrackReimbursement, dateLabel, money, reimbursementBadges, type ReimbursementBadges, type ReimbursementSummary, type ReimbursementTransaction, type Transaction } from './finance';
 import { FormSelect } from './form-select';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
 import { errorText, initials, minor, WorkflowResource } from './workflow-tools';
 
-interface Row { id: string; merchant: string; amount: number; date: string; currency: string }
+type Row = ReimbursementTransaction;
 interface Payment extends Row { pending: boolean }
 interface Candidate extends Payment { accountName: string; institution: string; description: string }
-export interface ReimbursementDetail {
-  id: string; person: string; personId: string; expected: number; received: number; remaining: number; currency: string;
+export interface ReimbursementDetail extends ReimbursementSummary {
   canShare?: boolean; shared?: boolean;
-  purchases: Row[]; payments: Payment[]; candidates: Candidate[];
+  candidates: Candidate[];
 }
 
 @Component({
