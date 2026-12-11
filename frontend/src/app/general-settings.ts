@@ -1,12 +1,13 @@
 import { Component, inject } from '@angular/core';
 import { Appearance } from './appearance';
 import { FormSelect } from './form-select';
+import { LegalLinks } from './legal-links';
 import { PreviewStore } from './preview-store';
 
 /** Choices that belong to the person signed in, not to one finance profile. */
 @Component({
   selector: 'daymark-general-settings',
-  imports: [FormSelect],
+  imports: [FormSelect, LegalLinks],
   template: `
     <div class="settings-stack settings-narrow">
       <section class="panel settings-card" aria-labelledby="settings-display">
@@ -32,6 +33,10 @@ import { PreviewStore } from './preview-store';
             </daymark-select>
           </div>
         }
+      </section>
+      <section class="panel settings-card" aria-labelledby="settings-legal">
+        <header class="panel-heading settings-heading"><h2 id="settings-legal">Legal</h2></header>
+        <daymark-legal-links />
       </section>
     </div>
   `,

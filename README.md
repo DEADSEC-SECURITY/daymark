@@ -92,7 +92,7 @@ In the [Plaid Dashboard](https://dashboard.plaid.com/developers/keys), open **Bu
 
 For a production deployment, use a separate PostgreSQL database and Daymark secrets. Configure your production Plaid credentials and set `DAYMARK_PLAID_ENVIRONMENT=production` once your Plaid team has access to Transactions in production. Connect real institutions using that deployment. [Plaid Hosted Link](https://plaid.com/docs/link/hosted-link/)
 
-Daymark can also sync European accounts through Enable Banking and US accounts through Teller. Both can run alongside Plaid and Interactive Brokers. See [Enable Banking and Teller setup](backend/README.md#enable-banking-and-teller).
+Daymark can also sync European accounts through Enable Banking and US accounts through Teller. Both can run alongside Plaid and Interactive Brokers. See the [integration setup guides](docs/integrations/README.md) for each provider.
 
 ### 5. Run the API, worker, and frontend
 
@@ -134,18 +134,7 @@ If a bank asks you to sign in again, go to **Accounts → Bank connections → R
 
 ## Connect Interactive Brokers
 
-Open **Accounts → Add account → Interactive Brokers** for the guided setup.
-Create an IBKR Activity Flex Query scoped to the brokerage accounts you want in
-Daymark. Check the accounts in **Delivery Configuration → Add/Edit Account(s)**
-even if you already selected them in the portal header. Include the base-currency NAV section with Account ID, Account Alias,
-Currency, Report Date, and Total. Choose XML and Last Business Day, with a
-year-month-day date format. The guided setup lists the optional Open Positions
-and Trades sections. In Trades, choose Executions and Closed Lots so that
-**Taxes** knows when the shares in each sale were bought. Paste the query ID and Flex Web Service token into
-Daymark. The existing worker syncs daily account values and balance history.
-Use **Accounts → Connections → Update connection** to replace an expired token
-or authorize a changed query. This connection uses IBKR directly and consumes
-no Plaid connection. [IBKR Flex setup](https://www.interactivebrokers.com/docs/web-api/flex-web-service/introduction)
+Open **Accounts → Add account → Interactive Brokers** for the guided setup. Follow the [Interactive Brokers guide](docs/integrations/interactive-brokers.md) to configure account values, positions, and trades.
 
 ## Research a company
 
