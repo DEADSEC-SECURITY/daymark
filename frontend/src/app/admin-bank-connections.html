@@ -1,0 +1,87 @@
+<section class="panel settings-card admin-card admin-page" aria-labelledby="admin-bank-title">
+  <header class="admin-intro">
+    <h2 id="admin-bank-title">Bank connections</h2>
+    <p class="secondary">Configure the providers Daymark uses to sync accounts and transactions.</p>
+  </header>
+  <ul class="admin-keys">
+    <li [daymarkAdminKey]="plaid()"></li>
+    <li>
+      <div class="key-row">
+        <span class="admin-symbol" aria-hidden="true"><svg lucideIcon="accounts"></svg></span>
+        <div class="key-text">
+          <div class="admin-title">
+            <h3>Teller</h3>
+            <span class="pill" [class.done]="!!teller()?.source" [class.notice]="!teller()?.source">
+              {{ teller()?.source ? (teller()?.environment | titlecase) : 'Not set up' }}
+            </span>
+          </div>
+          <p class="secondary">Links US banks and credit cards. These credentials apply to every profile.</p>
+          @if (teller()?.source; as source) {
+            <p class="secondary">{{ source === 'daymark' ? 'Credentials saved in Daymark.' : 'Uses credentials from the server configuration.' }}</p>
+          }
+        </div>
+        <div class="admin-actions key-actions">
+          <button class="button" type="button" [class.primary]="!teller()?.source && !tellerEditing()"
+            [attr.aria-expanded]="tellerEditing()" aria-controls="admin-teller-form" [disabled]="tellerBusy()"
+            (click)="editTeller(!tellerEditing())">
+            {{ tellerEditing() ? 'Close setup' : teller()?.source ? 'Edit credentials' : 'Set up Teller' }}
+          </button>
+        </div>
+      </div>
+      <div id="admin-teller-form">
+        @if (tellerEditing()) {
+          <form class="admin-key key-detail" #tellerForm data-defer-pwa-update (submit)="$event.preventDefault(); saveTeller(tellerForm)">
+            <div class="admin-fields">
+              <label class="workflow-field">Application ID
+                <input name="application_id" [value]="teller()?.applicationId ?? ''" placeholder="app_…" autocomplete="off"
+                  [disabled]="tellerBusy()" required>
+              </label>
+              <label class="workflow-field">Environment
+                <daymark-select><select name="environment" #environment [disabled]="tellerBusy()"
+                    (change)="tellerMode.set(environment.value)">
+                  <option value="sandbox" [selected]="tellerEnvironment() === 'sandbox'">Sandbox</option>
+                  <option value="development" [selected]="tellerEnvironment() === 'development'">Development</option>
+                  <option value="production" [selected]="tellerEnvironment() === 'production'">Production</option>
+                </select></daymark-select>
+              </label>
+              <label class="workflow-field admin-wide">Token signing public key
+                <textarea name="signing_key" rows="2" required maxlength="1024" spellcheck="false" autocomplete="off" [disabled]="tellerBusy()"></textarea>
+              </label>
+              @if (tellerEnvironment() !== 'sandbox') {
+                <label class="workflow-field admin-wide">mTLS certificate
+                  <textarea name="certificate" required rows="3" maxlength="16000" spellcheck="false" autocomplete="off" [disabled]="tellerBusy()"></textarea>
+                </label>
+                <label class="workflow-field admin-wide">mTLS private key
+                  <textarea name="private_key" required rows="3" maxlength="16000" spellcheck="false" autocomplete="off" [disabled]="tellerBusy()"></textarea>
+                </label>
+              }
+            </div>
+            @if (tellerError()) { <p class="form-error" role="alert">{{ tellerError() }}</p> }
+            <div class="admin-actions">
+              <button class="button primary" type="submit" [disabled]="tellerBusy()">{{ tellerBusy() ? 'Saving…' : 'Save credentials' }}</button>
+              @if (teller()?.source === 'daymark') {
+                <button type="button" class="text-action" [disabled]="tellerBusy()" (click)="resetTeller()">Use server settings</button>
+              }
+            </div>
+          </form>
+        }
+        @if (tellerNote()) { <p class="secondary key-detail" role="status">{{ tellerNote() }}</p> }
+      </div>
+    </li>
+    <li>
+      <div class="key-row">
+        <span class="admin-symbol" aria-hidden="true"><svg lucideIcon="accounts"></svg></span>
+        <div class="key-text">
+          <div class="admin-title"><h3>Enable Banking</h3><span class="pill">Per profile</span></div>
+          <p class="secondary">Links European bank accounts. Each profile owner registers and saves their own application.</p>
+          @if (!store.isOwner()) { <p class="secondary">Switch to your own profile to open setup.</p> }
+        </div>
+        @if (store.isOwner()) {
+          <div class="admin-actions key-actions">
+            <a class="button" routerLink="/accounts" [queryParams]="{connect: 'enablebank'}">Open setup <svg lucideIcon="arrow-right" aria-hidden="true"></svg></a>
+          </div>
+        }
+      </div>
+    </li>
+  </ul>
+</section>

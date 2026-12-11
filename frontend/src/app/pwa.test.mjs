@@ -27,7 +27,7 @@ test('the service worker only caches build assets and app pages', () => {
   assert.deepEqual(config.dataGroups ?? [], []);
   assert.deepEqual(config.navigationUrls, [
     '/', '/overview', '/accounts', '/physical-assets', '/investments', '/investments/company/**', '/transactions', '/cash-flow', '/budget', '/reports', '/taxes',
-    '/recurring', '/review', '/goals', '/goals/**', '/debts', '/categories', '/sharing', '/settings', '/settings/**', '/admin', '/sign-in',
+    '/recurring', '/review', '/goals', '/goals/**', '/debts', '/categories', '/sharing', '/settings', '/settings/**', '/admin', '/admin/**', '/sign-in',
   ]);
   assert.deepEqual(config.assetGroups.flatMap((group) => group.resources.files),
     ['/index.html', '/privacy.html', '/terms.html', '/*.js', '/*.css', '/media/*.woff2', '/daymark.svg', '/manifest.webmanifest', '/icons/*.png']);

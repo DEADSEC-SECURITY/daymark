@@ -53,7 +53,7 @@
   </main>
   @defer (when showConnection(); prefetch on idle) {
     @if (showConnection()) {
-      <daymark-connection-dialog [reconnect]="reconnectTarget()" (closed)="showConnection.set(false)" (added)="accountAdded($event)" />
+      <daymark-connection-dialog [reconnect]="reconnectTarget()" [initialProvider]="connectionProvider()" (closed)="showConnection.set(false)" (added)="accountAdded($event)" />
     }
   }
 </div>

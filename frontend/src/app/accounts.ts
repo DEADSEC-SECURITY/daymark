@@ -1,7 +1,7 @@
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { BalanceHistory } from './balance-history';
 import { CardRewardEditor } from './card-reward-editor';
 import { isCreditCard } from './card-rewards';
@@ -261,6 +261,7 @@ export default class Accounts {
   readonly accountIcon = accountIcon;
   readonly isCreditCard = isCreditCard;
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly selectionQuery = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   readonly bankConnectionNotice = computed(() => {
     const status = this.selectionQuery().get('bankConnection');
@@ -324,6 +325,10 @@ export default class Accounts {
       const id = this.selectionQuery().get('selected');
       this.selection.set(id);
     });
+    if (this.route.snapshot.queryParamMap.get('connect') === 'enablebank') {
+      this.shell.openConnection(null, 'enablebank');
+      void this.router.navigate([], {relativeTo: this.route, queryParams: {connect: null}, queryParamsHandling: 'merge', replaceUrl: true});
+    }
   }
 
   sectionKind(account: Account): AccountSectionKind {

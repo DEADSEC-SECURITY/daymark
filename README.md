@@ -183,7 +183,7 @@ CarAPI.dev previews are shown live. Saved valuations are entered by the profile 
 
 ### Managing integration credentials in Admin
 
-**Admin → API keys** can update Plaid credentials for the deployed environment, the Brevo API key and verified sender address, Finnhub, and vehicle settings. The API and worker read these overrides from encrypted storage. The server settings controls restore the corresponding environment variables. Configure SMTP under **Admin → Email**. Daymark uses Brevo when SMTP is unconfigured. Scheduled email requires the Celery worker and scheduler.
+**Admin → Bank connections** manages Plaid and Teller credentials and opens per-profile Enable Banking setup. **Admin → API keys** manages Brevo, Finnhub, and asset data providers. The API and worker read Admin overrides from encrypted storage. The server settings controls restore the corresponding environment variables. Configure SMTP under **Admin → Email**. Daymark uses Brevo when SMTP is unconfigured. Scheduled email requires the Celery worker and scheduler.
 
 Under **Admin → Users**, an administrator can rotate the Authentik client secret for the configured OAuth application. Daymark activates the candidate only after an Authentik round trip verifies the same administrator. To revert to the server secret, choose **Verify server secret**. Set `DAYMARK_SSO_ENVIRONMENT_ONLY=true` and restart the API to force the deployment secret during recovery. The issuer and client ID, database and broker URLs, encryption key, and session secret remain deployment settings.
 
