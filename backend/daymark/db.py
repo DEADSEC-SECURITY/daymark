@@ -7,6 +7,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, column_property, mapped_colu
 
 
 MANUAL_SOURCE = "manual"
+# Stored on accounts and transactions imported before the Teller connector was retired.
+TELLER_SOURCE = "teller"
 MANUAL_ENTRY_PREFIX = "manual:"
 
 

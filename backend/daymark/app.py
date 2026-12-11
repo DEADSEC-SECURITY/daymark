@@ -26,9 +26,9 @@ from .integration_api import mount_integration_api
 from .integration_reads import item_json
 from .receipt_storage import ReceiptStorage, ReceiptStorageError, logger as receipt_logger
 from .runtime_integrations import PLAID_FIELDS, SSO_SECRET, provider_value
-from .db import MANUAL_SOURCE, Account, BankItem, BrowserSession, Category, InstanceSecret, LinkSession, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
+from .db import MANUAL_SOURCE, TELLER_SOURCE, Account, BankItem, BrowserSession, Category, InstanceSecret, LinkSession, Profile, Rule, Transaction, TransactionSplit, User, Viewer, now, session_factory
 from .ibkr import IBKR_SOURCE
-from .bank_connections import BANK_SOURCES, connection_sources, mount_bank_connections, revoke_provider, sync_connection
+from .bank_connections import ENABLE_SOURCE, connection_sources, mount_bank_connections, revoke_provider, sync_connection
 from .ledger import account_json, category_json, find_category, remember, rule_json, time_value, transaction_json
 from .mcp_actions import TOOL_SCOPE_KEY, DelegatedAction, McpAccess
 from .mcp_server import create_mcp
@@ -538,14 +538,14 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         require_profile(db, user, profile_id, owner=True, lock=True)
         item = db.scalar(select(BankItem).where(
             BankItem.id == item_id, BankItem.profile_id == profile_id,
-            BankItem.environment.in_(connection_sources(settings)),
+            BankItem.environment.in_((*connection_sources(settings), TELLER_SOURCE)),
         ))
         if item is None:
             raise HTTPException(404, "Connection not found")
         if item.status != "disconnected":
             if item.environment == settings.plaid_environment:
                 plaid.remove(plaid.open(item.token_ciphertext))
-            elif item.environment in BANK_SOURCES:
+            elif item.environment == ENABLE_SOURCE:
                 revoke_provider(db, plaid, item)
             item.status, item.token_ciphertext, item.cursor, item.error_code = "disconnected", "", None, None
             db.commit()

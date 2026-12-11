@@ -1,6 +1,5 @@
 import { Component, ElementRef, HostListener, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import type { AdditionalProvider } from './bank-provider-setup';
 import { Icon } from './icon';
 import { ConnectionDialog, type ConnectionResult } from './connection-dialog';
 import type { BankStatus } from './live-api';
@@ -25,7 +24,7 @@ export class Shell {
   readonly mobileOpen = signal(false);
   readonly showConnection = signal(false);
   readonly reconnectTarget = signal<BankStatus | null>(null);
-  readonly connectionProvider = signal<AdditionalProvider | null>(null);
+  readonly connectionProvider = signal<'enablebank' | null>(null);
   readonly message = signal('');
   readonly drawerOpen = computed(() => this.compact() && this.mobileOpen());
   readonly collapsed = computed(() => this.compact() ? !this.drawerOpen() : this.desktopCollapsed());
@@ -87,7 +86,7 @@ export class Shell {
   }
 
   // Child pages can open the same connection workflow from their page header.
-  openConnection(target: BankStatus | null = null, provider: AdditionalProvider | null = null): void {
+  openConnection(target: BankStatus | null = null, provider: 'enablebank' | null = null): void {
     if (!this.store.isOwner()) return;
     this.reconnectTarget.set(target);
     this.connectionProvider.set(provider);

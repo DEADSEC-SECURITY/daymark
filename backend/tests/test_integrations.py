@@ -4610,80 +4610,47 @@ async def test_enable_banking_import_renews_consent_without_replacing_account(ru
 
 
 @pytest.mark.asyncio
-async def test_teller_sandbox_enrollment_import_is_signed_and_profile_scoped(runtime, monkeypatch):
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from daymark.bank_provider_clients import Teller
+async def test_retired_teller_keeps_history_and_never_syncs(runtime):
+    from daymark.bank_connections import sync_connection
+    from daymark.db import TELLER_SOURCE
 
     settings, factory = runtime
-    owner, other = (login(runtime, person) for person in ("teller-owner", "teller-other"))
-    admin = login(runtime, "teller-admin", daymark_admin=True)
-    key = Ed25519PrivateKey.generate()
-    pem = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
-    settings = settings.model_copy(update={"teller_application_id": "app_synthetic",
-                                           "teller_signing_key": SecretStr(pem.decode())})
+    owner = login(runtime, "teller-owner")
+    with factory.begin() as db:
+        item = BankItem(profile_id=owner[2], environment=TELLER_SOURCE,
+                        provider_id="retired-enrollment", institution="Example US Bank",
+                        token_ciphertext="unreadable-retired-credential", status="reconnect",
+                        error_code="TELLER_RECONNECT_REQUIRED")
+        db.add(item)
+        db.flush()
+        account = Account(profile_id=owner[2], item_id=item.id, provider_id="retired-account",
+                          name="Imported checking", kind="checking", currency="USD", balance=2345)
+        db.add(account)
+        db.flush()
+        db.add(Transaction(profile_id=owner[2], item_id=item.id, account_id=account.id,
+                           provider_id="retired-transaction", date=now().date(),
+                           merchant="Example merchant", description="Imported expense",
+                           amount=-2400, currency="USD", pending=False))
+        item_id, account_id = item.id, account.id
+
+    assert sync_connection(factory, None, item_id) is False
     base = "/api/profiles/" + owner[2]
-    links = base + "/bank-providers/teller/links"
-    day = now().date().isoformat()
-    revoked = []
-
-    def teller_http(request):
-        assert request.url.host == "api.teller.io"
-        assert request.headers.get("Authorization", "").startswith("Basic ")
-        path = request.url.path
-        if request.method == "DELETE":
-            revoked.append(path)
-            return httpx.Response(204)
-        if path == "/accounts":
-            return httpx.Response(200, json=[{"id": "acc_fixture", "enrollment_id": "enr_fixture", "currency": "USD",
-                "type": "credit", "subtype": "credit_card", "status": "open", "name": "Synthetic Card", "last_four": "4321",
-                "institution": {"name": "Example US Bank"}, "links": {"transactions": "ignored", "balances": "ignored"}}])
-        if path == "/accounts/acc_fixture/balances":
-            return httpx.Response(200, json={"ledger": "23.45"})
-        assert path == "/accounts/acc_fixture/transactions" and request.url.params.get("start_date")
-        return httpx.Response(200, json=[
-            {"id": "txn_debit", "date": day, "amount": "24", "status": "posted", "account_id": "acc_fixture",
-             "description": "Store purchase"},
-            {"id": "txn_credit", "date": day, "amount": "-0.55", "status": "posted", "account_id": "acc_fixture",
-             "description": "Refund"},
-            {"id": "txn_pending", "status": "pending", "account_id": "acc_fixture"},
-        ])
-
-    monkeypatch.setattr(Teller, "client", lambda self: httpx.Client(
-        base_url="https://api.teller.io", auth=(self.token, ""), transport=httpx.MockTransport(teller_http)))
     async with api_client(create_app(settings, factory=factory), settings.origin) as client:
-        endpoint = "/api/admin/teller"
-        configuration = {"application_id": "app_synthetic", "environment": "sandbox", "signing_key": pem.decode()}
         use_identity(client, owner)
-        assert (await client.put(endpoint, headers=owner[1], json=configuration)).status_code == 403
-        use_identity(client, admin)
-        invalid = await client.put(endpoint, headers=admin[1], json={**configuration, "signing_key": "do-not-echo"})
-        assert invalid.status_code == 422 and "do-not-echo" not in invalid.text
-        saved = await client.put(endpoint, headers=admin[1], json=configuration)
-        assert saved.status_code == 200 and saved.json()["source"] == "daymark"
-        assert "BEGIN PUBLIC KEY" not in saved.text
-        use_identity(client, owner)
-        first = await client.post(links, json={}, headers=owner[1])
-        assert first.status_code == 201, first.text
-        link = first.json()
-        token = "test_token_fixture"
-        message = ".".join((link["nonce"], token, "usr_fixture", "enr_fixture", "sandbox"))
-        signature = base64.b64encode(key.sign(sha256(message.encode()).digest())).decode()
-        body = {"access_token": token, "enrollment_id": "enr_fixture", "user_id": "usr_fixture", "signatures": [signature]}
-        complete = links + "/" + link["id"] + "/complete"
-        assert (await client.post(complete, json={**body, "access_token": "test_token_swapped"}, headers=owner[1])).status_code == 422
-        use_identity(client, other)
-        assert (await client.post(complete, json=body, headers=other[1])).status_code == 404
-        use_identity(client, owner)
-        result = await client.post(complete, json=body, headers=owner[1])
-        assert result.status_code == 202, result.text
-        assert (await client.post(complete, json=body, headers=owner[1])).json() == result.json()
-        snapshot = (await client.get(base + "/snapshot")).json()
-        account, = snapshot["accounts"]
-        assert (account["isCreditCard"], account["balance"], account["currency"]) == (True, 2345, "USD")
-        assert sorted(row["amount"] for row in snapshot["transactions"]) == [-2400, 55]
-        assert not any(token in str(value) for value in snapshot["connections"])
-        assert (await client.post(base + "/sync", headers=owner[1])).json()["queued"] == 1
-        assert len((await client.get(base + "/snapshot")).json()["transactions"]) == 2
-        assert (await client.delete(base + "/connections/" + result.json()["id"], headers=owner[1])).status_code == 204
-        assert revoked == ["/accounts"]
+        assert (await client.post(base + "/bank-providers/teller/links", json={}, headers=owner[1])).status_code == 404
+        assert (await client.post(base + "/sync", headers=owner[1])).json()["queued"] == 0
+        before = (await client.get(base + "/snapshot")).json()
+        assert before["connections"][0]["status"] == "retired"
+        assert before["connections"][0]["errorCode"] is None
+        assert before["accounts"][0]["id"] == account_id
+        assert before["transactions"][0]["amount"] == -2400
+        alerts = (await client.get(base + "/notifications")).json()["items"]
+        assert not any(row["id"] == "connection/" + item_id for row in alerts)
+
+        assert (await client.delete(base + "/connections/" + item_id, headers=owner[1])).status_code == 204
+        after = (await client.get(base + "/snapshot")).json()
+        assert after["connections"][0]["status"] == "disconnected"
+        assert after["accounts"] == before["accounts"]
+        assert after["transactions"] == before["transactions"]
+    with factory() as db:
+        assert db.get(BankItem, item_id).token_ciphertext == ""

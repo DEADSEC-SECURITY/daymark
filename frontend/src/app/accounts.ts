@@ -88,7 +88,7 @@ const accountSections = [
                 <li>
                   <div class="connection-head"><strong>{{ item.institution }}</strong>
                     <span class="pill" [class.done]="item.status === 'ready'" [class.notice]="item.status === 'reconnect'">{{
-                      item.status === 'ready' ? 'Synced' : item.status === 'reconnect' ? 'Reconnect required' : item.status === 'retry' ? 'Sync will retry' : item.status === 'disconnected' ? 'Disconnected' : 'Sync queued' }}</span>
+                      item.status === 'ready' ? 'Synced' : item.status === 'reconnect' ? 'Reconnect required' : item.status === 'retry' ? 'Sync will retry' : item.status === 'disconnected' ? 'Disconnected' : item.status === 'retired' ? 'Provider retired' : 'Sync queued' }}</span>
                   </div>
                   <p class="secondary">{{ providerLabel(item.environment) }} · Last import {{ item.lastImportAt ? timestamp(item.lastImportAt) : 'pending' }}
                     @if (item.sourceUpdatedAt) {
