@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 import httpx
 import jwt
 
+from .category_cues import BANK_TRANSACTION_CATEGORIES
 from .db import now
 
 ENABLE_SOURCE = "enablebank"
@@ -93,11 +94,24 @@ def account_entry(identity, name, currency, amount, *, country, kind="depository
             "country": country, "balances": {"current": amount, "iso_currency_code": currency}}
 
 
-def transaction_entry(account, identity, day, amount, currency, merchant, description, merchant_category_code=None):
+def transaction_entry(account, identity, day, amount, currency, merchant, description, *,
+                      merchant_category_code=None, bank_transaction_code=None):
     # The shared ledger importer uses a positive outflow amount from its feed.
     return {"account_id": account, "transaction_id": fingerprint(account, identity), "date": day_string(day),
             "amount": amount, "iso_currency_code": currency, "name": merchant, "original_description": description,
-            "merchant_category_code": merchant_category_code}
+            "merchant_category_code": merchant_category_code, "bank_transaction_code": bank_transaction_code}
+
+
+def enable_bank_transaction_code(value):
+    # Enable Banking exposes ISO 20022 family/sub-family in code/sub_code when
+    # supplied by the bank. Proprietary codes and free-form labels are common.
+    if not isinstance(value, dict):
+        return None
+    family, sub_family = value.get("code"), value.get("sub_code")
+    if not isinstance(family, str) or not isinstance(sub_family, str):
+        return None
+    code = f"{family.strip().upper()}:{sub_family.strip().upper()}"
+    return code if code in BANK_TRANSACTION_CATEGORIES else None
 
 
 def parse_enable_key(pem):
@@ -187,8 +201,11 @@ class EnableBanking:
                         base_id = fingerprint(day, str(amount), transaction_currency, merchant, description)
                         duplicates[base_id] += 1
                         identity = f"{base_id}:{duplicates[base_id]}"
-                    transactions.append(transaction_entry(entry["id"], identity, day, amount, transaction_currency,
-                                                          merchant, description or merchant, row.get("merchant_category_code")))
+                    transactions.append(transaction_entry(
+                        entry["id"], identity, day, amount, transaction_currency, merchant, description or merchant,
+                        merchant_category_code=row.get("merchant_category_code"),
+                        bank_transaction_code=enable_bank_transaction_code(row.get("bank_transaction_code")),
+                    ))
                 continuation = page.get("continuation_key")
                 if not continuation:
                     break

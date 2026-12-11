@@ -12,11 +12,33 @@ MERCHANT_CATEGORIES = {
     "5814": "Restaurants & Bars", "5912": "Pharmacy", "7011": "Hotels", "8021": "Medical Visits",
 }
 
+# ISO 20022 family and sub-family pairs with a specific meaning even when the
+# feed omits the domain. The sign is the direction in Daymark's ledger.
+BANK_TRANSACTION_CATEGORIES = {
+    "RCDT:SALA": (1, "Paychecks"),
+    "MCOP:INTR": (1, "Interest"),
+    "CORP:DVCA": (1, "Dividends & Capital Gains"),
+    "CUST:DVCA": (1, "Dividends & Capital Gains"),
+    "MDOP:INTR": (-1, "Bank Fees"),
+    "MDOP:CHRG": (-1, "Bank Fees"),
+    "MDOP:FEES": (-1, "Bank Fees"),
+}
+
 
 def normalize(value):
     chars = unicodedata.normalize("NFKD", value).lower()
     text = "".join(char for char in chars if not unicodedata.category(char).startswith("M"))
     return " ".join(re.findall(r"[^\W_]+", text, re.UNICODE))
+
+
+def bank_code_category(code, amount, choices):
+    operation = BANK_TRANSACTION_CATEGORIES.get(code)
+    if not operation:
+        return None
+    direction, category = operation
+    if amount * direction <= 0:
+        return None
+    return choices.get(category) or (choices.get("Miscellaneous") if category == "Bank Fees" else None)
 
 
 _CARD_PAYMENT = re.compile(r"\b(?:credit card (?:payment|repayment)|(?:pagamento|pagto|pag) (?:do |de )?cartao (?:de )?credito)\b")

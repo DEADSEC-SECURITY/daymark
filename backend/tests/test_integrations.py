@@ -4561,7 +4561,9 @@ async def test_enable_banking_import_renews_consent_without_replacing_account(ru
         if kwargs["params"].get("continuation_key"):
             return {"transactions": [{"entry_reference": "credit", "status": "BOOK", "booking_date": day,
                                       "transaction_amount": {"amount": "50", "currency": "EUR"},
-                                      "credit_debit_indicator": "CRDT", "debtor": {"name": "Example employer"}}]}
+                                      "credit_debit_indicator": "CRDT", "debtor": {"name": "Example employer"},
+                                      "remittance_information": ["Processamento mensal"],
+                                      "bank_transaction_code": {"code": "RCDT", "sub_code": "SALA"}}]}
         return {"continuation_key": "second", "transactions": [
             {"entry_reference": "debit", "status": "BOOK", "booking_date": day,
              "transaction_amount": {"amount": "20.15", "currency": "EUR"},
@@ -4595,9 +4597,14 @@ async def test_enable_banking_import_renews_consent_without_replacing_account(ru
         account, = snapshot["accounts"]
         assert (account["currency"], account["balance"], account["country"]) == ("EUR", 49567, "PT")
         assert sorted(row["amount"] for row in snapshot["transactions"]) == [-2015, 5000]
+        categories = {row["name"]: row["id"] for row in snapshot["categories"]}
         debit = next(row for row in snapshot["transactions"] if row["amount"] < 0)
+        credit = next(row for row in snapshot["transactions"] if row["amount"] > 0)
         assert debit["categoryReason"] == "Merchant category code"
-        assert debit["categoryId"] == next(row["id"] for row in snapshot["categories"] if row["name"] == "Groceries")
+        assert debit["categoryId"] == categories["Groceries"]
+        assert credit["categoryReason"] == "Bank transaction code"
+        assert credit["categoryId"] == categories["Paychecks"]
+        assert credit["description"] == "Processamento mensal"
         connection, = snapshot["connections"]
         assert connection["status"] == "ready" and connection["consentExpiresAt"]
         renew = (await client.post(endpoint + "/links", headers=owner[1], json={
@@ -4703,3 +4710,32 @@ def test_statement_cues_backfill_without_overriding_manual_or_ambiguous_entries(
                 assert rows[key].category_source == "manual"
             elif expected:
                 assert rows[key].category_reason == "Statement cues"
+
+
+@pytest.mark.parametrize(("description", "bank_code", "amount", "expected"), [
+    ("Periodieke rekeningkosten", {"code": "mdop", "sub_code": "chrg"}, -300, "Miscellaneous"),
+    ("Écriture mensuelle", {"code": "MDOP", "sub_code": "CHRG"}, -300, "Miscellaneous"),
+    ("利息の入金", {"code": "MCOP", "sub_code": "INTR"}, 980, "Interest"),
+    ("Uitkering op effecten", {"code": "CUST", "sub_code": "DVCA"}, 980, "Dividends & Capital Gains"),
+    ("Periodieke rekeningkosten", {"code": "MDOP", "sub_code": "CHRG"}, 300, None),
+    ("SEPA overschrijving", {"code": "RCDT", "sub_code": "ESCT"}, 300, None),
+    ("Betaling via iDEAL", {"code": "12", "sub_code": "32", "description": "Monthly account fee"}, -300, None),
+    ("Kaartbetaling", {"code": "CCRD", "sub_code": "POSC"}, -300, None),
+    ("Automatische incasso", {"code": ["MDOP"], "sub_code": "CHRG"}, -300, None),
+    ("€ Bijschrijving", "MCOP:INTR", 980, None),
+])
+def test_bank_codes_classify_independently_of_statement_language(description, bank_code, amount, expected):
+    from daymark.bank_provider_clients import enable_bank_transaction_code
+    from daymark.ledger import apply_feed_categories, needs_review
+
+    choices = {name: name for name in ("Interest", "Miscellaneous", "Dividends & Capital Gains")}
+    row = Transaction(merchant=description, description=description, amount=amount, pending=False)
+    apply_feed_categories(row, {"bank_transaction_code": enable_bank_transaction_code(bank_code)})
+    classify(row, [], choices)
+    assert row.category_id == expected
+    assert row.category_reason == ("Bank transaction code" if expected else None)
+    assert needs_review(row) == (expected is None)
+
+    row.category_id, row.category_source = "Custom category", "manual"
+    classify(row, [], choices)
+    assert (row.category_id, row.category_source) == ("Custom category", "manual")
