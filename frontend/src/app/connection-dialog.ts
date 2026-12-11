@@ -124,6 +124,7 @@ const providers: { id: Provider; name: string; description: string; icon: IconNa
 export class ConnectionDialog implements OnInit {
   readonly store = inject(PreviewStore);
   readonly reconnect = input<BankStatus | null>(null);
+  readonly initialProvider = input<AdditionalProvider | null>(null);
   private readonly profile = this.store.activeId();
   readonly closed = output<void>();
   readonly added = output<ConnectionResult>();
@@ -155,6 +156,7 @@ export class ConnectionDialog implements OnInit {
     const target = this.reconnect();
     const source = target?.environment;
     if (source) this.mode.set(source === 'ibkr' || source === 'enablebank' || source === 'teller' ? source : 'plaid');
+    else this.mode.set(this.initialProvider() ?? 'choose');
   }
 
   choose(provider: Provider): void {

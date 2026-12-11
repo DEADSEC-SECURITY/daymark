@@ -60,6 +60,7 @@ bootstrapApplication(Daymark, {
             inject(PreviewStore).api.session()?.admin === true || inject(Router).parseUrl('/overview'),
           ], loadComponent: () => import('./app/admin-settings'), children: [
             { path: 'api-keys', title: 'API keys · Daymark admin', loadComponent: () => import('./app/admin-keys') },
+            { path: 'bank-connections', title: 'Bank connections · Daymark admin', loadComponent: () => import('./app/admin-bank-connections') },
             { path: 'email', title: 'Email · Daymark admin', loadComponent: () => import('./app/admin-email') },
             { path: 'users', title: 'Users · Daymark admin', loadComponent: () => import('./app/admin-users') },
             { path: '', pathMatch: 'full', redirectTo: 'api-keys' },

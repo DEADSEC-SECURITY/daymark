@@ -26,6 +26,7 @@ interface TellerConnectApi {
 }
 type TellerWindow = Window & {TellerConnect?: TellerConnectApi};
 const base = '/bank-providers';
+const maxPemBytes = 16_000;
 
 function loadTeller(): Promise<TellerConnectApi> {
   const browser = window as TellerWindow;
@@ -53,17 +54,20 @@ function loadTeller(): Promise<TellerConnectApi> {
     .provider-fields { display: grid; gap: 14px; }
     .callback-address { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
     .callback-address code { overflow-wrap: anywhere; color: var(--muted); }
+    .pem-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+    .pem-filename { overflow-wrap: anywhere; }
   `,
   template: `
     @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
     @if (status(); as config) {
       @if (provider() === 'enablebank') {
         @if (config.enableBanking.configured) {
-          <p class="secondary">Connect your own European payment account to sync balances and posted transactions.</p>
+          <p class="secondary"><strong>Application credentials verified.</strong> For a personal production app, activate it in Enable Banking before linking a bank here.</p>
+          <p><a class="text-action" href="https://enablebanking.com/cp/applications" target="_blank" rel="noopener noreferrer">Open Enable Banking Control Panel</a></p>
           <form class="provider-fields" data-defer-pwa-update (submit)="$event.preventDefault(); startEnable()">
             <label class="workflow-field">Country
-              <daymark-select><select #countryInput [value]="country()" [disabled]="busy() || !!target()" (change)="changeCountry(countryInput.value)">
-                @for (option of countries; track option.code) { <option [value]="option.code">{{ option.name }}</option> }
+              <daymark-select><select #countryInput [disabled]="busy() || !!target()" (change)="changeCountry(countryInput.value)">
+                @for (option of countries; track option.code) { <option [value]="option.code" [selected]="option.code === country()">{{ option.name }}</option> }
               </select></daymark-select>
             </label>
             @if (target(); as connection) {
@@ -94,12 +98,32 @@ function loadTeller(): Promise<TellerConnectApi> {
             <button type="button" class="text-action" (click)="copy(config.enableBanking.callback)">{{ copied() ? 'Copied' : 'Copy redirect URL' }}</button>
           </div>
           <daymark-legal-links />
-          <form class="provider-fields" data-defer-pwa-update (submit)="$event.preventDefault(); saveCredentials(application, key)">
-            <label class="workflow-field">Application ID <input #application required autocomplete="off" maxlength="36"></label>
-            <label class="workflow-field">RSA private key <textarea #key required autocomplete="off" spellcheck="false" rows="4" maxlength="16000"></textarea></label>
+          <form class="provider-fields" #credentials data-defer-pwa-update (submit)="$event.preventDefault(); saveCredentials(credentials)">
+            <label class="workflow-field">Application ID <input name="application_id" required autocomplete="off" maxlength="36" [disabled]="busy()"></label>
+            <fieldset class="workflow-fieldset provider-fields">
+              <legend>RSA private key</legend>
+              @if (pasteKey()) {
+                <label class="workflow-field">PEM contents
+                  <textarea name="private_key" required autocomplete="off" spellcheck="false" rows="4" maxlength="16000" [disabled]="busy()"></textarea>
+                </label>
+                <div class="pem-actions">
+                  <button class="text-action" type="button" [disabled]="busy()" (click)="changeKeyInput(false)">Use a .pem file instead</button>
+                </div>
+              } @else {
+                <input #pem type="file" hidden accept=".pem,application/x-pem-file" [disabled]="busy()" (change)="selectPem(pem)">
+                <div class="pem-actions">
+                  <button class="button" type="button" [disabled]="busy()" (click)="pem.click()">{{ pemFile() ? 'Change file' : 'Choose .pem file' }}</button>
+                  @if (pemFile(); as file) {
+                    <button class="text-action" type="button" [disabled]="busy()" (click)="changeKeyInput(false)">Remove file</button>
+                  }
+                  <button class="text-action" type="button" [disabled]="busy()" (click)="changeKeyInput(true)">Paste key instead</button>
+                </div>
+                <small class="secondary pem-filename" role="status">{{ pemFile()?.name ?? 'Choose the file downloaded from Enable Banking.' }}</small>
+              }
+            </fieldset>
             <div class="modal-actions">
               <button class="button" type="button" [disabled]="busy()" (click)="back.emit()">Back</button>
-              <button class="button primary" type="submit" [disabled]="busy()">{{ busy() ? 'Verifying…' : 'Save application' }}</button>
+              <button class="button primary" type="submit" [disabled]="busy() || (!pasteKey() && !pemFile())">{{ busy() ? 'Verifying…' : 'Save application' }}</button>
             </div>
           </form>
         }
@@ -143,6 +167,8 @@ export class BankProviderSetup implements OnInit {
   readonly banks = signal<string[]>([]);
   readonly loadingBanks = signal(false);
   readonly copied = signal(false);
+  readonly pasteKey = signal(false);
+  readonly pemFile = signal<File | null>(null);
   readonly countries = this.countryChoices();
   private bankRequest = 0;
   private profile = '';
@@ -181,7 +207,9 @@ export class BankProviderSetup implements OnInit {
       const banks = await this.store.api.profile<string[]>(this.profile, 'GET', base + '/enable-banking/institutions?country=' + encodeURIComponent(code));
       if (current === this.bankRequest) this.banks.set(banks);
     } catch (error) {
-      if (current === this.bankRequest) this.error.set(errorText(error));
+      if (current === this.bankRequest) {
+        this.error.set(errorText(error) + ' Check that your application is active in Enable Banking, then reload institutions.');
+      }
     } finally {
       if (current === this.bankRequest) this.loadingBanks.set(false);
     }
@@ -198,15 +226,45 @@ export class BankProviderSetup implements OnInit {
     } catch { this.error.set('Copy the redirect URL displayed above.'); }
   }
 
-  async saveCredentials(application: HTMLInputElement, key: HTMLTextAreaElement): Promise<void> {
+  changeKeyInput(paste: boolean): void {
+    this.error.set('');
+    this.pemFile.set(null);
+    this.pasteKey.set(paste);
+  }
+
+  selectPem(input: HTMLInputElement): void {
+    const file = input.files?.item(0);
+    input.value = '';
+    if (!file) return;
+    this.error.set('');
+    if (!file.name.toLowerCase().endsWith('.pem') || !file.size || file.size > maxPemBytes) {
+      this.pemFile.set(null);
+      this.error.set('Choose a .pem file up to 16 KB.');
+      return;
+    }
+    this.pemFile.set(file);
+  }
+
+  async saveCredentials(form: HTMLFormElement): Promise<void> {
+    const file = this.pemFile();
+    const key = form.elements.namedItem('private_key') as HTMLTextAreaElement | null;
+    const application = String(new FormData(form).get('application_id') ?? '').trim();
+    if (!file && !key?.value.trim()) return;
     if (!this.begin()) return;
     try {
+      const privateKey = ((file ? await file.text() : key?.value) ?? '').trim();
+      if (this.profile !== this.store.activeId()) return;
+      if (privateKey.length < 400 || privateKey.length > maxPemBytes || !/^-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(privateKey)) {
+        this.error.set('Choose or paste the RSA private key from Enable Banking.');
+        return;
+      }
       await this.store.api.profile(this.profile, 'PUT', base + '/enable-banking', {
-        application_id: application.value.trim(), private_key: key.value.trim(),
+        application_id: application, private_key: privateKey,
       });
+      this.changeKeyInput(false);
       await this.loadStatus();
     } catch (error) { this.error.set(errorText(error)); }
-    finally { key.value = ''; this.busy.set(false); }
+    finally { if (key) key.value = ''; this.busy.set(false); }
   }
 
   async startEnable(): Promise<void> {
