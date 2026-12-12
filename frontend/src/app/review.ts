@@ -14,7 +14,8 @@ interface ActivityFlag {
   id: string; date: string; merchant: string; currency: string; amount: number;
   reasons: string[]; duplicateOf: string | null;
 }
-interface Queue { count: number; rows: LedgerRow[]; unusual?: ActivityFlag[] }
+interface CategorySuggestion { categoryId: string; provider: string; model: string }
+interface Queue { count: number; rows: LedgerRow[]; unusual?: ActivityFlag[]; suggestions?: Record<string, CategorySuggestion> }
 
 @Component({
   selector: 'daymark-review',
@@ -62,6 +63,7 @@ interface Queue { count: number; rows: LedgerRow[]; unusual?: ActivityFlag[] }
                     <span class="account-name"><strong>{{ row.merchant }}</strong>
                       <small>{{ date(row.date) }}
                         @if (row.categoryId) { · {{ categoryName(row.categoryId) }} } @else { <span class="pill notice">Uncategorized</span> }
+                        @if (data.suggestions?.[row.id]) { · Suggestion available }
                       </small></span>
                     <span class="amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</span>
                   </button>
@@ -89,6 +91,23 @@ interface Queue { count: number; rows: LedgerRow[]; unusual?: ActivityFlag[] }
                   </select>
                 </daymark-select>
               </label>
+              @if (data.suggestions?.[row.id]; as suggestion) {
+                <section class="review-suggestion" aria-label="AI category suggestion">
+                  <p><strong>{{ categoryName(suggestion.categoryId) }}</strong><br>
+                    <small class="secondary">Suggested by {{ suggestion.provider }} · {{ suggestion.model }}</small></p>
+                  <label class="check-line">
+                    <input type="checkbox" [checked]="rememberSuggestion()" [disabled]="resource.saving()"
+                      (change)="rememberSuggestion.set($any($event.target).checked)">
+                    Remember this merchant
+                  </label>
+                  <div class="inline-actions">
+                    <button type="button" class="button primary" [disabled]="resource.saving() || recategorizing()"
+                      (click)="respondToSuggestion(row.id, suggestion, 'accept')">Use suggestion</button>
+                    <button type="button" class="button" [disabled]="resource.saving() || recategorizing()"
+                      (click)="respondToSuggestion(row.id, suggestion, 'dismiss')">Dismiss</button>
+                  </div>
+                </section>
+              }
               <daymark-transaction-editor [row]="row" (changed)="updated()" />
               <a class="text-action" routerLink="/transactions" [queryParams]="{selected: row.id, month: row.date.slice(0, 7)}">Open in Transactions <svg lucideIcon="arrow-right"></svg></a>
             </aside>
@@ -117,12 +136,15 @@ interface Queue { count: number; rows: LedgerRow[]; unusual?: ActivityFlag[] }
       }
     }
   `,
+  styles: [`.review-suggestion { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+    .review-suggestion p { margin: 0; }`],
 })
 export default class Review {
   readonly store = inject(PreviewStore);
   readonly resource = new WorkflowResource<Queue>(this.store, () => '/review');
   readonly selected = signal<ReadonlySet<string>>(new Set());
   readonly current = signal<string | null>(null);
+  readonly rememberSuggestion = signal(false);
   readonly item = computed(() => this.resource.data()?.rows.find(row => row.id === this.current()));
   readonly allSelected = computed(() => {
     const rows = this.resource.data()?.rows ?? [];
@@ -132,6 +154,10 @@ export default class Review {
   readonly money = money;
 
   constructor() {
+    effect(() => {
+      this.current();
+      this.rememberSuggestion.set(false);
+    });
     effect(() => {
       this.store.activeId();
       this.selected.set(new Set());
@@ -145,6 +171,15 @@ export default class Review {
 
   categoryName(id: string): string { return categoryLabel(this.store.profile().categories, id); }
   categoryEntry(id: string | null) { return this.store.profile().categories.find(entry => entry.id === id); }
+
+  async respondToSuggestion(id: string, suggestion: CategorySuggestion, action: 'accept' | 'dismiss'): Promise<void> {
+    if (await this.resource.save('PUT', '/review/' + encodeURIComponent(id) + '/suggestion',
+      {category_id: suggestion.categoryId, action, remember: action === 'accept' && this.rememberSuggestion()},
+      action === 'accept' ? 'Category applied.' : 'Suggestion dismissed.')) {
+      this.rememberSuggestion.set(false);
+      if (action === 'accept') await this.store.refresh();
+    }
+  }
 
   async recategorize(id: string, value: string): Promise<void> {
     if (this.recategorizing()) return;

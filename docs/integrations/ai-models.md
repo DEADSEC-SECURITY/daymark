@@ -1,0 +1,29 @@
+# AI providers in Daymark
+
+Configure a provider in **Admin → AI providers**, then add the exact model IDs you want to offer, one per line. Use **Test model** to verify each model can return structured JSON. The test sends a fictional grocery purchase. Saved API keys are encrypted with Daymark's server encryption key.
+
+| Provider | Setup |
+| --- | --- |
+| OpenAI | Enter an API key for your OpenAI API project and a model ID that supports structured outputs in Chat Completions. [OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat) |
+| Anthropic Claude | Enter your Anthropic API key and a model ID that supports structured outputs in the Messages API. [Claude structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) |
+| OpenAI-compatible | Enter your server's API base URL, such as `http://ollama:11434/v1` or `http://vllm:8000/v1`. The server needs to be reachable from both the Daymark API and worker. Enter a bearer key if the endpoint requires one. Daymark expects JSON schema support in Chat Completions. [Ollama](https://docs.ollama.com/api/openai-compatibility) · [vLLM](https://docs.vllm.ai/en/latest/features/structured_outputs/) |
+
+For a compatible provider, add its exact origin to `DAYMARK_AI_COMPATIBLE_ORIGINS` on the server. An origin is the scheme, hostname, and optional port, such as `http://ollama:11434`. Add the full base URL in Admin after restarting the API and worker with the updated allowlist. Each allowed origin is trusted to receive requests from the server. Use HTTPS when sending API keys outside loopback. Set `DAYMARK_AI_CA_BUNDLE` to a PEM CA bundle path on both services if your endpoint uses a private CA.
+
+## Select a model for a task
+
+In **Settings → AI**, choose a provider and model for **Transaction suggestions**, turn it on, and confirm the destination. Each task is configured independently for that profile. Transaction suggestions are off by default and require the Daymark Celery worker and Beat scheduler. After a saved connection changes its endpoint, approve the new destination before the task resumes.
+
+For uncategorized, posted transactions, the worker sends minimized statement text, credit or debit direction, and eligible category names to the selected connection. Details such as balances, transaction amounts, and attachments stay in Daymark. Ambiguous descriptions can remain uncategorized. In **Review**, use or dismiss each suggestion. **Remember this merchant** saves the accepted category as a merchant rule. Turning off the task stops queued work from making new requests and hides suggestions.
+
+## Configure through the environment
+
+Supply these optional variables to both the API and worker, for example in `backend/.env` for the bundled Compose stack. Saved Admin changes take precedence over the corresponding server-configured connection. Removing a saved override restores its server configuration when present. Environment settings make models available and leave profile tasks off until a profile owner enables them.
+
+| Variable | Use |
+| --- | --- |
+| `DAYMARK_AI_OPENAI_API_KEY`, `DAYMARK_AI_OPENAI_MODELS` | Default OpenAI connection and JSON array of model IDs. |
+| `DAYMARK_AI_ANTHROPIC_API_KEY`, `DAYMARK_AI_ANTHROPIC_MODELS` | Default Claude connection and JSON array of model IDs. |
+| `DAYMARK_AI_COMPATIBLE_BASE_URL`, `DAYMARK_AI_COMPATIBLE_MODELS`, `DAYMARK_AI_COMPATIBLE_API_KEY` | Optional compatible connection. Its base URL also authorizes that origin. Set the key only if the server requires it. |
+| `DAYMARK_AI_COMPATIBLE_ORIGINS` | JSON array of authorized origins for compatible connections added from Admin. |
+| `DAYMARK_AI_CA_BUNDLE` | Optional PEM CA bundle path for model endpoints. |

@@ -183,6 +183,8 @@ CarAPI.dev previews are shown live. Saved valuations are entered by the profile 
 
 ### Managing integration credentials in Admin
 
+Use **Admin → AI providers** to connect OpenAI, Anthropic Claude, or a compatible endpoint such as vLLM or Ollama. Profile owners choose a model independently for each task in **Settings → AI**. The [AI setup guide](docs/integrations/ai-models.md) covers provider credentials, compatible endpoints, and the worker.
+
 **Admin → Bank connections** manages Plaid credentials and opens per-profile Enable Banking setup. **Admin → API keys** manages Brevo, Finnhub, and asset data providers. The API and worker read Admin overrides from encrypted storage. The server settings controls restore the corresponding environment variables. Configure SMTP under **Admin → Email**. Daymark uses Brevo when SMTP is unconfigured. Scheduled email requires the Celery worker and scheduler.
 
 Under **Admin → Users**, an administrator can rotate the Authentik client secret for the configured OAuth application. Daymark activates the candidate only after an Authentik round trip verifies the same administrator. To revert to the server secret, choose **Verify server secret**. Set `DAYMARK_SSO_ENVIRONMENT_ONLY=true` and restart the API to force the deployment secret during recovery. The issuer and client ID, database and broker URLs, encryption key, and session secret remain deployment settings.

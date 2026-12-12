@@ -5,6 +5,8 @@ from celery.schedules import crontab
 from sqlalchemy import delete, select
 
 from .account_email import deliver_account_emails
+from .ai_categorization import run_suggestions
+from .ai_providers import structured_output
 from .config import get_settings
 from .db import BankItem, BrowserSession, IntegrationUsage, LinkSession, now, session_factory
 from .bank_connections import connection_sources, sync_connection
@@ -34,6 +36,7 @@ celery.conf.update(
         "daymark-market-quotes": {"task": "daymark.refresh_market_quotes", "schedule": 14400.0},
         "daymark-notifications": {"task": "daymark.deliver_notifications", "schedule": 3600.0},
         "daymark-account-email": {"task": "daymark.deliver_account_emails", "schedule": 60.0},
+        "daymark-ai-suggestions": {"task": "daymark.ai_suggestions", "schedule": 120.0, "options": {"expires": 115}},
     },
 )
 
@@ -41,6 +44,11 @@ celery.conf.update(
 @celery.task(name="daymark.sync", autoretry_for=(OSError,), retry_backoff=True, max_retries=3)
 def sync(item_id):
     return sync_connection(factory, plaid, item_id)
+
+
+@celery.task(name="daymark.ai_suggestions", ignore_result=True)
+def ai_suggestions():
+    run_suggestions(factory, settings, structured_output)
 
 
 @celery.task(name="daymark.refresh_market_quotes")

@@ -93,6 +93,36 @@ class InstanceSecret(Base):
     ciphertext: Mapped[str] = mapped_column(Text)
 
 
+class AIProvider(Base):
+    __tablename__ = "ai_providers"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(16))
+    base_url: Mapped[str] = mapped_column(String(500))
+    models: Mapped[list[str]] = mapped_column(JSON)
+    key_ciphertext: Mapped[str | None] = mapped_column(Text)
+
+
+class AITaskSetting(Base):
+    __tablename__ = "ai_task_settings"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    task: Mapped[str] = mapped_column(String(40), primary_key=True)
+    provider_id: Mapped[str | None] = mapped_column(String(36))
+    model: Mapped[str | None] = mapped_column(String(160))
+    consent: Mapped[str | None] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    error: Mapped[str | None] = mapped_column(String(200))
+
+
+class AICategoryAssessment(Base):
+    __tablename__ = "ai_category_assessments"
+    transaction_id: Mapped[str] = mapped_column(ForeignKey("transactions.id", ondelete="CASCADE"), primary_key=True)
+    policy: Mapped[str] = mapped_column(String(64))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    category_id: Mapped[str | None] = mapped_column(String(36))
+
+
 class ProfileCredentialFields:
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
