@@ -6,7 +6,7 @@ import { PreviewStore } from './preview-store';
   selector: 'daymark-data-settings',
   imports: [MonarchImport],
   template: `
-    <div class="settings-stack settings-narrow">
+    <div class="settings-stack">
       <section class="panel settings-card" aria-labelledby="settings-data">
         <header class="panel-heading settings-heading"><h2 id="settings-data">Import and export</h2></header>
         <div class="settings-row">

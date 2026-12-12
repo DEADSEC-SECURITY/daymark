@@ -9,7 +9,7 @@ import { PreviewStore } from './preview-store';
   selector: 'daymark-general-settings',
   imports: [FormSelect, LegalLinks],
   template: `
-    <div class="settings-stack settings-narrow">
+    <div class="settings-stack">
       <section class="panel settings-card" aria-labelledby="settings-display">
         <header class="panel-heading settings-heading"><h2 id="settings-display">Display</h2></header>
         <div class="settings-row">

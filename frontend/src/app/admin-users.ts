@@ -10,7 +10,7 @@ import { errorText } from './workflow-tools';
   imports: [Icon],
   styleUrl: './admin-settings.css',
   template: `
-    <section class="panel settings-card admin-card admin-page" aria-labelledby="admin-identity-title">
+    <section class="panel settings-card admin-card" aria-labelledby="admin-identity-title">
       <header class="admin-intro">
         <h2 id="admin-identity-title">Users and sign-in</h2>
         <p class="secondary">People, groups, and administrator access are managed in Authentik.</p>

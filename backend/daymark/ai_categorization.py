@@ -9,10 +9,11 @@ from time import monotonic
 from sqlalchemy import and_, or_, select, update
 
 from .ai_providers import ModelUnavailable, provider_for
-from .db import AICategoryAssessment, AITaskSetting, Category, Profile, Transaction, now
+from .db import AICategoryAssessment, AITaskSetting, Category, InstanceSecret, Profile, Transaction, now
 
 TASK = "transaction-categorization"
-TASKS = {TASK: "Transaction suggestions"}
+TASKS = {TASK: {"label": "Transaction suggestions",
+                "description": "Suggest categories for uncategorized transactions in Review."}}
 POLICY_VERSION = "1"
 PROFILE_BATCH = 4
 TRANSACTION_BATCH = 3
@@ -36,8 +37,16 @@ def policy_key(provider, model):
     return sha256(f"{POLICY_VERSION}\n{provider.consent}\n{model}".encode()).hexdigest()
 
 
+def feature_pause_key(task):
+    return f"ai_feature_paused:{task}"
+
+
+def feature_available(db, task):
+    return db.get(InstanceSecret, feature_pause_key(task)) is None
+
+
 def effective_task(db, settings, pref):
-    if not pref or not pref.enabled or not pref.model:
+    if not pref or not pref.enabled or not pref.model or not feature_available(db, pref.task):
         return None
     provider = provider_for(db, settings, pref.provider_id)
     if not provider or pref.model not in provider.models or pref.consent != provider.consent:
@@ -128,7 +137,8 @@ def claim_profile(db, settings, profile_id):
     pref = db.get(AITaskSetting, (profile_id, TASK))
     selected = effective_task(db, settings, pref)
     if not selected:
-        pref.error = "Choose a connected model and confirm where this task sends data."
+        if feature_available(db, TASK):
+            pref.error = "Choose a connected model and confirm where this task sends data."
         return None
     _, _, policy = selected
     ids = list(db.scalars(select(Transaction.id).outerjoin(
@@ -148,6 +158,8 @@ def claim_profile(db, settings, profile_id):
 def run_suggestions(factory, settings, request):
     deadline = monotonic() + 55
     with factory() as db:
+        if not feature_available(db, TASK):
+            return
         profiles = list(db.scalars(select(AITaskSetting.profile_id).where(
             AITaskSetting.task == TASK, AITaskSetting.enabled.is_(True), AITaskSetting.next_run_at <= now(),
         ).order_by(AITaskSetting.next_run_at, AITaskSetting.profile_id).limit(PROFILE_BATCH)))

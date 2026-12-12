@@ -12,7 +12,9 @@ For a compatible provider, add its exact origin to `DAYMARK_AI_COMPATIBLE_ORIGIN
 
 ## Select a model for a task
 
-In **Settings → AI**, choose a provider and model for **Transaction suggestions**, turn it on, and confirm the destination. Each task is configured independently for that profile. Transaction suggestions are off by default and require the Daymark Celery worker and Beat scheduler. After a saved connection changes its endpoint, approve the new destination before the task resumes.
+In **Settings → AI features**, choose a provider and model for **Transaction suggestions**, turn it on, and confirm the destination. Each task is configured independently for that profile. Transaction suggestions are off by default and require the Daymark Celery worker and Beat scheduler. After a saved connection changes its endpoint, approve the new destination before the task resumes.
+
+In **Admin → AI features**, an administrator can pause an individual feature for all profiles. Pausing transaction suggestions stops new model requests and hides suggestions in Review. Making the feature available again restores access for profiles that already opted in. The same page shows the current profile's controls when the administrator owns that profile.
 
 For uncategorized, posted transactions, the worker sends minimized statement text, credit or debit direction, and eligible category names to the selected connection. Details such as balances, transaction amounts, and attachments stay in Daymark. Ambiguous descriptions can remain uncategorized. In **Review**, use or dismiss each suggestion. **Remember this merchant** saves the accepted category as a merchant rule. Turning off the task stops queued work from making new requests and hides suggestions.
 

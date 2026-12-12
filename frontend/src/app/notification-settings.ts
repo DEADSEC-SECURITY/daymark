@@ -24,7 +24,7 @@ interface PushSettings {publicKey: string | null; active: boolean}
     @if (resource.status()) { <p class="status-note" role="status">{{ resource.status() }}</p> }
     @if (resource.loading()) { <p class="secondary" role="status">Loading notifications…</p> }
     @if (resource.data(); as data) {
-      <div class="settings-stack settings-narrow">
+      <div class="settings-stack">
         <section class="panel settings-card" aria-labelledby="notify-email">
           <header class="panel-heading settings-heading">
             <div><h2 id="notify-email">Email</h2>

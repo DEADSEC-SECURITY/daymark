@@ -288,13 +288,14 @@ daymark-transaction-notes { display: block; }
 
 .settings-panel { padding: 28px 29px; }
 .settings-panel > h2 { margin-bottom: 20px; }
-.settings-nav { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 100%; padding: 2px; margin-bottom: var(--panel-gap); border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--background); }
+.settings-nav { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; padding: 5px; margin-bottom: var(--panel-gap); border: 1px solid var(--strong-line); border-radius: var(--control-radius); background: var(--panel); }
 .settings-nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: 5px; color: var(--muted); font-size: .93rem; }
 .settings-nav a:hover { background: var(--control-hover); }
 .settings-nav a.active { border-color: var(--line); background: var(--teal-soft); color: var(--teal-dark); font-weight: 620; }
-/* A settings page is a column of cards. Pages made of short rows stay narrow, so a label sits near its control. */
+@container workspace (max-width: 600px) {
+  .settings-nav a { flex: 1 0 auto; justify-content: center; min-height: 44px; padding-inline: 8px; }
+}
 .settings-stack { display: grid; gap: var(--panel-gap); min-width: 0; }
-.settings-narrow { max-width: 860px; }
 .settings-stack > :is(.status-note, .form-error) { margin: 0; }
 .settings-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; min-height: 64px; padding-block: 12px; border-top: 1px solid var(--line); }
 .settings-row > span:first-child { display: grid; flex: 1 1 260px; gap: 2px; min-width: 0; }
@@ -307,7 +308,8 @@ daymark-transaction-notes { display: block; }
 .settings-row .segments button { min-block-size: 40px; padding-inline: 14px; }
 .settings-row .button { min-height: 44px; }
 .settings-card > .status-note { margin: 0 0 12px; }
-.settings-card { min-width: 0; padding: clamp(16px, 1.8vw, 24px) clamp(16px, 1.8vw, 24px) 12px; }
+.settings-card { min-width: 0; padding: clamp(16px, 1.8vw, 24px); }
+.panel.settings-card { border-color: var(--strong-line); }
 .settings-card h2 { font-size: clamp(1.05rem, 1.3vw, 1.2rem); }
 .settings-card .settings-heading { align-items: flex-start; margin-bottom: 6px; }
 .settings-card .settings-heading .secondary { margin-top: 2px; font-size: .87rem; }

@@ -30,7 +30,7 @@ const PROVIDERS_PATH = '/api/admin/ai/providers';
   imports: [FormSelect, FormsModule, Icon],
   styleUrls: ['./admin-settings.css', './ai-settings.css'],
   template: `
-    <section class="panel settings-card admin-page admin-card" aria-labelledby="provider-title">
+    <section class="panel settings-card admin-card" aria-labelledby="provider-title">
       <header class="ai-header">
         <div class="admin-intro">
           <h2 id="provider-title">AI providers</h2>

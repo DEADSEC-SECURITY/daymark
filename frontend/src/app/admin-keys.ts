@@ -223,7 +223,7 @@ export class AdminKeyRow {
   imports: [AdminKeyRow],
   styleUrl: './admin-settings.css',
   template: `
-    <section class="panel settings-card admin-card admin-page" aria-labelledby="admin-keys-title">
+    <section class="panel settings-card admin-card" aria-labelledby="admin-keys-title">
       <header class="admin-intro">
         <h2 id="admin-keys-title">API keys</h2>
         <p class="secondary">Keys Daymark uses to reach outside services. They work for every profile on this installation.</p>
