@@ -1,16 +1,9 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { FormSelect } from './form-select';
+import { AiModelSelect, ModelChoice, ModelOptions } from './ai-model-select';
 import { FormSwitch } from './form-switch';
 import { PreviewStore } from './preview-store';
 import { WorkflowResource } from './workflow-tools';
 
-interface TaskProvider {
-  id: string;
-  name: string;
-  endpoint: string;
-  models: string[];
-  consent: string;
-}
 interface AiTask {
   id: string;
   label: string;
@@ -18,16 +11,17 @@ interface AiTask {
   available: boolean;
   enabled: boolean;
   active: boolean;
+  useDefault: boolean;
   model: string | null;
   providerId: string | null;
   error: string | null;
 }
-interface AiSettings {
-  providers: TaskProvider[];
+interface AiSettings extends ModelOptions {
   tasks: AiTask[];
   workerConfigured: boolean;
 }
 interface AiSelection {
+  use_default: boolean;
   enabled: boolean;
   provider_id: string | null;
   model: string | null;
@@ -36,7 +30,7 @@ interface AiSelection {
 
 @Component({
   selector: 'daymark-ai-task',
-  imports: [FormSelect, FormSwitch],
+  imports: [AiModelSelect, FormSwitch],
   styleUrl: './ai-settings.css',
   template: `
     <section class="panel settings-card ai-task" [attr.aria-labelledby]="task().id + '-title'">
@@ -48,28 +42,21 @@ interface AiSelection {
         <button daymarkSwitch [checked]="enabled()" [disabled]="saving() || (!available() && !task().enabled)"
           [attr.aria-labelledby]="task().id + '-title'" (click)="toggle()"></button>
       </header>
-      @if (!task().available) {
+      @if (!task().useDefault && task().model && !choice()) {
+        <p class="status-note">The saved model {{ task().model }} is unavailable. Confirm a replacement to continue.</p>
+      } @else if (!task().available) {
         <p class="status-note">An administrator has paused this feature for all profiles.</p>
       } @else if (task().error) {
         <p class="form-error" role="status">{{ task().error }}</p>
       } @else if (task().enabled && !task().active) {
         <p class="status-note">This task is paused. Confirm an available connection to resume.</p>
       }
-      @if (providers().length) {
-        <div class="ai-controls">
-          <label class="workflow-field">Provider
-            <daymark-select><select [disabled]="saving()" (change)="chooseProvider($any($event.target).value)">
-              <option value="" [selected]="!providerId()">Choose provider</option>
-              @for (item of providers(); track item.id) { <option [value]="item.id" [selected]="item.id === providerId()">{{ item.name }}</option> }
-            </select></daymark-select>
-          </label>
-          <label class="workflow-field">Model
-            <daymark-select><select [disabled]="saving() || !provider()" (change)="model.set($any($event.target).value)">
-              <option value="" [selected]="!model()">Choose model</option>
-              @for (id of provider()?.models ?? []; track id) { <option [value]="id" [selected]="id === model()">{{ id }}</option> }
-            </select></daymark-select>
-          </label>
-        </div>
+      @if (options().providers.length) {
+        <daymark-ai-model-select [providers]="options().providers" [choice]="choice()" [placeholder]="defaultLabel()"
+          [disabled]="saving()" (changed)="choose($event)" />
+        @if (!selection() && enabled()) {
+          <small>Select a model for this feature or ask an administrator to set the global default.</small>
+        }
         @if (enabled() && provider(); as destination) {
           <label class="check-line ai-consent">
             <input type="checkbox" [checked]="consented()" [disabled]="saving()" (change)="consented.set($any($event.target).checked)">
@@ -84,7 +71,7 @@ interface AiSelection {
           </label>
         }
         <div class="inline-actions">
-          <button class="button primary" type="button" [disabled]="saving() || (enabled() && (!available() || !provider() || !model() || !consented()))"
+          <button class="button primary" type="button" [disabled]="saving() || (enabled() && (!available() || !provider() || !consented()))"
             (click)="submit(enabled())">Save settings</button>
         </div>
       }
@@ -93,32 +80,37 @@ interface AiSelection {
 })
 class AiTaskCard {
   readonly task = input.required<AiTask>();
-  readonly providers = input.required<TaskProvider[]>();
+  readonly options = input.required<ModelOptions>();
   readonly worker = input.required<boolean>();
   readonly saving = input.required<boolean>();
   readonly changed = output<AiSelection>();
   readonly enabled = signal(false);
-  readonly providerId = signal('');
-  readonly model = signal('');
+  readonly choice = signal<ModelChoice | null>(null);
   readonly consented = signal(false);
-  readonly available = computed(() => this.task().available && (this.task().id === 'assistant' || this.worker()) && this.providers().length > 0);
-  readonly provider = computed(() => this.providers().find(item => item.id === this.providerId()));
+  readonly available = computed(() => this.task().available && (this.task().id === 'assistant' || this.worker()) && this.options().providers.length > 0);
+  readonly selection = computed(() => this.choice() ?? this.options().defaultModel);
+  readonly provider = computed(() => this.options().providers.find(item => item.id === this.selection()?.providerId));
+  readonly defaultLabel = computed(() => {
+    const selected = this.options().defaultModel;
+    const provider = this.options().providers.find(item => item.id === selected?.providerId);
+    return selected && provider ? `Global default · ${provider.name} · ${selected.model}` : 'Global default · Not configured';
+  });
 
   constructor() {
     effect(() => {
       const task = this.task();
-      const existing = this.providers().find(item => item.id === task.providerId);
+      const existing = this.options().providers.find(item => item.id === task.providerId);
+      const valid = existing && task.model && existing.models.includes(task.model);
       this.enabled.set(task.enabled);
-      this.providerId.set(existing?.id ?? '');
-      this.model.set(existing?.models.includes(task.model ?? '') ? task.model! : '');
+      this.choice.set(valid ? {providerId: existing.id, model: task.model!} : null);
       this.consented.set(task.active);
     });
   }
 
-  chooseProvider(id: string): void {
-    this.providerId.set(id);
-    this.model.set(this.provider()?.models[0] ?? '');
-    this.consented.set(false);
+  choose(choice: ModelChoice | null): void {
+    const previous = this.provider();
+    this.choice.set(choice);
+    if (previous !== this.provider()) this.consented.set(false);
   }
 
   toggle(): void {
@@ -131,7 +123,8 @@ class AiTaskCard {
 
   submit(enabled: boolean): void {
     this.changed.emit({
-      enabled, provider_id: this.providerId() || null, model: this.model() || null,
+      enabled, use_default: !this.choice(),
+      provider_id: this.choice()?.providerId ?? null, model: this.choice()?.model ?? null,
       consent: enabled && this.consented() ? this.provider()?.consent ?? null : null,
     });
   }
@@ -149,7 +142,7 @@ class AiTaskCard {
         @if (!data.providers.length) { <p class="status-note">An administrator can add a model in Admin → AI providers.</p> }
         @if (!data.workerConfigured) { <p class="status-note">AI suggestions require the Daymark background worker.</p> }
         @for (task of data.tasks; track task.id) {
-          <daymark-ai-task [task]="task" [providers]="data.providers" [worker]="data.workerConfigured"
+          <daymark-ai-task [task]="task" [options]="data" [worker]="data.workerConfigured"
             [saving]="resource.saving()" (changed)="save(task.id, $event)" />
         }
       }

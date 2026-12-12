@@ -79,7 +79,7 @@ export class LiveApi {
       throw new Error(typeof data?.detail === 'string' ? data.detail : 'Daymark could not complete the request.');
     }
     if ((method === 'PUT' && (url.endsWith('/ai/assistant') || url === '/api/admin/ai/features/assistant' ||
-        url === '/api/admin/integrations/brave')) ||
+        url === '/api/admin/ai/default-model' || url === '/api/admin/integrations/brave')) ||
         (method !== 'GET' && url.startsWith('/api/admin/ai/providers') && !url.endsWith('/test'))) {
       this.assistantRevision.update(value => value + 1);
     }

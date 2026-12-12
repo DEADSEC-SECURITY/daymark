@@ -24,12 +24,12 @@
 .ai-task { display: grid; gap: 16px; }
 .ai-task .settings-toggle { min-height: auto; padding: 0; border-top: 0; }
 .ai-task .settings-toggle > div { display: grid; gap: 4px; }
-.ai-controls {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: 12px;
-}
-.ai-controls label { min-width: 0; }
 .ai-consent { align-items: flex-start; }
 .ai-consent input { margin-block-start: 3px; }
 .ai-consent small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.ai-manual summary { cursor: pointer; color: var(--muted); font-size: .88rem; }
+.ai-manual label { margin-top: 12px; }
+.ai-default-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.ai-default-row daymark-ai-model-select { flex: 1 1 18rem; }
+.ai-default-row .button { min-height: var(--field-height); }
+.ai-task daymark-ai-model-select { max-width: 38rem; }

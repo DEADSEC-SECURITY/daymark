@@ -5079,3 +5079,129 @@ def test_assistant_brave_sources(monkeypatch):
     with pytest.raises(HTTPException) as error:
         assistant.web_search("test-key", "bad")
     assert error.value.status_code == 502 and "sensitive" not in error.value.detail
+
+
+@pytest.mark.parametrize("kind", ["openai", "anthropic", "compatible"])
+def test_ai_model_discovery(kind, monkeypatch):
+    from daymark.ai_providers import ModelUnavailable, discover_models
+
+    key = None if kind == "compatible" else "test-credential"
+    mode = "ok"
+    requests = []
+
+    def gateway(request):
+        requests.append(request)
+        assert request.method == "GET" and request.url.path == "/v1/models"
+        assert request.headers.get("authorization") == ("Bearer test-credential" if kind == "openai" else None)
+        assert request.headers.get("x-api-key") == (key if kind == "anthropic" else None)
+        if mode == "error":
+            return httpx.Response(403, text="secret-error")
+        if mode == "redirect":
+            return httpx.Response(307, headers={"Location": "https://elsewhere.example.test"})
+        if mode == "empty":
+            return httpx.Response(200, json={"data": []})
+        page = {"data": [{"id": "model/test:1"}, {"id": "model/test:1"}, {"id": "bad id"}]}
+        if kind == "anthropic":
+            if request.url.params.get("after_id") == "next":
+                return httpx.Response(200, json={"data": [{"id": "second"}], "has_more": False})
+            page.update(has_more=True, last_id="next")
+            page["data"].append({"id": "old", "capabilities": {"structured_outputs": {"supported": False}}})
+        elif kind == "openai":
+            page["data"].extend([{"id": "text-embedding-3-small"}, {"id": "dall-e-3"}, {"id": "test-credential"}])
+        return httpx.Response(200, json=page)
+
+    original = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: original(transport=httpx.MockTransport(gateway), **kw))
+    def discover():
+        return discover_models(kind, "https://gateway.example.test/v1", key, None)
+
+    assert discover() == (("model/test:1", "second") if kind == "anthropic" else ("model/test:1",))
+    for mode in ("redirect", "empty", "error"):
+        with pytest.raises(ModelUnavailable) as exc:
+            discover()
+        assert "secret-error" not in str(exc.value)
+    assert all(request.url.host == "gateway.example.test" for request in requests)
+
+
+@pytest.mark.asyncio
+async def test_ai_global_default_and_feature_override(runtime, monkeypatch):
+    from daymark import ai_routes
+    from daymark.ai_categorization import TASK, effective_task
+    from daymark.ai_providers import ModelUnavailable
+    from daymark.db import AITaskSetting
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={"broker_url": SecretStr("redis://127.0.0.1:6379/0")})
+    admin = login(runtime, "model-admin", daymark_admin=True)
+    owner = login(runtime, "model-owner")
+    api = "/api/admin/ai/providers"
+    default = "/api/admin/ai/default-model"
+    profile = f"/api/profiles/{owner[2]}/ai"
+    assistant = profile + "/assistant"
+    models = [f"model-{i}" for i in range(40)]
+    calls = []
+
+    def discover(kind, base, key, ca):
+        calls.append((kind, base))
+        assert key == "fake-model-key"
+        if not models:
+            raise ModelUnavailable("Discovery failed")
+        return tuple(models)
+
+    monkeypatch.setattr(ai_routes, "discover_models", discover)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, admin)
+        body = {"name": "One", "kind": "openai", "api_key": "fake-model-key"}
+        invalid = await client.post(api, headers=admin[1], json={
+            **body, "kind": "compatible", "endpoint": "https://unapproved.example.test/v1"})
+        assert invalid.status_code == 422 and not calls
+        result = await client.post(api, headers=admin[1], json=body)
+        assert result.status_code == 201 and body["api_key"] not in result.text
+        one, = result.json()["providers"]
+        assert one["models"] == models and calls == [("openai", "https://api.openai.com/v1")]
+        saved = await client.post(api, headers=admin[1], json={**body, "name": "Two", "models": ["alt"]})
+        assert len(calls) == 1
+        two = next(p for p in saved.json()["providers"] if p["name"] == "Two")
+        choice = {"provider_id": one["id"], "model": "model-31"}
+        assert (await client.put(default, headers=admin[1], json={**choice, "model": "missing"})).status_code == 422
+        assert (await client.put(default, headers=admin[1], json=choice)).is_success
+        use_identity(client, owner)
+        assert (await client.put(default, headers=owner[1], json=choice)).status_code == 403
+        refresh = api + "/" + one["id"] + "/refresh"
+        assert (await client.post(refresh, headers=owner[1])).status_code == 403
+        state = (await client.get(profile)).json()
+        assert all(t["useDefault"] and not t["enabled"] for t in state["tasks"])
+        consent = next(p["consent"] for p in state["providers"] if p["id"] == one["id"])
+        follow = {"enabled": True, "use_default": True, "consent": consent}
+        explicit = {"enabled": True, **choice, "consent": consent}
+        assert (await client.put(assistant, headers=owner[1], json=follow)).is_success
+        assert (await client.put(profile + "/" + TASK, headers=owner[1], json=explicit)).is_success
+        assert (await client.get(assistant)).json()["model"] == "model-31"
+        use_identity(client, admin)
+        assert (await client.put(default, headers=admin[1], json={**choice, "model": "model-32"})).is_success
+        models.clear()
+        assert (await client.post(refresh, headers=admin[1])).status_code == 502
+        use_identity(client, owner)
+        assert (await client.get(assistant)).json()["model"] == "model-32"
+        with factory() as db:
+            pref = db.get(AITaskSetting, (owner[2], TASK))
+            assert effective_task(db, settings, pref)[1] == "model-31"
+        assert (await client.put(profile + "/" + TASK, headers=owner[1], json=follow)).is_success
+        with factory() as db:
+            pref = db.get(AITaskSetting, (owner[2], TASK))
+            assert effective_task(db, settings, pref)[1] == "model-32"
+        use_identity(client, admin)
+        models.append("model-33")
+        assert (await client.post(refresh, headers=admin[1])).is_success
+        assert (await client.get("/api/admin/ai/features")).json()["defaultUnavailable"]
+        assert (await client.put(default, headers=admin[1], json={"provider_id": two["id"], "model": "alt"})).is_success
+        use_identity(client, owner)
+        assert (await client.get(assistant)).json() is None
+        assert (await client.put(assistant, headers=owner[1], json=follow)).status_code == 422
+        follow["consent"] = next(p["consent"] for p in state["providers"] if p["id"] == two["id"])
+        assert (await client.put(assistant, headers=owner[1], json=follow)).is_success
+        assert (await client.get(assistant)).json()["model"] == "alt"
+        use_identity(client, admin)
+        assert (await client.put(default, headers=admin[1], json={"provider_id": None, "model": None})).is_success
+        use_identity(client, owner)
+        assert (await client.get(assistant)).json() is None

@@ -8,7 +8,7 @@ from time import monotonic
 
 from sqlalchemy import and_, or_, select, update
 
-from .ai_providers import ModelUnavailable, provider_for
+from .ai_providers import ModelUnavailable, default_model, provider_for
 from .db import AICategoryAssessment, AITaskSetting, Category, InstanceSecret, Profile, Transaction, now
 
 TASK = "transaction-categorization"
@@ -49,13 +49,18 @@ def feature_available(db, task):
 
 
 def effective_task(db, settings, pref):
-    if not pref or not pref.enabled or not pref.model or not feature_available(db, pref.task):
+    if not pref or not pref.enabled or not feature_available(db, pref.task):
         return None
-    provider = provider_for(db, settings, pref.provider_id)
-    if not provider or pref.model not in provider.models or pref.consent != provider.consent:
+    if pref.provider_id is None and pref.model is None:
+        selected = default_model(db, settings)
+        if not selected:
+            return None
+        provider, model = selected
+    else:
+        provider, model = provider_for(db, settings, pref.provider_id), pref.model
+    if not provider or model not in provider.models or pref.consent != provider.consent:
         return None
-    return provider, pref.model, policy_key(provider, pref.model)
-
+    return provider, model, policy_key(provider, model)
 
 def clean_text(value):
     value = " ".join(value.split())[:720]

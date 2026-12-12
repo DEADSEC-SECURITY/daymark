@@ -1,4 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { FormSelect } from './form-select';
 import { Icon } from './icon';
@@ -27,14 +28,14 @@ const PROVIDERS_PATH = '/api/admin/ai/providers';
 
 @Component({
   selector: 'daymark-admin-ai-providers',
-  imports: [FormSelect, FormsModule, Icon],
+  imports: [FormSelect, FormsModule, Icon, RouterLink],
   styleUrls: ['./admin-settings.css', './ai-settings.css'],
   template: `
     <section class="panel settings-card admin-card" aria-labelledby="provider-title">
       <header class="ai-header">
         <div class="admin-intro">
           <h2 id="provider-title">AI providers</h2>
-          <p class="secondary">Connect services and choose which models people can use in profile settings.</p>
+          <p class="secondary">Daymark loads models when you connect a provider. Choose a default in <a class="text-action" routerLink="/admin/ai-features">AI features</a>.</p>
         </div>
         <button class="button primary" type="button" [disabled]="busy() || editing()" (click)="edit()">
           <svg lucideIcon="plus"></svg> Add provider
@@ -81,14 +82,17 @@ const PROVIDERS_PATH = '/api/admin/ai/providers';
                 <input [(ngModel)]="clearKey" name="clear-key" type="checkbox" [disabled]="busy() || !!key"> Clear saved API key
               </label>
             }
-            <label class="workflow-field admin-wide">Model IDs
-              <textarea [(ngModel)]="modelText" name="models" rows="3" required maxlength="4000" [disabled]="busy()"
-                aria-describedby="model-id-help" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
-              <small id="model-id-help">Use the exact IDs from your provider, one per line. Choose models that support structured JSON.</small>
-            </label>
+            <details class="admin-wide ai-manual">
+              <summary>Advanced model settings</summary>
+              <label class="workflow-field">Model IDs (optional)
+                <textarea [(ngModel)]="modelText" name="models" rows="3" maxlength="165000" [disabled]="busy()"
+                  placeholder="Load automatically" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
+                <small>Leave blank to discover models, or enter one ID per line to limit the list or use a provider without model discovery.</small>
+              </label>
+            </details>
           </div>
           <div class="admin-actions">
-            <button class="button primary" type="submit" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save provider' }}</button>
+            <button class="button primary" type="submit" [disabled]="busy()">{{ busy() ? (modelText.trim() ? 'Saving…' : 'Loading models…') : 'Save provider' }}</button>
             <button class="button" type="button" [disabled]="busy()" (click)="close()">Cancel</button>
           </div>
         </form>
@@ -102,9 +106,17 @@ const PROVIDERS_PATH = '/api/admin/ai/providers';
                   <h3>{{ provider.name }}</h3>
                   <p class="secondary">{{ kindLabel(provider.kind) }} · {{ provider.source === 'server' ? 'Server environment' : 'Saved in Daymark' }}</p>
                   <code>{{ provider.endpoint }}</code>
+                  @if (provider.available) {
+                    <small>{{ provider.models.length }} {{ provider.models.length === 1 ? 'model' : 'models' }} · Test structured JSON support before use.</small>
+                  }
                   @if (!provider.available) { <small role="status">Update this connection to make it available.</small> }
                 </div>
                 <div class="admin-actions">
+                  @if (provider.source === 'daymark' && provider.available) {
+                    <button class="button" type="button" [disabled]="busy() || editing()" (click)="refresh(provider)">
+                      {{ refreshing() === provider.id ? 'Loading models…' : 'Refresh models' }}
+                    </button>
+                  }
                   <button class="button" type="button" [disabled]="busy() || editing()" (click)="edit(provider)">Edit</button>
                   @if (provider.source === 'daymark') {
                     <button class="icon-button" type="button" [attr.aria-label]="'Remove ' + provider.name"
@@ -147,6 +159,7 @@ export default class AdminAiProviders {
   readonly removeTarget = signal<string | null>(null);
   readonly status = signal('');
   readonly error = signal('');
+  readonly refreshing = signal('');
   readonly busy = signal(false);
   readonly loading = signal(false);
   kind: ProviderKind = 'openai';
@@ -165,6 +178,8 @@ export default class AdminAiProviders {
   changeKind(kind: ProviderKind): void {
     this.kind = kind;
     this.name = this.kindLabel(kind);
+    this.key = '';
+    this.modelText = '';
   }
 
   private async load(): Promise<void> {
@@ -210,6 +225,14 @@ export default class AdminAiProviders {
         }));
       this.close();
     }, 'Provider saved.');
+  }
+
+  async refresh(provider: ProviderConnection): Promise<void> {
+    this.refreshing.set(provider.id);
+    await this.perform(async () => {
+      this.data.set(await this.api.request<ProviderList>('POST', this.path(provider) + '/refresh'));
+    }, 'Model list refreshed.');
+    this.refreshing.set('');
   }
 
   remove(provider: ProviderConnection): Promise<void> {
