@@ -1,22 +1,23 @@
-"""Admin provider setup and owner-scoped AI task preferences."""
+"""Admin-only provider setup and instance-wide AI features."""
 
 import json
 from typing import Literal
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from .admin import bounded_json
-from .ai_categorization import TASK, TASKS, effective_task, feature_available, feature_pause_key
+from .ai_categorization import TASK, TASKS, effective_task, feature_config, feature_key
 from .ai_providers import (
     DEFAULT_MODEL, MAX_MODELS, ModelUnavailable, compatible_origins, default_model, discover_models, provider_for, providers_for,
     structured_output, validate_provider_key, validated_endpoint, validated_provider_values,
 )
 from .db import AIProvider, AITaskSetting, InstanceSecret, now
 from .market_credentials import cipher, save_instance_secret
-from .security import is_admin_session, lock_owned_profile, require_profile
+from .security import is_admin_session
 
 
 class ProviderInput(BaseModel):
@@ -39,18 +40,11 @@ class DefaultInput(BaseModel):
     model: str | None = Field(max_length=160)
 
 
-class TaskInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    enabled: bool = Field(strict=True)
-    use_default: bool = Field(default=False, strict=True)
-    provider_id: str | None = Field(default=None, max_length=36)
-    model: str | None = Field(default=None, max_length=160)
-    consent: str | None = Field(default=None, max_length=64)
-
-
 class FeatureInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    available: bool = Field(strict=True)
+    enabled: bool = Field(strict=True)
+    provider_id: str | None = Field(default=None, min_length=1, max_length=36)
+    model: str | None = Field(default=None, min_length=1, max_length=160)
 
 
 async def parse_payload(request, cls):
@@ -74,16 +68,26 @@ def model_options(db, settings):
     return {
         "defaultModel": {"providerId": selected[0].id, "model": selected[1]} if selected else None,
         "defaultUnavailable": not selected and db.get(InstanceSecret, DEFAULT_MODEL) is not None,
-        "providers": [{"id": provider.id, "name": provider.name, "kind": provider.kind,
-                       "endpoint": provider.base_url, "models": provider.models, "consent": provider.consent}
+        "providers": [{"id": provider.id, "name": provider.name, "models": provider.models}
                       for provider in providers_for(db, settings).values() if provider.available],
     }
 
 
 def feature_status(db, settings):
-    features = [{"id": task, **metadata, "available": feature_available(db, task)}
-                for task, metadata in TASKS.items()]
-    return {**model_options(db, settings), "features": features}
+    features = []
+    for task, metadata in TASKS.items():
+        config = feature_config(db, settings, task)
+        active = bool(effective_task(db, settings, task))
+        error = None
+        if task == TASK and active:
+            error = db.scalar(select(AITaskSetting.error).where(
+                AITaskSetting.task == TASK, AITaskSetting.error.is_not(None), AITaskSetting.next_run_at > now(),
+            ).order_by(AITaskSetting.next_run_at.desc()).limit(1))
+        features.append({
+            "id": task, **metadata, "enabled": config["enabled"], "active": active,
+            "providerId": config["providerId"], "model": config["model"], "error": error,
+        })
+    return {**model_options(db, settings), "features": features, "workerConfigured": bool(settings.broker_url)}
 
 
 def save_provider(db, settings, body, provider_id=None):
@@ -122,25 +126,9 @@ def save_provider(db, settings, body, provider_id=None):
     return provider_status(db, settings)
 
 
-def profile_status(db, settings, profile_id):
-    tasks = []
-    for id_, metadata in TASKS.items():
-        pref = db.get(AITaskSetting, (profile_id, id_))
-        available = feature_available(db, id_)
-        tasks.append({
-            "id": id_, **metadata, "available": available, "enabled": bool(pref and pref.enabled),
-            "active": bool(effective_task(db, settings, pref) and (id_ != TASK or settings.broker_url)),
-            "useDefault": not pref or (pref.provider_id is None and pref.model is None),
-            "providerId": pref.provider_id if pref else None, "model": pref.model if pref else None,
-            "error": pref.error if available and pref and pref.enabled else None,
-        })
-    return {**model_options(db, settings), "workerConfigured": bool(settings.broker_url), "tasks": tasks}
-
-
 def mount_ai_routes(app, Database, ReadUser, WriteUser, settings):
     admin_path = "/api/admin/ai/providers"
     feature_path = "/api/admin/ai/features"
-    profile_path = "/api/profiles/{profile_id}/ai"
 
     def require_admin(request, db, user):
         if not is_admin_session(request, db, user):
@@ -176,16 +164,30 @@ def mount_ai_routes(app, Database, ReadUser, WriteUser, settings):
         require_admin(request, db, user)
         if task not in TASKS:
             raise HTTPException(404, "AI feature not found.")
-        key = feature_pause_key(task)
-        paused = db.get(InstanceSecret, key, with_for_update=True)
-        if body.available and paused:
-            db.delete(paused)
-        elif not body.available and not paused:
-            save_instance_secret(db, settings, key, "true")
+        key = feature_key(task)
+        db.get(InstanceSecret, key, with_for_update=True)
+        config = feature_config(db, settings, task)
+        # Switch-only updates preserve the override even if the provider is offline.
+        if body.model_fields_set & {"provider_id", "model"}:
+            if (body.provider_id is None) != (body.model is None):
+                raise HTTPException(422, "Choose a provider and model together.")
+            config = {"providerId": body.provider_id, "model": body.model}
+            if body.provider_id:
+                provider = provider_for(db, settings, body.provider_id)
+                if not provider or body.model not in provider.models:
+                    raise HTTPException(422, "Choose an available provider and model.")
+                config["endpointHash"] = provider.consent
+        config["enabled"] = body.enabled
+        if body.enabled and task == TASK and not settings.broker_url:
+            raise HTTPException(409, "Configure the Daymark worker before enabling AI suggestions.")
+        save_instance_secret(db, settings, key, json.dumps(config))
         try:
+            db.flush()
+            if body.enabled and not effective_task(db, settings, task):
+                raise HTTPException(422, "Choose an available model or set the global default.")
             db.commit()
         except IntegrityError:
-            raise HTTPException(409, "Feature availability changed. Reload and try again.") from None
+            raise HTTPException(409, "Feature settings changed. Reload and try again.") from None
         return feature_status(db, settings)
 
     @app.get(admin_path)
@@ -247,40 +249,3 @@ def mount_ai_routes(app, Database, ReadUser, WriteUser, settings):
                 raise ModelUnavailable("The model did not return the required JSON format.")
         except ModelUnavailable as error:
             raise HTTPException(502, str(error)) from None
-
-    @app.get(profile_path)
-    def ai_task_settings(profile_id: str, db: Database, user: ReadUser):
-        require_profile(db, user, profile_id, owner=True)
-        return profile_status(db, settings, profile_id)
-
-    @app.put(profile_path + "/{task}")
-    def set_ai_task(profile_id: str, task: str, body: TaskInput, db: Database, user: WriteUser):
-        lock_owned_profile(db, user, profile_id)
-        if task not in TASKS:
-            raise HTTPException(404, "AI task not found.")
-        pref = db.get(AITaskSetting, (profile_id, task))
-        if body.use_default:
-            if body.model is not None or body.provider_id is not None:
-                raise HTTPException(422, "Choose the global default or a specific model.")
-            selected = default_model(db, settings)
-            provider, model = selected or (None, None)
-        else:
-            provider, model = provider_for(db, settings, body.provider_id), body.model
-        valid = provider and model in provider.models
-        if body.enabled:
-            if not feature_available(db, task):
-                raise HTTPException(409, "An administrator has paused this feature.")
-            if task == TASK and not settings.broker_url:
-                raise HTTPException(409, "Configure the Daymark worker before enabling AI suggestions.")
-            if not valid:
-                raise HTTPException(422, "Choose an available provider and model.")
-            if body.consent != provider.consent:
-                raise HTTPException(422, "Confirm where this task sends your data.")
-        if not pref:
-            pref = AITaskSetting(profile_id=profile_id, task=task)
-            db.add(pref)
-        pref.enabled, pref.error, pref.next_run_at = body.enabled, None, now()
-        pref.provider_id, pref.model = (body.provider_id, body.model) if valid else (None, None)
-        pref.consent = provider.consent if body.enabled else None
-        db.commit()
-        return profile_status(db, settings, profile_id)

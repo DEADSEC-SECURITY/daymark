@@ -6,10 +6,11 @@ import json
 import re
 from time import monotonic
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, or_, select
 
 from .ai_providers import ModelUnavailable, default_model, provider_for
-from .db import AICategoryAssessment, AITaskSetting, Category, InstanceSecret, Profile, Transaction, now
+from .db import AICategoryAssessment, AITaskSetting, Category, Profile, Transaction, now
+from .market_credentials import read_instance_secret
 
 TASK = "transaction-categorization"
 ASSISTANT = "assistant"
@@ -40,27 +41,31 @@ def policy_key(provider, model):
     return sha256(f"{POLICY_VERSION}\n{provider.consent}\n{model}".encode()).hexdigest()
 
 
-def feature_pause_key(task):
-    return f"ai_feature_paused:{task}"
+def feature_key(task):
+    return f"ai_feature:{task}"
 
 
-def feature_available(db, task):
-    return db.get(InstanceSecret, feature_pause_key(task)) is None
+def feature_config(db, settings, task):
+    # A previous per-profile preference must never activate AI for other users.
+    saved = read_instance_secret(db, settings, feature_key(task))
+    return json.loads(saved) if saved else {"enabled": False, "providerId": None, "model": None}
 
 
-def effective_task(db, settings, pref):
-    if not pref or not pref.enabled or not feature_available(db, pref.task):
+def effective_task(db, settings, task):
+    config = feature_config(db, settings, task)
+    if not config["enabled"] or (task == TASK and not settings.broker_url):
         return None
-    if pref.provider_id is None and pref.model is None:
+    if config["providerId"] is None:
         selected = default_model(db, settings)
         if not selected:
             return None
         provider, model = selected
     else:
-        provider, model = provider_for(db, settings, pref.provider_id), pref.model
-    if not provider or model not in provider.models or pref.consent != provider.consent:
-        return None
+        provider, model = provider_for(db, settings, config["providerId"]), config["model"]
+        if not provider or model not in provider.models or config["endpointHash"] != provider.consent:
+            return None
     return provider, model, policy_key(provider, model)
+
 
 def clean_text(value):
     value = " ".join(value.split())[:720]
@@ -117,7 +122,7 @@ def suggest_category(provider, model, text, options, labels, settings, request):
 
 
 def review_suggestions(db, settings, profile_id, rows):
-    selected = effective_task(db, settings, db.get(AITaskSetting, (profile_id, TASK)))
+    selected = effective_task(db, settings, TASK)
     if not selected:
         return {}
     provider, model, policy = selected
@@ -133,44 +138,55 @@ def review_suggestions(db, settings, profile_id, rows):
             and kind == ("income" if candidates[entry.transaction_id].amount > 0 else "expense")}
 
 
-def claim_profile(db, settings, profile_id):
-    stamp = now()
-    lease = stamp + timedelta(minutes=5)
-    claimed = db.execute(update(AITaskSetting).where(
-        AITaskSetting.profile_id == profile_id, AITaskSetting.task == TASK, AITaskSetting.enabled.is_(True),
-        AITaskSetting.next_run_at <= stamp,
-    ).values(next_run_at=lease))
-    if not claimed.rowcount:
-        return None
-    pref = db.get(AITaskSetting, (profile_id, TASK))
-    selected = effective_task(db, settings, pref)
-    if not selected:
-        if feature_available(db, TASK):
-            pref.error = "Choose a connected model and confirm where this task sends data."
-        return None
-    _, _, policy = selected
-    ids = list(db.scalars(select(Transaction.id).outerjoin(
+def pending_transactions(policy):
+    return select(Transaction.id).outerjoin(
         AICategoryAssessment, and_(AICategoryAssessment.transaction_id == Transaction.id,
                                    AICategoryAssessment.policy == policy),
     ).where(
-        Transaction.profile_id == profile_id, Transaction.category_id.is_(None),
-        Transaction.category_source == "unassigned", Transaction.pending.is_(False), Transaction.transfer.is_(False),
-        Transaction.amount != 0, ~Transaction.splits.any(), Transaction.refund_category_id.is_(None),
+        Transaction.category_id.is_(None), Transaction.category_source == "unassigned",
+        Transaction.pending.is_(False), Transaction.transfer.is_(False), Transaction.amount != 0,
+        ~Transaction.splits.any(), Transaction.refund_category_id.is_(None),
         or_(Transaction.review_status.is_(None), Transaction.review_status == "needs_review"),
         AICategoryAssessment.transaction_id.is_(None),
+    )
+
+
+def claim_profile(db, settings, profile_id):
+    # Serialize creation of the first lease too, including for newly created profiles.
+    if not db.scalar(select(Profile.id).where(Profile.id == profile_id).with_for_update(skip_locked=True)):
+        return None
+    selected = effective_task(db, settings, TASK)
+    if not selected:
+        return None
+    stamp = now()
+    lease = db.get(AITaskSetting, (profile_id, TASK), with_for_update=True)
+    if lease and lease.next_run_at > (stamp if lease.next_run_at.tzinfo else stamp.replace(tzinfo=None)):
+        return None
+    policy = selected[2]
+    ids = list(db.scalars(pending_transactions(policy).where(
+        Transaction.profile_id == profile_id,
     ).order_by(Transaction.date.desc(), Transaction.id).limit(TRANSACTION_BATCH)))
-    pref.error = None
+    if not ids:
+        return None
+    if not lease:
+        lease = AITaskSetting(profile_id=profile_id, task=TASK)
+        db.add(lease)
+    lease.next_run_at, lease.error = stamp + timedelta(minutes=5), None
     return policy, ids
 
 
 def run_suggestions(factory, settings, request):
     deadline = monotonic() + 55
     with factory() as db:
-        if not feature_available(db, TASK):
+        selected = effective_task(db, settings, TASK)
+        if not selected:
             return
-        profiles = list(db.scalars(select(AITaskSetting.profile_id).where(
-            AITaskSetting.task == TASK, AITaskSetting.enabled.is_(True), AITaskSetting.next_run_at <= now(),
-        ).order_by(AITaskSetting.next_run_at, AITaskSetting.profile_id).limit(PROFILE_BATCH)))
+        pending = pending_transactions(selected[2]).where(Transaction.profile_id == Profile.id)
+        profiles = list(db.scalars(select(Profile.id).outerjoin(
+            AITaskSetting, and_(AITaskSetting.profile_id == Profile.id, AITaskSetting.task == TASK),
+        ).where(
+            or_(AITaskSetting.next_run_at.is_(None), AITaskSetting.next_run_at <= now()), pending.exists(),
+        ).order_by(AITaskSetting.next_run_at.asc().nulls_first(), Profile.id).limit(PROFILE_BATCH)))
     for profile_id in profiles:
         if monotonic() >= deadline:
             return
@@ -183,8 +199,7 @@ def run_suggestions(factory, settings, request):
             if monotonic() >= deadline:
                 return
             with factory() as db:
-                pref = db.get(AITaskSetting, (profile_id, TASK))
-                selected = effective_task(db, settings, pref)
+                selected = effective_task(db, settings, TASK)
                 if not selected or selected[2] != policy:
                     break
                 row = db.get(Transaction, transaction_id)
@@ -196,16 +211,15 @@ def run_suggestions(factory, settings, request):
                 category_id = suggest_category(*selected[:2], text, options, labels, settings, request)
             except ModelUnavailable as error:
                 with factory.begin() as db:
-                    pref = db.get(AITaskSetting, (profile_id, TASK), with_for_update=True)
-                    current = effective_task(db, settings, pref)
-                    if current and current[2] == policy:
-                        pref.error = str(error)
-                        pref.next_run_at = now() + timedelta(minutes=30)
+                    lease = db.get(AITaskSetting, (profile_id, TASK), with_for_update=True)
+                    current = effective_task(db, settings, TASK)
+                    if lease and current and current[2] == policy:
+                        lease.error = str(error)
+                        lease.next_run_at = now() + timedelta(minutes=30)
                 break
             with factory.begin() as db:
                 db.scalar(select(Profile).where(Profile.id == profile_id).with_for_update())
-                pref = db.get(AITaskSetting, (profile_id, TASK))
-                current = effective_task(db, settings, pref)
+                current = effective_task(db, settings, TASK)
                 row = db.get(Transaction, transaction_id)
                 if not current or current[2] != policy:
                     break

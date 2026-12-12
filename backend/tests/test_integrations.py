@@ -4742,7 +4742,7 @@ def test_bank_codes_classify_independently_of_statement_language(description, ba
 
 
 @pytest.mark.asyncio
-async def test_ai_provider_consent_and_review_suggestions(runtime, monkeypatch):
+async def test_ai_admin_controls_and_review_suggestions(runtime, monkeypatch):
     from daymark import ai_routes
     from daymark.ai_categorization import TASK, run_suggestions
     from daymark.db import AICategoryAssessment, AIProvider, AITaskSetting, Rule
@@ -4811,8 +4811,8 @@ async def test_ai_provider_consent_and_review_suggestions(runtime, monkeypatch):
         use_identity(client, owner)
         assert (await client.get(api)).status_code == 403
         assert (await client.get(features)).status_code == 403
-        assert (await client.put(features + "/" + TASK, headers=owner[1], json={"available": False})).status_code == 403
-        assert (await client.get(profile + "/ai")).json()["tasks"][0]["enabled"] is False
+        assert (await client.put(features + "/" + TASK, headers=owner[1], json={"enabled": False})).status_code == 403
+        assert (await client.get(profile + "/ai")).status_code == 404
         run_suggestions(factory, settings, categorize)
         assert not calls
         use_identity(client, admin)
@@ -4837,27 +4837,23 @@ async def test_ai_provider_consent_and_review_suggestions(runtime, monkeypatch):
         use_identity(client, stranger)
         assert (await client.get(profile + "/ai")).status_code == 404
         use_identity(client, owner)
-        task_path = profile + "/ai/" + TASK
+        task_path = features + "/" + TASK
         config = {"enabled": True, "provider_id": provider["id"], "model": "local-qwen"}
-        assert (await client.put(task_path, headers=owner[1], json=config)).status_code == 422
-        picker = (await client.get(profile + "/ai")).json()
-        assert key not in repr(picker)
-        consent = next(item["consent"] for item in picker["providers"] if item["id"] == provider["id"])
-        assert (await client.put(task_path, headers=owner[1], json={**config, "consent": consent})).json()["tasks"][0]["active"]
-        availability_path = features + "/" + TASK
+        assert (await client.put(profile + "/ai/" + TASK, headers=owner[1], json=config)).status_code == 404
+        assert (await client.put(task_path, headers=owner[1], json=config)).status_code == 403
         use_identity(client, admin)
-        assert (await client.get(features)).json()["features"][0]["available"] is True
-        assert (await client.put(availability_path, headers=admin[1], json={"available": False})).json()["features"][0]["available"] is False
-        use_identity(client, owner)
-        paused = (await client.get(profile + "/ai")).json()["tasks"][0]
-        assert paused["enabled"] and not paused["available"] and not paused["active"]
-        assert (await client.put(task_path, headers=owner[1], json={**config, "consent": consent})).status_code == 409
+        assert not (await client.get(features)).json()["features"][0]["enabled"]
+        assert (await client.put(task_path, headers=admin[1], json={"enabled": True})).status_code == 422
+        assert (await client.put(task_path, headers=admin[1], json={**config, "model": None})).status_code == 422
+        saved = await client.put(task_path, headers=admin[1], json={**config, "enabled": False})
+        assert saved.json()["features"][0]["model"] == "local-qwen"
+        assert not saved.json()["features"][0]["enabled"]
+        assert key not in saved.text and "consent" not in saved.text
         run_suggestions(factory, settings, categorize)
         assert not calls
-        use_identity(client, admin)
-        assert (await client.put(availability_path, headers=admin[1], json={"available": True})).json()["features"][0]["available"] is True
+        enabled = await client.put(task_path, headers=admin[1], json={"enabled": True})
+        assert enabled.json()["features"][0]["active"]
         use_identity(client, owner)
-        assert (await client.get(profile + "/ai")).json()["tasks"][0]["active"]
         run_suggestions(factory, settings, categorize)
         assert set(calls) == {"Example Pharmacy", "Stadshart Apotheek", "SEPA overboeking"}
         review = (await client.get(profile + "/review")).json()
@@ -4865,11 +4861,11 @@ async def test_ai_provider_consent_and_review_suggestions(runtime, monkeypatch):
             first: categories["Pharmacy"], second: categories["Pharmacy"],
         }
         use_identity(client, admin)
-        assert (await client.put(availability_path, headers=admin[1], json={"available": False})).status_code == 200
+        assert (await client.put(task_path, headers=admin[1], json={"enabled": False})).status_code == 200
         use_identity(client, owner)
         assert not (await client.get(profile + "/review")).json()["suggestions"]
         use_identity(client, admin)
-        assert (await client.put(availability_path, headers=admin[1], json={"available": True})).status_code == 200
+        assert (await client.put(task_path, headers=admin[1], json={"enabled": True})).status_code == 200
         use_identity(client, owner)
         assert next(row for row in review["rows"] if row["id"] == first)["categoryId"] is None
         answer = {"action": "accept", "category_id": categories["Pharmacy"], "remember": True}
@@ -4892,10 +4888,9 @@ async def test_ai_provider_consent_and_review_suggestions(runtime, monkeypatch):
         })
         assert updated.status_code == 200
         assert not next(item for item in updated.json()["providers"] if item["id"] == provider["id"])["hasKey"]
-        use_identity(client, owner)
-        assert not (await client.get(profile + "/ai")).json()["tasks"][0]["active"]
-        assert (await client.put(task_path, headers=owner[1], json={**config, "consent": consent})).status_code == 422
-        assert (await client.put(task_path, headers=owner[1], json={**config, "enabled": False})).status_code == 200
+        assert not (await client.get(features)).json()["features"][0]["active"]
+        assert (await client.put(task_path, headers=admin[1], json={"enabled": False})).is_success
+        assert (await client.put(task_path, headers=admin[1], json={"enabled": True})).status_code == 422
         run_suggestions(factory, settings, categorize)
         assert len(calls) == 3
 
@@ -4948,7 +4943,7 @@ def test_ai_structured_provider_protocols(kind, base, path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_assistant_scope_tools_consent_and_web(runtime, monkeypatch):
+async def test_assistant_global_activation_profile_scope_tools_and_web(runtime, monkeypatch):
     from daymark import assistant
     from daymark.db import BudgetLimit, Viewer
 
@@ -5005,9 +5000,12 @@ async def test_assistant_scope_tools_consent_and_web(runtime, monkeypatch):
 
         assert (await ask()).status_code == 409
         config = {"provider_id": "openai", "model": "test-model", "enabled": True}
-        assert (await client.put(path, headers=owner[1], json=config)).status_code == 422
-        consent = (await client.get(path.rsplit("/", 1)[0])).json()["providers"][0]["consent"]
-        assert (await client.put(path, headers=owner[1], json={**config, "consent": consent})).is_success
+        assert (await client.put(path, headers=owner[1], json=config)).status_code == 405
+        use_identity(client, admin)
+        assert (await client.put("/api/admin/ai/features/assistant", headers=admin[1], json=config)).is_success
+        use_identity(client, other)
+        assert (await client.get(f"/api/profiles/{other[2]}/ai/assistant")).json()["model"] == "test-model"
+        use_identity(client, owner)
         status = (await client.get(path)).json()
         assert status["model"] == "test-model" and not status["web"]
         assert (await ask()).status_code == 409
@@ -5050,7 +5048,7 @@ async def test_assistant_scope_tools_consent_and_web(runtime, monkeypatch):
         assert stale.status_code == 409
         assert (await client.put(budget_url, json={**change, "expected_amount": 50000}, headers=owner[1])).is_success
         use_identity(client, admin)
-        assert (await client.put("/api/admin/ai/features/assistant", headers=admin[1], json={"available": False})).is_success
+        assert (await client.put("/api/admin/ai/features/assistant", headers=admin[1], json={"enabled": False})).is_success
         use_identity(client, owner)
         assert (await client.get(path)).json() is None
         assert (await ask()).status_code == 409
@@ -5169,13 +5167,19 @@ async def test_ai_global_default_and_feature_override(runtime, monkeypatch):
         assert (await client.put(default, headers=owner[1], json=choice)).status_code == 403
         refresh = api + "/" + one["id"] + "/refresh"
         assert (await client.post(refresh, headers=owner[1])).status_code == 403
-        state = (await client.get(profile)).json()
-        assert all(t["useDefault"] and not t["enabled"] for t in state["tasks"])
-        consent = next(p["consent"] for p in state["providers"] if p["id"] == one["id"])
-        follow = {"enabled": True, "use_default": True, "consent": consent}
-        explicit = {"enabled": True, **choice, "consent": consent}
-        assert (await client.put(assistant, headers=owner[1], json=follow)).is_success
-        assert (await client.put(profile + "/" + TASK, headers=owner[1], json=explicit)).is_success
+        features = "/api/admin/ai/features"
+        use_identity(client, admin)
+        with factory.begin() as db:
+            db.add(AITaskSetting(profile_id=owner[2], task="assistant", enabled=True,
+                                 provider_id=one["id"], model="model-31"))
+        state = (await client.get(features)).json()
+        assert all(not t["enabled"] and not t["active"] for t in state["features"])
+        assert "consent" not in state["providers"][0]
+        follow = {"enabled": True, "provider_id": None, "model": None}
+        explicit = {"enabled": True, **choice}
+        assert (await client.put(features + "/assistant", headers=admin[1], json=follow)).is_success
+        assert (await client.put(features + "/" + TASK, headers=admin[1], json=explicit)).is_success
+        use_identity(client, owner)
         assert (await client.get(assistant)).json()["model"] == "model-31"
         use_identity(client, admin)
         assert (await client.put(default, headers=admin[1], json={**choice, "model": "model-32"})).is_success
@@ -5184,24 +5188,84 @@ async def test_ai_global_default_and_feature_override(runtime, monkeypatch):
         use_identity(client, owner)
         assert (await client.get(assistant)).json()["model"] == "model-32"
         with factory() as db:
-            pref = db.get(AITaskSetting, (owner[2], TASK))
-            assert effective_task(db, settings, pref)[1] == "model-31"
-        assert (await client.put(profile + "/" + TASK, headers=owner[1], json=follow)).is_success
-        with factory() as db:
-            pref = db.get(AITaskSetting, (owner[2], TASK))
-            assert effective_task(db, settings, pref)[1] == "model-32"
+            assert effective_task(db, settings, TASK)[1] == "model-31"
         use_identity(client, admin)
+        assert (await client.put(features + "/" + TASK, headers=admin[1], json=follow)).is_success
+        with factory() as db:
+            assert effective_task(db, settings, TASK)[1] == "model-32"
         models.append("model-33")
         assert (await client.post(refresh, headers=admin[1])).is_success
-        assert (await client.get("/api/admin/ai/features")).json()["defaultUnavailable"]
+        paused = (await client.get(features)).json()
+        assert paused["defaultUnavailable"] and all(t["enabled"] and not t["active"] for t in paused["features"])
         assert (await client.put(default, headers=admin[1], json={"provider_id": two["id"], "model": "alt"})).is_success
         use_identity(client, owner)
-        assert (await client.get(assistant)).json() is None
-        assert (await client.put(assistant, headers=owner[1], json=follow)).status_code == 422
-        follow["consent"] = next(p["consent"] for p in state["providers"] if p["id"] == two["id"])
-        assert (await client.put(assistant, headers=owner[1], json=follow)).is_success
         assert (await client.get(assistant)).json()["model"] == "alt"
         use_identity(client, admin)
         assert (await client.put(default, headers=admin[1], json={"provider_id": None, "model": None})).is_success
         use_identity(client, owner)
         assert (await client.get(assistant)).json() is None
+
+
+@pytest.mark.asyncio
+async def test_global_suggestions_cover_new_profiles_and_stop_in_flight(runtime):
+    from daymark.ai_categorization import TASK, run_suggestions
+    from daymark.db import AICategoryAssessment, AITaskSetting
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={
+        "ai_openai_models": ("test-model",),
+        "ai_openai_api_key": SecretStr("fake-model-key"),
+        "broker_url": SecretStr("redis://127.0.0.1:6379/0"),
+    })
+    admin = login(runtime, "global-admin", daymark_admin=True)
+    existing = login(runtime, "existing-owner")
+    path = "/api/admin/ai/features/" + TASK
+    config = {"enabled": True, "provider_id": "openai", "model": "test-model"}
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, admin)
+        assert (await client.put(path, headers=admin[1], json=config)).is_success
+        new = login(runtime, "new-owner")
+        with factory.begin() as db:
+            db.add(AITaskSetting(profile_id=existing[2], task=TASK, enabled=False, model="legacy"))
+            for owner in [existing, new]:
+                pid = owner[2]
+                item = BankItem(profile_id=pid, provider_id=pid, environment="enablebank",
+                                institution="Sample", token_ciphertext="fixture")
+                db.add(item)
+                db.flush()
+                account = Account(profile_id=pid, item_id=item.id, provider_id=pid, name="Sample",
+                                  balance=14000, kind="checking", currency="EUR")
+                db.add(account)
+                db.flush()
+                db.add(Transaction(profile_id=pid, account_id=account.id, item_id=item.id, provider_id=pid,
+                                   currency="EUR", amount=-3500, merchant="Sample", date=now().date(),
+                                   pending=False, description="Example", category_source="unassigned"))
+
+        def request(provider, model, schema, instruction, data, **kwargs):
+            assert model == "test-model"
+            return {"category": next(k for k, v in data["categories"].items() if v.endswith("/ Pharmacy"))}
+
+        run_suggestions(factory, settings, request)
+        for owner in [existing, new]:
+            use_identity(client, owner)
+            result = (await client.get(f"/api/profiles/{owner[2]}/review")).json()
+            suggestion, = result["suggestions"].values()
+            with factory() as db:
+                assert suggestion["categoryId"] == provider_categories(db, owner[2])["Pharmacy"]
+
+        with factory.begin() as db:
+            for lease in db.scalars(select(AITaskSetting)):
+                lease.next_run_at = now()
+            for item in db.scalars(select(AICategoryAssessment)):
+                db.delete(item)
+
+        def stop_during_request(*args, **kwargs):
+            from daymark.ai_categorization import feature_key
+            from daymark.db import InstanceSecret
+            with factory.begin() as db:
+                db.delete(db.get(InstanceSecret, feature_key(TASK)))
+            return request(*args, **kwargs)
+
+        run_suggestions(factory, settings, stop_during_request)
+        with factory() as db:
+            assert not db.scalar(select(AICategoryAssessment))

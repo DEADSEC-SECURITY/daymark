@@ -30,6 +30,6 @@ export default class Settings {
   readonly sections = [
     {path: 'general', label: 'General'}, {path: 'categories', label: 'Categories'}, {path: 'data', label: 'Data'},
     {path: 'taxes', label: 'Taxes'}, {path: 'notifications', label: 'Notifications'},
-    {path: 'ai', label: 'AI features'}, {path: 'api', label: 'API'}, {path: 'mcp', label: 'MCP'},
+    {path: 'api', label: 'API'}, {path: 'mcp', label: 'MCP'},
   ];
 }
