@@ -12,21 +12,23 @@ Use **Advanced model settings** if you want a restricted list or your provider d
 
 For a compatible provider, add its exact origin to `DAYMARK_AI_COMPATIBLE_ORIGINS` on the server. An origin is the scheme, hostname, and optional port, such as `http://ollama:11434`. Add the full base URL in Admin after restarting the API and worker with the updated allowlist. Each allowed origin is trusted to receive requests from the server. Use HTTPS when sending API keys outside loopback. Set `DAYMARK_AI_CA_BUNDLE` to a PEM CA bundle path on both services if your endpoint uses a private CA.
 
-## Select a model for a task
+## Configure AI features for everyone
 
-Set **Admin → AI features → Global default** to the provider and model you want to use across profiles. Saving a default leaves features off until a profile owner opts in. In **Settings → AI features**, choose **Global default** or select a specific model for each feature. Existing explicit choices stay pinned. To resume following the default, select **Global default** and save.
+Open **Admin → AI features**. Select a global default or choose a specific model in a feature’s dropdown. Turn on the switch next to each feature you want. Changes save immediately and apply to all existing and future profiles. Only administrators can change these settings.
 
-If the default changes models on the same connection, features following it switch automatically. A change of provider requires renewed consent from each affected profile owner. Removing the default or losing access to its model pauses features that depend on it. Explicit overrides continue using their chosen models while those models are available.
+Both switches start off, including after upgrading from per-profile settings. Saved providers and the global default remain in place. Daymark ignores older personal model choices and activation settings. Turning off a feature preserves its model selection.
 
-For **Transaction suggestions**, turn the feature on and confirm the destination. Each task is configured independently for that profile. Transaction suggestions are off by default and require the Daymark Celery worker and Beat scheduler. After a saved connection changes its endpoint, approve the new destination before the task resumes.
+Features set to **Global default** follow changes to the default provider and model. Removing the default pauses those features. An explicit override keeps using its own provider and model. If a model disappears or a connection changes endpoint, choose a working model to resume.
 
-In **Admin → AI features**, an administrator can pause an individual feature for all profiles. Pausing transaction suggestions stops new model requests and hides suggestions in Review. Making the feature available again restores access for profiles that already opted in. The same page shows the current profile's controls when the administrator owns that profile.
+## Transaction suggestions
+
+Enable **Transaction suggestions** in **Admin → AI features**. This requires the Daymark Celery worker and Beat scheduler. Daymark processes each profile separately using that profile’s own categories. Suggestions remain subject to review by the owner.
 
 For uncategorized, posted transactions, the worker sends minimized statement text, credit or debit direction, and eligible category names to the selected connection. Details such as balances, transaction amounts, and attachments stay in Daymark. Ambiguous descriptions can remain uncategorized. In **Review**, use or dismiss each suggestion. **Remember this merchant** saves the accepted category as a merchant rule. Turning off the task stops queued work from making new requests and hides suggestions.
 
 ## Daymark assistant
 
-Choose **Settings → AI features → Daymark assistant**, select a provider and model, turn it on, confirm the destination and save. This is independent of transaction suggestions and works without a background worker. The bottom-right chat button appears on profiles you own when the feature is available and the selected model is configured.
+Turn on **Daymark assistant** in **Admin → AI features**. This is independent of transaction suggestions and works without a background worker. The bottom-right chat button appears on profiles you own when the feature is available and the selected model is configured.
 
 Ask about spending, balances, goals, monthly budgets or investments. Each request can use up to three read-only lookups through Daymark’s MCP actions and shared readers. Daymark supplies the profile identity. No MCP token is needed. Search results for transactions cover up to 30 rows. For a monthly category limit, review the proposed change and use **Confirm and save budget** to apply it. The model cannot write records or place trades.
 
@@ -38,7 +40,7 @@ Add a [Brave Search API key with LLM Context access](https://api-dashboard.searc
 
 ## Configure through the environment
 
-Supply these optional variables to both the API and worker, for example in `backend/.env` for the bundled Compose stack. Saved Admin changes take precedence over the corresponding server-configured connection. Removing a saved override restores its server configuration when present. Environment settings make models available and leave profile tasks off until a profile owner enables them.
+Supply these optional variables to both the API and worker, for example in `backend/.env` for the bundled Compose stack. Saved Admin changes take precedence over the corresponding server-configured connection. Removing a saved override restores its server configuration when present. Configuring a provider does not turn on any features.
 
 | Variable | Use |
 | --- | --- |

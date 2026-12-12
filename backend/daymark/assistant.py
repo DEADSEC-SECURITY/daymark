@@ -15,7 +15,7 @@ from . import integration_reads as reads
 from .admin import bounded_json
 from .ai_categorization import ASSISTANT, effective_task
 from .ai_providers import ModelUnavailable, structured_output
-from .db import AITaskSetting, BudgetLimit, Category, now
+from .db import BudgetLimit, Category, now
 from .mcp_actions import McpAccess
 from .planning import MAX_BUDGET_AMOUNT, MONTH_PATTERN
 from .rate_limit import IntegrationRateLimit
@@ -156,10 +156,6 @@ async def read_tool(actions, db, profile_id, tool, args):
     return [pick(row, "name", "currency", "target", "deadline", "saved", "fundingGap") for row in data["result"]]
 
 
-def assistant_config(db, settings, profile_id):
-    return effective_task(db, settings, db.get(AITaskSetting, (profile_id, ASSISTANT)))
-
-
 def mount_assistant(app, Database, ReadUser, WriteUser, settings, actions):
     path = "/api/profiles/{profile_id}/ai/assistant"
     limit = IntegrationRateLimit()
@@ -167,7 +163,7 @@ def mount_assistant(app, Database, ReadUser, WriteUser, settings, actions):
     @app.get(path)
     def assistant_status(profile_id: str, db: Database, user: ReadUser):
         require_profile(db, user, profile_id, owner=True)
-        selected = assistant_config(db, settings, profile_id)
+        selected = effective_task(db, settings, ASSISTANT)
         if not selected:
             return None
         provider, model, policy = selected
@@ -188,9 +184,9 @@ def mount_assistant(app, Database, ReadUser, WriteUser, settings, actions):
             raise HTTPException(422, "Use at most 75 words in the web search.")
 
         def current():
-            selected = assistant_config(db, settings, profile_id)
+            selected = effective_task(db, settings, ASSISTANT)
             if not selected or selected[2] != body.policy:
-                raise HTTPException(409, "Assistant settings changed. Check Settings → AI features.")
+                raise HTTPException(409, "Assistant settings changed. Reload Daymark to use the current configuration.")
             return selected[:2]
 
         current()
@@ -203,7 +199,7 @@ def mount_assistant(app, Database, ReadUser, WriteUser, settings, actions):
 
         async def generate(schema, instruction, data):
             provider, model = current()
-            db.rollback()  # Release the DB connection during network I/O and recheck consent on each call.
+            db.rollback()  # Release the DB connection during network I/O and recheck the active model on each call.
             return await run_in_threadpool(structured_output, provider, model, schema, INSTRUCTION + instruction,
                                            data, ca_bundle=settings.ai_ca_bundle, max_tokens=1800)
 

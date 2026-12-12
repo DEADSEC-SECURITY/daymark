@@ -51,7 +51,7 @@ bootstrapApplication(Daymark, {
             { path: 'data', title: 'Data · Daymark settings', loadComponent: () => import('./app/data-settings') },
             { path: 'taxes', title: 'Taxes · Daymark settings', loadComponent: () => import('./app/tax-settings') },
             { path: 'notifications', title: 'Notifications · Daymark settings', loadComponent: () => import('./app/notification-settings') },
-            { path: 'ai', title: 'AI features · Daymark settings', loadComponent: () => import('./app/ai-settings') },
+            { path: 'ai', pathMatch: 'full', redirectTo: '/admin/ai-features' },
             { path: 'api', title: 'API · Daymark settings', data: {integration: 'api'}, loadComponent: () => import('./app/integration-settings') },
             { path: 'mcp', title: 'MCP · Daymark settings', data: {integration: 'mcp'}, loadComponent: () => import('./app/integration-settings') },
             { path: '', pathMatch: 'full', redirectTo: 'general' },

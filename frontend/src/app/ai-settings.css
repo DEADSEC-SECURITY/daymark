@@ -21,15 +21,15 @@
   gap: 8px 12px;
 }
 .ai-provider-test .workflow-field { flex: 1 1 12rem; min-width: 0; max-width: 24rem; }
-.ai-task { display: grid; gap: 16px; }
-.ai-task .settings-toggle { min-height: auto; padding: 0; border-top: 0; }
-.ai-task .settings-toggle > div { display: grid; gap: 4px; }
-.ai-consent { align-items: flex-start; }
-.ai-consent input { margin-block-start: 3px; }
-.ai-consent small { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .ai-manual summary { cursor: pointer; color: var(--muted); font-size: .88rem; }
 .ai-manual label { margin-top: 12px; }
-.ai-default-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
-.ai-default-row daymark-ai-model-select { flex: 1 1 18rem; }
-.ai-default-row .button { min-height: var(--field-height); }
-.ai-task daymark-ai-model-select { max-width: 38rem; }
+.admin-keys > .ai-task {
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 42%) auto;
+  align-items: center;
+  gap: 12px 20px;
+}
+.ai-task .key-text { overflow-wrap: anywhere; }
+@container (max-width: 660px) {
+  .admin-keys > .ai-task { grid-template-columns: minmax(0, 1fr) auto; }
+  .ai-task daymark-ai-model-select { grid-row: 2; grid-column: 1 / -1; }
+}
