@@ -22,7 +22,7 @@
 }
 .ai-provider-test .workflow-field { flex: 1 1 12rem; min-width: 0; max-width: 24rem; }
 .ai-task { display: grid; gap: 16px; }
-.ai-task .settings-toggle { padding: 0; }
+.ai-task .settings-toggle { min-height: auto; padding: 0; border-top: 0; }
 .ai-task .settings-toggle > div { display: grid; gap: 4px; }
 .ai-controls {
   display: grid;

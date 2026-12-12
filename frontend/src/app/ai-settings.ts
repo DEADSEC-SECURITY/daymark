@@ -14,6 +14,8 @@ interface TaskProvider {
 interface AiTask {
   id: string;
   label: string;
+  description: string;
+  available: boolean;
   enabled: boolean;
   active: boolean;
   model: string | null;
@@ -41,12 +43,14 @@ interface AiSelection {
       <header class="settings-row settings-toggle">
         <div>
           <h2 [id]="task().id + '-title'">{{ task().label }}</h2>
-          <p class="secondary">Suggest categories for uncategorized transactions in Review.</p>
+          <p class="secondary">{{ task().description }}</p>
         </div>
         <button daymarkSwitch [checked]="enabled()" [disabled]="saving() || (!available() && !task().enabled)"
           [attr.aria-labelledby]="task().id + '-title'" (click)="toggle()"></button>
       </header>
-      @if (task().error) {
+      @if (!task().available) {
+        <p class="status-note">An administrator has paused this feature for all profiles.</p>
+      } @else if (task().error) {
         <p class="form-error" role="status">{{ task().error }}</p>
       } @else if (task().enabled && !task().active) {
         <p class="status-note">This task is paused. Confirm an available connection to resume.</p>
@@ -91,7 +95,7 @@ class AiTaskCard {
   readonly providerId = signal('');
   readonly model = signal('');
   readonly consented = signal(false);
-  readonly available = computed(() => this.worker() && this.providers().length > 0);
+  readonly available = computed(() => this.task().available && this.worker() && this.providers().length > 0);
   readonly provider = computed(() => this.providers().find(item => item.id === this.providerId()));
 
   constructor() {
@@ -131,7 +135,7 @@ class AiTaskCard {
   selector: 'daymark-ai-settings',
   imports: [AiTaskCard],
   template: `
-    <div class="settings-stack settings-narrow">
+    <div class="settings-stack">
       @if (resource.error()) { <p class="form-error" role="alert">{{ resource.error() }}</p> }
       @if (resource.status()) { <p class="status-note" role="status">{{ resource.status() }}</p> }
       @if (resource.loading()) { <p class="secondary" role="status">Loading AI settings…</p> }

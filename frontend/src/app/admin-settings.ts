@@ -18,7 +18,7 @@ import { PageTitle } from './ui';
     @if (data.settings()) {
       <router-outlet />
     } @else if (data.error()) {
-      <section class="panel settings-card admin-card admin-page">
+      <section class="panel settings-card admin-card">
         <p class="form-error" role="alert">{{ data.error() }}</p>
         <div class="admin-actions"><button type="button" class="button" (click)="data.load()">Try again</button></div>
       </section>
@@ -31,7 +31,8 @@ export default class AdminSettingsPage {
   readonly data = inject(AdminData);
   readonly sections = [
     {path: 'api-keys', label: 'API keys'}, {path: 'bank-connections', label: 'Bank connections'},
-    {path: 'ai-providers', label: 'AI providers'}, {path: 'email', label: 'Email'}, {path: 'users', label: 'Users'},
+    {path: 'ai-providers', label: 'AI providers'}, {path: 'ai-features', label: 'AI features'},
+    {path: 'email', label: 'Email'}, {path: 'users', label: 'Users'},
   ];
 
   constructor() {

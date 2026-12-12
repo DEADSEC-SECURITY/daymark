@@ -8,13 +8,13 @@ from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from .admin import bounded_json
-from .ai_categorization import TASKS, effective_task
+from .ai_categorization import TASKS, effective_task, feature_available, feature_pause_key
 from .ai_providers import (
     MAX_MODELS, ModelUnavailable, compatible_origins, environment_providers, provider_for, providers_for,
     structured_output, validate_provider_key, validated_provider_values,
 )
-from .db import AIProvider, AITaskSetting, now
-from .market_credentials import cipher
+from .db import AIProvider, AITaskSetting, InstanceSecret, now
+from .market_credentials import cipher, save_instance_secret
 from .security import is_admin_session, lock_owned_profile, require_profile
 
 
@@ -40,6 +40,11 @@ class TaskInput(BaseModel):
     consent: str | None = Field(default=None, max_length=64)
 
 
+class FeatureInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    available: bool = Field(strict=True)
+
+
 async def parse_payload(request, cls):
     error = "Enter valid AI settings."
     payload = await bounded_json(request, 10_240, "The AI settings payload is too long.", error)
@@ -54,6 +59,11 @@ def provider_status(db, settings):
         "providers": [provider.public() for provider in providers_for(db, settings).values()],
         "compatibleOrigins": compatible_origins(settings),
     }
+
+
+def feature_status(db):
+    return {"features": [{"id": task, **metadata, "available": feature_available(db, task)}
+                         for task, metadata in TASKS.items()]}
 
 
 def save_provider(db, settings, body, provider_id=None):
@@ -89,13 +99,14 @@ def save_provider(db, settings, body, provider_id=None):
 def profile_status(db, settings, profile_id):
     providers = [provider for provider in providers_for(db, settings).values() if provider.available]
     tasks = []
-    for id_, label in TASKS.items():
+    for id_, metadata in TASKS.items():
         pref = db.get(AITaskSetting, (profile_id, id_))
+        available = feature_available(db, id_)
         tasks.append({
-            "id": id_, "label": label, "enabled": bool(pref and pref.enabled),
+            "id": id_, **metadata, "available": available, "enabled": bool(pref and pref.enabled),
             "active": bool(effective_task(db, settings, pref) and settings.broker_url),
             "providerId": pref.provider_id if pref else None, "model": pref.model if pref else None,
-            "error": pref.error if pref and pref.enabled else None,
+            "error": pref.error if available and pref and pref.enabled else None,
         })
     return {
         "workerConfigured": bool(settings.broker_url), "tasks": tasks,
@@ -107,11 +118,34 @@ def profile_status(db, settings, profile_id):
 
 def mount_ai_routes(app, Database, ReadUser, WriteUser, settings):
     admin_path = "/api/admin/ai/providers"
+    feature_path = "/api/admin/ai/features"
     profile_path = "/api/profiles/{profile_id}/ai"
 
     def require_admin(request, db, user):
         if not is_admin_session(request, db, user):
             raise HTTPException(403, "Sign in with a Daymark administrator account to continue.")
+
+    @app.get(feature_path)
+    def list_ai_features(request: Request, db: Database, user: ReadUser):
+        require_admin(request, db, user)
+        return feature_status(db)
+
+    @app.put(feature_path + "/{task}")
+    def set_ai_feature(task: str, body: FeatureInput, request: Request, db: Database, user: WriteUser):
+        require_admin(request, db, user)
+        if task not in TASKS:
+            raise HTTPException(404, "AI feature not found.")
+        key = feature_pause_key(task)
+        paused = db.get(InstanceSecret, key, with_for_update=True)
+        if body.available and paused:
+            db.delete(paused)
+        elif not body.available and not paused:
+            save_instance_secret(db, settings, key, "true")
+        try:
+            db.commit()
+        except IntegrityError:
+            raise HTTPException(409, "Feature availability changed. Reload and try again.") from None
+        return feature_status(db)
 
     @app.get(admin_path)
     def list_ai_providers(request: Request, db: Database, user: ReadUser):
@@ -173,6 +207,8 @@ def mount_ai_routes(app, Database, ReadUser, WriteUser, settings):
         provider = provider_for(db, settings, body.provider_id)
         valid = provider and body.model in provider.models
         if body.enabled:
+            if not feature_available(db, task):
+                raise HTTPException(409, "An administrator has paused this feature.")
             if not settings.broker_url:
                 raise HTTPException(409, "Configure the Daymark worker before enabling AI suggestions.")
             if not valid:

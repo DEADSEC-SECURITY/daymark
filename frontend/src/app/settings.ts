@@ -18,7 +18,7 @@ import GeneralSettings from './general-settings';
       <router-outlet />
     } @else {
       <!-- A shared profile has no sections to manage, so a viewer sees only their own choices. -->
-      <div class="settings-stack settings-narrow">
+      <div class="settings-stack">
         <p class="status-note">This profile is shared with you for viewing. Its owner manages categories, data, and notifications.</p>
         <daymark-general-settings />
       </div>
@@ -30,6 +30,6 @@ export default class Settings {
   readonly sections = [
     {path: 'general', label: 'General'}, {path: 'categories', label: 'Categories'}, {path: 'data', label: 'Data'},
     {path: 'taxes', label: 'Taxes'}, {path: 'notifications', label: 'Notifications'},
-    {path: 'ai', label: 'AI'}, {path: 'api', label: 'API'}, {path: 'mcp', label: 'MCP'},
+    {path: 'ai', label: 'AI features'}, {path: 'api', label: 'API'}, {path: 'mcp', label: 'MCP'},
   ];
 }

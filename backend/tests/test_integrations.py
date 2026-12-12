@@ -4758,6 +4758,7 @@ async def test_ai_provider_consent_and_review_suggestions(runtime, monkeypatch):
     owner = login(runtime, "ai-owner")
     stranger = login(runtime, "ai-stranger")
     api = "/api/admin/ai/providers"
+    features = "/api/admin/ai/features"
     profile = "/api/profiles/" + owner[2]
     key = "synthetic-compatible-test-key"
     with factory.begin() as db:
@@ -4809,6 +4810,8 @@ async def test_ai_provider_consent_and_review_suggestions(runtime, monkeypatch):
     async with api_client(create_app(settings, factory=factory), settings.origin) as client:
         use_identity(client, owner)
         assert (await client.get(api)).status_code == 403
+        assert (await client.get(features)).status_code == 403
+        assert (await client.put(features + "/" + TASK, headers=owner[1], json={"available": False})).status_code == 403
         assert (await client.get(profile + "/ai")).json()["tasks"][0]["enabled"] is False
         run_suggestions(factory, settings, categorize)
         assert not calls
@@ -4841,12 +4844,33 @@ async def test_ai_provider_consent_and_review_suggestions(runtime, monkeypatch):
         assert key not in repr(picker)
         consent = next(item["consent"] for item in picker["providers"] if item["id"] == provider["id"])
         assert (await client.put(task_path, headers=owner[1], json={**config, "consent": consent})).json()["tasks"][0]["active"]
+        availability_path = features + "/" + TASK
+        use_identity(client, admin)
+        assert (await client.get(features)).json()["features"][0]["available"] is True
+        assert (await client.put(availability_path, headers=admin[1], json={"available": False})).json()["features"][0]["available"] is False
+        use_identity(client, owner)
+        paused = (await client.get(profile + "/ai")).json()["tasks"][0]
+        assert paused["enabled"] and not paused["available"] and not paused["active"]
+        assert (await client.put(task_path, headers=owner[1], json={**config, "consent": consent})).status_code == 409
+        run_suggestions(factory, settings, categorize)
+        assert not calls
+        use_identity(client, admin)
+        assert (await client.put(availability_path, headers=admin[1], json={"available": True})).json()["features"][0]["available"] is True
+        use_identity(client, owner)
+        assert (await client.get(profile + "/ai")).json()["tasks"][0]["active"]
         run_suggestions(factory, settings, categorize)
         assert set(calls) == {"Example Pharmacy", "Stadshart Apotheek", "SEPA overboeking"}
         review = (await client.get(profile + "/review")).json()
         assert {id_: entry["categoryId"] for id_, entry in review["suggestions"].items()} == {
             first: categories["Pharmacy"], second: categories["Pharmacy"],
         }
+        use_identity(client, admin)
+        assert (await client.put(availability_path, headers=admin[1], json={"available": False})).status_code == 200
+        use_identity(client, owner)
+        assert not (await client.get(profile + "/review")).json()["suggestions"]
+        use_identity(client, admin)
+        assert (await client.put(availability_path, headers=admin[1], json={"available": True})).status_code == 200
+        use_identity(client, owner)
         assert next(row for row in review["rows"] if row["id"] == first)["categoryId"] is None
         answer = {"action": "accept", "category_id": categories["Pharmacy"], "remember": True}
         pharma_path = profile + "/review/" + first + "/suggestion"
