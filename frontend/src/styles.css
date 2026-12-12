@@ -288,7 +288,7 @@ daymark-transaction-notes { display: block; }
 
 .settings-panel { padding: 28px 29px; }
 .settings-panel > h2 { margin-bottom: 20px; }
-.settings-nav { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; padding: 5px; margin-bottom: var(--panel-gap); border: 1px solid var(--strong-line); border-radius: var(--control-radius); background: var(--panel); }
+.settings-nav { display: flex; flex-wrap: wrap; gap: 4px; inline-size: fit-content; max-inline-size: 100%; padding: 5px; margin-bottom: var(--panel-gap); border: 1px solid var(--strong-line); border-radius: var(--control-radius); background: var(--panel); }
 .settings-nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: 5px; color: var(--muted); font-size: .93rem; }
 .settings-nav a:hover { background: var(--control-hover); }
 .settings-nav a.active { border-color: var(--line); background: var(--teal-soft); color: var(--teal-dark); font-weight: 620; }
