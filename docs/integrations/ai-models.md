@@ -18,6 +18,18 @@ In **Admin → AI features**, an administrator can pause an individual feature f
 
 For uncategorized, posted transactions, the worker sends minimized statement text, credit or debit direction, and eligible category names to the selected connection. Details such as balances, transaction amounts, and attachments stay in Daymark. Ambiguous descriptions can remain uncategorized. In **Review**, use or dismiss each suggestion. **Remember this merchant** saves the accepted category as a merchant rule. Turning off the task stops queued work from making new requests and hides suggestions.
 
+## Daymark assistant
+
+Choose **Settings → AI features → Daymark assistant**, select a provider and model, turn it on, confirm the destination and save. This is independent of transaction suggestions and works without a background worker. The bottom-right chat button appears on profiles you own when the feature is available and the selected model is configured.
+
+Ask about spending, balances, goals, monthly budgets or investments. Each request can use up to three read-only lookups through Daymark’s MCP actions and shared readers. Daymark supplies the profile identity. No MCP token is needed. Search results for transactions cover up to 30 rows. For a monthly category limit, review the proposed change and use **Confirm and save budget** to apply it. The model cannot write records or place trades.
+
+Daymark sends your question, up to four previous exchanges and relevant financial results to the selected model. These may include merchant names, balances, spending and holdings. Check the provider’s retention policy before enabling it. The conversation stays in memory in this tab. Use **New chat** to clear it. Reloading or switching profiles also clears it.
+
+### Optional web search
+
+Add a [Brave Search API key with LLM Context access](https://api-dashboard.search.brave.com/documentation/services/llm-context) under **Admin → API keys → Brave Search** or configure the environment variable below. Select **Web search** for a message and enter the public search terms separately. Only that query goes to Brave. The model receives the query and excerpts, and Daymark displays the source links. Each message may use two model requests and one optional search. Provider charges may apply.
+
 ## Configure through the environment
 
 Supply these optional variables to both the API and worker, for example in `backend/.env` for the bundled Compose stack. Saved Admin changes take precedence over the corresponding server-configured connection. Removing a saved override restores its server configuration when present. Environment settings make models available and leave profile tasks off until a profile owner enables them.
@@ -28,4 +40,5 @@ Supply these optional variables to both the API and worker, for example in `back
 | `DAYMARK_AI_ANTHROPIC_API_KEY`, `DAYMARK_AI_ANTHROPIC_MODELS` | Default Claude connection and JSON array of model IDs. |
 | `DAYMARK_AI_COMPATIBLE_BASE_URL`, `DAYMARK_AI_COMPATIBLE_MODELS`, `DAYMARK_AI_COMPATIBLE_API_KEY` | Optional compatible connection. Its base URL also authorizes that origin. Set the key only if the server requires it. |
 | `DAYMARK_AI_COMPATIBLE_ORIGINS` | JSON array of authorized origins for compatible connections added from Admin. |
+| `DAYMARK_BRAVE_SEARCH_API_KEY` | Optional Brave Search key for assistant web searches. |
 | `DAYMARK_AI_CA_BUNDLE` | Optional PEM CA bundle path for model endpoints. |

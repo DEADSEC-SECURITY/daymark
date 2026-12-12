@@ -73,7 +73,13 @@ interface AiSelection {
         @if (enabled() && provider(); as destination) {
           <label class="check-line ai-consent">
             <input type="checkbox" [checked]="consented()" [disabled]="saving()" (change)="consented.set($any($event.target).checked)">
-            <span>Allow this task to send minimized transaction text and category names to <strong>{{ destination.name }}</strong>.
+            <span>
+              @if (task().id === 'assistant') {
+                Allow Daymark to send chat messages and relevant financial data, including balances, holdings and transactions,
+                to <strong>{{ destination.name }}</strong>. Web searches use a separate query you enter.
+              } @else {
+                Allow this task to send minimized transaction text and category names to <strong>{{ destination.name }}</strong>.
+              }
               <small>{{ destination.endpoint }}</small></span>
           </label>
         }
@@ -95,7 +101,7 @@ class AiTaskCard {
   readonly providerId = signal('');
   readonly model = signal('');
   readonly consented = signal(false);
-  readonly available = computed(() => this.task().available && this.worker() && this.providers().length > 0);
+  readonly available = computed(() => this.task().available && (this.task().id === 'assistant' || this.worker()) && this.providers().length > 0);
   readonly provider = computed(() => this.providers().find(item => item.id === this.providerId()));
 
   constructor() {

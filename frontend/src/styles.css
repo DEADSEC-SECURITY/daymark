@@ -99,6 +99,7 @@ small { font-size: .85em; color: var(--muted); }
 
 /* Page layouts query this container, so they respond to the content area whether the sidebar is open or collapsed. */
 .workspace { width: 100%; min-width: 0; padding: clamp(24px, 2.5vw, 38px) var(--page-gutter) max(36px, var(--page-gutter)); container: workspace / inline-size; }
+.shell:has(daymark-assistant) .workspace { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .page-title { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; margin: 0 0 var(--panel-gap); }
 .page-title .secondary { margin-top: 6px; font-size: clamp(.92rem, 1.3vw, 1.16rem); }
 .panel { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }

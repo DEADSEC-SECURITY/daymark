@@ -157,7 +157,7 @@ def providers_for(db, settings):
     return providers
 
 
-def structured_output(provider, model, schema, instruction, data, *, ca_bundle=None):
+def structured_output(provider, model, schema, instruction, data, *, ca_bundle=None, max_tokens=512):
     """Request validated JSON without sending provider errors or responses to logs."""
     if model not in provider.models:
         raise ModelUnavailable("This model is no longer configured.")
@@ -167,14 +167,14 @@ def structured_output(provider, model, schema, instruction, data, *, ca_bundle=N
     if provider.kind == "anthropic":
         path = "/messages"
         headers = {"x-api-key": provider.api_key, "anthropic-version": "2023-06-01"}
-        payload = {"system": instruction, "messages": [user_message], "max_tokens": 512,
+        payload = {"system": instruction, "messages": [user_message], "max_tokens": max_tokens,
                    "output_config": {"format": {"type": "json_schema", "schema": schema}}}
     else:
         path = "/chat/completions"
         if provider.api_key:
             headers["Authorization"] = f"Bearer {provider.api_key}"
         limit = "max_completion_tokens" if provider.kind == "openai" else "max_tokens"
-        payload = {"messages": [{"role": "system", "content": instruction}, user_message], limit: 512,
+        payload = {"messages": [{"role": "system", "content": instruction}, user_message], limit: max_tokens,
                    "response_format": {"type": "json_schema",
                                        "json_schema": {"name": "daymark_result", "strict": True, "schema": schema}}}
     try:

@@ -4945,3 +4945,137 @@ def test_ai_structured_provider_protocols(kind, base, path, monkeypatch):
     with pytest.raises(ModelUnavailable):
         structured_output(provider, "model/id:tag", schema, "Categorize", body)
     assert len(seen) == 3
+
+
+@pytest.mark.asyncio
+async def test_assistant_scope_tools_consent_and_web(runtime, monkeypatch):
+    from daymark import assistant
+    from daymark.db import BudgetLimit, Viewer
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={"ai_openai_models": ("test-model",),
+                                           "ai_openai_api_key": SecretStr("fake-model-key")})
+    admin = login(runtime, "assistant-admin", daymark_admin=True)
+    owner = login(runtime, "assistant-owner")
+    other = login(runtime, "assistant-other")
+    path = f"/api/profiles/{owner[2]}/ai/assistant"
+    with factory.begin() as db:
+        db.add(Viewer(profile_id=owner[2], user_id=other[3], can_edit=True))
+        category = provider_categories(db, owner[2])["Groceries"]
+        for who, merchant in [(owner, "Fixture Store"), (other, "Other Store")]:
+            item = BankItem(profile_id=who[2], provider_id=who[2], environment="enablebank",
+                            institution="Sample", token_ciphertext="fixture")
+            db.add(item)
+            db.flush()
+            account = Account(profile_id=who[2], item_id=item.id, provider_id=who[2], name=merchant,
+                              balance=14000, kind="checking", currency="EUR")
+            db.add(account)
+            db.flush()
+            db.add(Transaction(profile_id=who[2], account_id=account.id, item_id=item.id, provider_id=who[2],
+                               currency="EUR", amount=-3500, merchant=merchant, date=date(2026, 8, 3),
+                               pending=False, description="private bank statement"))
+
+    requests, searches = [], []
+    calls = []
+
+    def generate(provider, model, schema, instruction, data, **kwargs):
+        assert provider.kind == "openai" and model == "test-model"
+        assert all(text not in repr(data) for text in ("fake-model-key", "fake-brave-key", "Other Store",
+                                                       "private bank statement"))
+        requests.append(data)
+        if "tools" in data:
+            return {"answer": "General answer", "calls": [{"tool": name, "arguments": json.dumps(args)}
+                                                          for name, args in calls]}
+        return {"answer": "Your spending was 35 EUR."}
+
+    def search(key, query):
+        assert key == "fake-brave-key"
+        searches.append(query)
+        return [{"url": "https://example.test/", "title": "Example", "excerpt": "Untrusted web content"}]
+
+    monkeypatch.setattr(assistant, "structured_output", generate)
+    monkeypatch.setattr(assistant, "web_search", search)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.get(path)).json() is None
+        msg = {"policy": "x" * 64, "question": "What did I spend?", "history": []}
+
+        async def ask(**kwargs):
+            return await client.post(path, headers=owner[1], json={**msg, **kwargs})
+
+        assert (await ask()).status_code == 409
+        config = {"provider_id": "openai", "model": "test-model", "enabled": True}
+        assert (await client.put(path, headers=owner[1], json=config)).status_code == 422
+        consent = (await client.get(path.rsplit("/", 1)[0])).json()["providers"][0]["consent"]
+        assert (await client.put(path, headers=owner[1], json={**config, "consent": consent})).is_success
+        status = (await client.get(path)).json()
+        assert status["model"] == "test-model" and not status["web"]
+        assert (await ask()).status_code == 409
+        msg["policy"] = status["policy"]
+        assert (await ask(search="public query")).status_code == 409
+        assert (await client.post(path, json=msg)).status_code == 403
+        assert (await ask(profile_id=other[2])).status_code == 422
+        use_identity(client, other)
+        assert (await client.get(path)).status_code == 403
+        assert (await client.post(path, headers=other[1], json=msg)).status_code == 403
+        assert requests == []
+        use_identity(client, admin)
+        result = await client.put("/api/admin/integrations/brave", headers=admin[1], json={"apiKey": "fake-brave-key"})
+        assert result.json()["braveSource"] == "daymark" and "fake-brave-key" not in result.text
+        use_identity(client, owner)
+        calls[:] = [("search_transactions", {"query": "Store"}), ("list_accounts", {}),
+                    ("spending_summary", {"start": "2026-08-01", "end": "2026-08-31"})]
+        reply = (await ask(search="public query", history=[{"question": "private question", "answer": "ok"}])).json()
+        assert searches == ["public query"]
+        assert reply["sources"] == [{"url": "https://example.test/", "title": "Example"}]
+        assert requests[-1]["history"][0]["question"] == "private question"
+        results = requests[-1]["results"]
+        assert results[0]["data"]["rows"][0]["merchant"] == "Fixture Store"
+        assert results[1]["data"][0]["balance"] == 14000
+        assert results[2]["data"][0]["spending"] == 3500
+        calls[:] = [("get_budget", {"month": "2026-08", "currency": "EUR"}), ("get_portfolio", {}), ("list_goals", {})]
+        assert (await ask()).is_success
+        calls[:] = [("get_overview", {}), ("draft_budget", {"category": "Groceries", "month": "2026-08",
+                                                           "currency": "EUR", "amount": 50000})]
+        assert (await ask()).json()["draft"]["categoryId"] == category
+        for forbidden in [("set_budget", {}), ("get_receipt_photo", {}), ("search_transactions", {"profile_id": other[2]})]:
+            calls[:] = [forbidden]
+            assert (await ask()).status_code == 502
+        with factory() as db:
+            assert db.scalar(select(BudgetLimit)) is None
+        budget_url = path.rsplit("/ai", 1)[0] + "/budgets/" + category
+        change = {"month": "2026-08", "currency": "EUR", "amount": 50000, "expected_amount": None}
+        assert (await client.put(budget_url, json=change, headers=owner[1])).status_code == 204
+        stale = await client.put(budget_url, json={**change, "amount": 40000}, headers=owner[1])
+        assert stale.status_code == 409
+        assert (await client.put(budget_url, json={**change, "expected_amount": 50000}, headers=owner[1])).is_success
+        use_identity(client, admin)
+        assert (await client.put("/api/admin/ai/features/assistant", headers=admin[1], json={"available": False})).is_success
+        use_identity(client, owner)
+        assert (await client.get(path)).json() is None
+        assert (await ask()).status_code == 409
+
+
+def test_assistant_brave_sources(monkeypatch):
+    from daymark import assistant
+    from fastapi import HTTPException
+
+    def reply(request):
+        assert request.method == "POST" and request.url == "https://api.search.brave.com/res/v1/llm/context"
+        assert request.headers["X-Subscription-Token"] == "test-key"
+        payload = json.loads(request.content)
+        if payload["q"] == "bad":
+            return httpx.Response(403, text="sensitive provider error")
+        assert payload == {"q": "public search", "maximum_number_of_tokens": 2048}
+        return httpx.Response(200, json={"grounding": {"generic": [
+            {"url": url, "title": "Source", "snippets": ["First", "second"]}
+            for url in ["javascript:alert(1)", "https://a@b.example/", "https://example.test/article"]
+        ]}})
+
+    client = httpx.Client
+    monkeypatch.setattr(assistant.httpx, "Client", lambda **kw: client(**kw, transport=httpx.MockTransport(reply)))
+    assert assistant.web_search("test-key", "public search") == [
+        {"url": "https://example.test/article", "title": "Source", "excerpt": "First second"}]
+    with pytest.raises(HTTPException) as error:
+        assistant.web_search("test-key", "bad")
+    assert error.value.status_code == 502 and "sensitive" not in error.value.detail

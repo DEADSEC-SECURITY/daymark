@@ -258,6 +258,20 @@ export default class AdminKeysPage {
         },
       },
       {
+        id: 'brave', name: 'Brave Search', use: 'Assistant web search', icon: 'globe',
+        about: 'Looks up public sources when you add a search query to a chat message.',
+        source: settings?.integrations?.braveSource ?? null,
+        env: ['DAYMARK_BRAVE_SEARCH_API_KEY'],
+        missing: 'The assistant can still use Daymark data without web search.',
+        manage: {
+          endpoint: '/api/admin/integrations/brave',
+          saveHint: 'Use a Brave Search API key with LLM Context access.',
+          signupUrl: 'https://api-dashboard.search.brave.com/', signupLabel: 'Get a key',
+          saved: 'Brave Search key saved.', canReset: settings?.integrations?.braveSource === 'daymark',
+          resetField: 'useServerSettings',
+        },
+      },
+      {
         id: 'brevo', name: 'Brevo', use: 'Email fallback', icon: 'mail',
         about: 'Sends Daymark email when no SMTP server is configured.',
         source: brevo?.keySource ?? null,

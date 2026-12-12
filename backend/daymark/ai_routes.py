@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from .admin import bounded_json
-from .ai_categorization import TASKS, effective_task, feature_available, feature_pause_key
+from .ai_categorization import TASK, TASKS, effective_task, feature_available, feature_pause_key
 from .ai_providers import (
     MAX_MODELS, ModelUnavailable, compatible_origins, environment_providers, provider_for, providers_for,
     structured_output, validate_provider_key, validated_provider_values,
@@ -104,7 +104,7 @@ def profile_status(db, settings, profile_id):
         available = feature_available(db, id_)
         tasks.append({
             "id": id_, **metadata, "available": available, "enabled": bool(pref and pref.enabled),
-            "active": bool(effective_task(db, settings, pref) and settings.broker_url),
+            "active": bool(effective_task(db, settings, pref) and (id_ != TASK or settings.broker_url)),
             "providerId": pref.provider_id if pref else None, "model": pref.model if pref else None,
             "error": pref.error if available and pref and pref.enabled else None,
         })
@@ -209,12 +209,12 @@ def mount_ai_routes(app, Database, ReadUser, WriteUser, settings):
         if body.enabled:
             if not feature_available(db, task):
                 raise HTTPException(409, "An administrator has paused this feature.")
-            if not settings.broker_url:
+            if task == TASK and not settings.broker_url:
                 raise HTTPException(409, "Configure the Daymark worker before enabling AI suggestions.")
             if not valid:
                 raise HTTPException(422, "Choose an available provider and model.")
             if body.consent != provider.consent:
-                raise HTTPException(422, "Confirm where this task sends transaction text.")
+                raise HTTPException(422, "Confirm where this task sends your data.")
         if not pref:
             pref = AITaskSetting(profile_id=profile_id, task=task)
             db.add(pref)

@@ -27,6 +27,7 @@ class BudgetPeriod(BaseModel):
 
 
 class BudgetInput(BudgetPeriod):
+    expected_amount: int | None = None
     amount: int = Field(ge=-MAX_BUDGET_AMOUNT, le=MAX_BUDGET_AMOUNT)
 
 
@@ -116,6 +117,8 @@ def mount_planning_routes(app, Database, ReadUser, WriteUser):
         first = month_start(body.month)
         fields = (profile_id, category_id, first, body.currency)
         previous = db.get(BudgetLimit, fields)
+        if "expected_amount" in body.model_fields_set and body.expected_amount != (previous.amount if previous else None):
+            raise HTTPException(409, "This budget changed. Check the current limit and request a new draft.")
         if body.amount:
             kind = find_category(db, profile_id, category_id, assignable=True).kind
             if kind not in {"expense", "income"}:

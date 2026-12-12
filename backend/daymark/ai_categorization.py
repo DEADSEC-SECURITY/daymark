@@ -12,8 +12,11 @@ from .ai_providers import ModelUnavailable, provider_for
 from .db import AICategoryAssessment, AITaskSetting, Category, InstanceSecret, Profile, Transaction, now
 
 TASK = "transaction-categorization"
+ASSISTANT = "assistant"
 TASKS = {TASK: {"label": "Transaction suggestions",
-                "description": "Suggest categories for uncategorized transactions in Review."}}
+                "description": "Suggest categories for uncategorized transactions in Review."},
+         ASSISTANT: {"label": "Daymark assistant",
+                     "description": "Chat about your finances and investments from any page."}}
 POLICY_VERSION = "1"
 PROFILE_BATCH = 4
 TRANSACTION_BATCH = 3

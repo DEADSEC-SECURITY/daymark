@@ -188,6 +188,7 @@ export default class Planning {
     });
     effect(() => {
       this.key();
+      this.store.budgetRevision();
       this.editor.set(null);
       this.rolloverEditor.set(null);
       this.flexEditor.set(null);

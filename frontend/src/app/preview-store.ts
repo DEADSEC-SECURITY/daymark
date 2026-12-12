@@ -25,6 +25,7 @@ export class PreviewStore {
     const display = this.currencyDisplay();
     return display?.enabled ? display.currency : null;
   });
+  readonly budgetRevision = signal(0);
   readonly changingCurrency = signal(false);
   readonly currencyError = signal('');
   readonly person = computed(() => this.api.session()?.user ?? {id: 'tony', name: 'Tony'});

@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     push_private_key: SecretStr | None = None
     push_contact_email: str | None = None
     finnhub_api_key: SecretStr | None = None
+    brave_search_api_key: SecretStr | None = None
     ai_openai_api_key: SecretStr | None = None
     ai_openai_models: tuple[str, ...] = ()
     ai_anthropic_api_key: SecretStr | None = None

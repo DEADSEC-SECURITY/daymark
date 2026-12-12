@@ -1,0 +1,86 @@
+<button class="launcher" type="button" aria-label="Open Daymark assistant" aria-haspopup="dialog" (click)="open()">
+  <svg lucideIcon="chat" [size]="25"></svg>
+</button>
+<dialog #dialog closedby="any" aria-labelledby="assistant-title">
+  <header>
+    <span class="mark"><svg lucideIcon="sparkles"></svg></span>
+    <div class="identity">
+      <h2 id="assistant-title">Daymark assistant</h2>
+      <small>{{ config().provider }} · {{ config().model }}</small>
+    </div>
+    @if (turns().length) {
+      <button type="button" class="icon-button" title="New chat" aria-label="New chat"
+        [disabled]="!!pending() || saving()" (click)="clear()"><svg lucideIcon="plus"></svg></button>
+    }
+    <button type="button" class="icon-button" aria-label="Close assistant" (click)="dialog.close()"><svg lucideIcon="x"></svg></button>
+  </header>
+  <div #thread class="thread" role="log" aria-label="Conversation">
+    @if (!turns().length && !pending()) {
+      <div class="welcome">
+        <small>{{ store.profile().name }}</small>
+        <h3>What would you like to know?</h3>
+        @for (example of examples; track example.text) {
+          <button type="button" class="suggestion" (click)="message.set(example.text); composer.focus()">
+            <svg [lucideIcon]="example.icon" [size]="18"></svg>{{ example.text }}<svg lucideIcon="arrow-right" [size]="16"></svg>
+          </button>
+        }
+      </div>
+    }
+    @for (turn of turns(); track $index; let last = $last) {
+      <article>
+        <p class="question">{{ turn.question }}</p>
+        @if (turn.search) { <small class="query">Searched for “{{ turn.search }}”</small> }
+        @if (turn.tools.length) { <small class="tools"><svg lucideIcon="accounts" [size]="14"></svg>{{ tools(turn) }}</small> }
+        <p class="answer">{{ turn.answer }}</p>
+        @for (source of turn.sources; track $index) {
+          <a [href]="source.url" target="_blank" rel="noopener noreferrer">[{{ $index + 1 }}] {{ source.title }}</a>
+        }
+        @if (turn.draft; as draft) {
+          <div class="draft">
+            <small>{{ draft.month }} · {{ draft.category }}</small>
+            <strong>{{ money(draft.amount, false, draft.currency) }}</strong>
+            @if (turn.saved) {
+              <span>Budget saved</span>
+            } @else if (last) {
+              @if (draft.previous !== null) { <small>Replaces {{ money(draft.previous, false, draft.currency) }}</small> }
+              <button class="button primary" type="button" [disabled]="saving() || !!pending()" (click)="save(draft)">
+                {{ saving() ? 'Saving…' : 'Confirm and save budget' }}
+              </button>
+            } @else { <small>Draft expired</small> }
+          </div>
+        }
+      </article>
+    }
+    @if (pending()) {
+      <p class="question">{{ pending() }}</p>
+      <p class="working" role="status"><svg lucideIcon="sparkles" [size]="16"></svg> Working on your answer…</p>
+    }
+  </div>
+  <footer>
+    @if (error()) { <p role="alert" class="form-error">{{ error() }}</p> }
+    @if (useWeb()) {
+      @if (config().web) {
+        <label>Search Brave for
+          <input type="search" maxlength="600" [value]="search()" [disabled]="!!pending()"
+            (input)="search.set($any($event.target).value)" placeholder="Public search terms only">
+          <small>Only this query goes to Brave Search.</small>
+        </label>
+      } @else {
+        <p class="status-note">Add a Brave Search key in Admin → API keys to search the web.</p>
+      }
+    }
+    <div class="compose">
+      <textarea #composer rows="2" maxlength="2000" placeholder="Ask about your finances…" aria-label="Message"
+        [value]="message()" [readOnly]="!!pending()" (input)="message.set(composer.value)" (keydown)="onKey($event)"></textarea>
+      <div class="actions">
+        <button class="web" type="button" [attr.aria-pressed]="useWeb()" [disabled]="!!pending()"
+          (click)="useWeb.set(!useWeb()); error.set('')"><svg lucideIcon="globe" [size]="16"></svg> Web search</button>
+        <button class="send" type="button" aria-label="Send message" (click)="send()"
+          [disabled]="!!pending() || saving() || !message().trim() || (config().web && useWeb() && !search().trim())">
+          <svg lucideIcon="arrow-up" [size]="20"></svg>
+        </button>
+      </div>
+    </div>
+    <small>Check important figures. Chat clears on reload.</small>
+  </footer>
+</dialog>
