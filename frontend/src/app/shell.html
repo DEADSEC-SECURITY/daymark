@@ -51,6 +51,11 @@
     @if (store.liveError()) { <p class="form-error" role="alert">{{ store.liveError() }}</p> }
     <router-outlet />
   </main>
+  @defer (when assistant()) {
+    @if (assistant(); as config) {
+      <daymark-assistant [config]="config" [inert]="drawerOpen()" />
+    }
+  }
   @defer (when showConnection(); prefetch on idle) {
     @if (showConnection()) {
       <daymark-connection-dialog [reconnect]="reconnectTarget()" [initialProvider]="connectionProvider()" (closed)="showConnection.set(false)" (added)="accountAdded($event)" />

@@ -29,6 +29,7 @@ export interface Snapshot extends ProfileEntry {
 @Injectable({ providedIn: 'root' })
 export class LiveApi {
   readonly enabled = liveMode;
+  readonly assistantRevision = signal(0);
   readonly session = signal<Session | null>(null);
   readonly unavailable = signal(false);
   readonly online = signal(navigator.onLine);
@@ -76,6 +77,11 @@ export class LiveApi {
     if (!response.ok) {
       const data = await response.json().catch(() => null);
       throw new Error(typeof data?.detail === 'string' ? data.detail : 'Daymark could not complete the request.');
+    }
+    if ((method === 'PUT' && (url.endsWith('/ai/assistant') || url === '/api/admin/ai/features/assistant' ||
+        url === '/api/admin/ai/default-model' || url === '/api/admin/integrations/brave')) ||
+        (method !== 'GET' && url.startsWith('/api/admin/ai/providers') && !url.endsWith('/test'))) {
+      this.assistantRevision.update(value => value + 1);
     }
     if (response.status === 204) return undefined as T;
     return response.json();

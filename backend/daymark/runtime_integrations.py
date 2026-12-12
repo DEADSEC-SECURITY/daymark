@@ -36,6 +36,7 @@ def asset_price_keys(db, settings):
 
 def integration_status(db, settings):
     return {
+        "braveSource": value_source(db, settings, "brave_search_api_key"),
         "assetPrices": {provider: value_source(db, settings, field) for provider, field in ASSET_KEY_FIELDS.items()},
         "plaid": {"environment": settings.plaid_environment,
                   "clientIdSource": value_source(db, settings, "plaid_client_id"),

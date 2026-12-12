@@ -36,7 +36,8 @@ async def bounded_json(request, limit, too_long, invalid):
         raise HTTPException(422, invalid) from None
 
 
-PROVIDER_FIELDS = {"plaid": dict(zip(("clientId", "secret"), PLAID_FIELDS)),
+PROVIDER_FIELDS = {"brave": {"apiKey": "brave_search_api_key"},
+                   "plaid": dict(zip(("clientId", "secret"), PLAID_FIELDS)),
                    "email": dict(zip(("apiKey", "senderEmail"), BREVO_FIELDS)),
                    **{provider: {"apiKey": field} for provider, field in ASSET_KEY_FIELDS.items()}}
 

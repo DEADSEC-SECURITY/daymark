@@ -1,5 +1,6 @@
 import { Component, ElementRef, HostListener, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Assistant, type AssistantConfig } from './assistant';
 import { Icon } from './icon';
 import { ConnectionDialog, type ConnectionResult } from './connection-dialog';
 import type { BankStatus } from './live-api';
@@ -10,7 +11,7 @@ import { viewportMatches } from './viewport';
 
 @Component({
   selector: 'daymark-shell',
-  imports: [Brand, RouterLink, RouterLinkActive, RouterOutlet, Icon, ConnectionDialog, ProfileSwitcher],
+  imports: [Assistant, Brand, RouterLink, RouterLinkActive, RouterOutlet, Icon, ConnectionDialog, ProfileSwitcher],
   templateUrl: './shell.html',
 })
 export class Shell {
@@ -19,6 +20,7 @@ export class Shell {
   private readonly injector = inject(Injector);
   private readonly drawerToggle = viewChild<ElementRef<HTMLButtonElement>>('drawerToggle');
   private drawerOpener: HTMLElement | null = null;
+  readonly assistant = signal<AssistantConfig | null>(null);
   readonly compact = viewportMatches('(max-width: 1080px)');
   readonly desktopCollapsed = signal(false);
   readonly mobileOpen = signal(false);
@@ -49,6 +51,17 @@ export class Shell {
     : this.store.isOwner() || !['/review', '/taxes', '/debts', '/warranties'].includes(item.route)));
 
   constructor() {
+    effect(onCleanup => {
+      const profile = this.store.activeId();
+      this.store.api.assistantRevision();
+      this.assistant.set(null);
+      if (!this.store.live || !profile || !this.store.isOwner() || !this.store.api.online()) return;
+      let stale = false;
+      onCleanup(() => { stale = true; });
+      void this.store.api.profile<AssistantConfig | null>(profile, 'GET', '/ai/assistant')
+        .then(config => { if (!stale) this.assistant.set(config); })
+        .catch(() => { /* The assistant is optional. Keep the rest of Daymark available. */ });
+    });
     effect(() => {
       if (!this.compact()) this.mobileOpen.set(false);
     });

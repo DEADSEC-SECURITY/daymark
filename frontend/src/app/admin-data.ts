@@ -35,6 +35,7 @@ export interface AdminSettings {
   email: AdminEmail;
   vehicles: AdminVehicles;
   integrations: {
+    braveSource?: KeySource;
     assetPrices?: Record<string, KeySource>;
     plaid: { environment: string; clientIdSource: KeySource; secretSource: KeySource };
     email: { keySource: KeySource; senderEmail: string | null; senderSource: KeySource };

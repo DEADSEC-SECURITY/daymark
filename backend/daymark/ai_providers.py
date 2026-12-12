@@ -14,13 +14,14 @@ import httpx
 from sqlalchemy import select
 
 from .db import AIProvider
-from .market_credentials import cipher
+from .market_credentials import cipher, read_instance_secret
 from .runtime_integrations import server_value
 
 
 CLOUD_URLS = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com/v1"}
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/@+\-]{0,159}")
-MAX_MODELS = 24
+MAX_MODELS = 1024
+DEFAULT_MODEL = "ai_default_model"
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -66,18 +67,22 @@ def compatible_origins(settings):
     return sorted(origins)
 
 
-def validated_provider_values(kind, base_url, models, settings):
-    model_ids = tuple(dict.fromkeys(models))
-    if not model_ids or len(model_ids) > MAX_MODELS or any(not MODEL_ID.fullmatch(model) for model in model_ids):
-        raise ValueError("Enter 1 to 24 valid model IDs.")
+def validated_endpoint(kind, base_url, settings):
     if kind in CLOUD_URLS:
-        return CLOUD_URLS[kind], model_ids
+        return CLOUD_URLS[kind]
     if kind != "compatible":
         raise ValueError("Choose a supported AI provider.")
     origin, base = endpoint(base_url)
     if origin not in compatible_origins(settings):
         raise ValueError("Add this endpoint origin to DAYMARK_AI_COMPATIBLE_ORIGINS on the server.")
-    return base, model_ids
+    return base
+
+
+def validated_provider_values(kind, base_url, models, settings):
+    model_ids = tuple(dict.fromkeys(models))
+    if not model_ids or len(model_ids) > MAX_MODELS or any(not MODEL_ID.fullmatch(model) for model in model_ids):
+        raise ValueError(f"Enter 1 to {MAX_MODELS} valid model IDs.")
+    return validated_endpoint(kind, base_url, settings), model_ids
 
 
 def validate_provider_key(kind, base_url, api_key):
@@ -157,33 +162,103 @@ def providers_for(db, settings):
     return providers
 
 
-def structured_output(provider, model, schema, instruction, data, *, ca_bundle=None):
+def default_model(db, settings):
+    try:
+        saved = read_instance_secret(db, settings, DEFAULT_MODEL)
+    except InvalidToken:
+        return None
+    if not saved:
+        return None
+    selection = json.loads(saved)
+    provider = provider_for(db, settings, selection["providerId"])
+    if provider and selection["model"] in provider.models and selection["consent"] == provider.consent:
+        return provider, selection["model"]
+    return None
+
+
+def provider_headers(kind, key):
+    if kind == "anthropic":
+        return {"x-api-key": key, "anthropic-version": "2023-06-01"}
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+def provider_client(ca_bundle):
+    context = ssl.create_default_context()
+    if ca_bundle:
+        context.load_verify_locations(cafile=ca_bundle)
+    return httpx.Client(timeout=httpx.Timeout(20, connect=5), follow_redirects=False, trust_env=False, verify=context)
+
+
+def discover_models(kind, base, key, ca_bundle):
+    """Read the provider catalog only after validating the destination and credential."""
+    found = set()
+    params = {"limit": 100} if kind == "anthropic" else {}
+    deadline = monotonic() + 25
+    try:
+        with provider_client(ca_bundle) as client:
+            for _ in range(12):
+                with client.stream("GET", base + "/models", headers=provider_headers(kind, key), params=params) as response:
+                    if response.status_code in {401, 403}:
+                        raise ModelUnavailable("Check the API key and its permission to list models.")
+                    if response.status_code == 429:
+                        raise ModelUnavailable("The provider is rate limiting requests. Try again later.")
+                    response.raise_for_status()
+                    raw = bytearray()
+                    for chunk in response.iter_bytes():
+                        if len(raw) + len(chunk) > 2_000_000 or monotonic() > deadline:
+                            raise ValueError()
+                        raw.extend(chunk)
+                page = json.loads(raw)
+                for item in page["data"]:
+                    model = item.get("id")
+                    if not isinstance(model, str) or not MODEL_ID.fullmatch(model) or (key and len(key) >= 8 and key in model):
+                        continue
+                    if kind == "openai" and re.search(
+                        r"(^|[-:])(embedding|moderation|tts|whisper|dall-e|image|transcribe|realtime|audio|sora)(-|$)", model
+                    ):
+                        continue
+                    if kind == "anthropic":
+                        capabilities = item.get("capabilities") or {}
+                        if (capabilities.get("structured_outputs") or {}).get("supported") is False:
+                            continue
+                    found.add(model)
+                if not page.get("has_more"):
+                    break
+                cursor = page["last_id"]
+                if kind != "anthropic" or not MODEL_ID.fullmatch(cursor) or cursor == params.get("after_id"):
+                    raise ValueError()
+                params["after_id"] = cursor
+            else:
+                raise ValueError()
+    except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise ModelUnavailable("Could not load models. Check the provider endpoint or enter model IDs manually.") from None
+    if not found:
+        raise ModelUnavailable("No usable models returned. Check your access or enter model IDs manually.")
+    if len(found) > MAX_MODELS:
+        raise ModelUnavailable("The provider returned too many models. Enter a shorter list manually.")
+    return tuple(sorted(found, key=str.casefold))
+
+
+def structured_output(provider, model, schema, instruction, data, *, ca_bundle=None, max_tokens=512):
     """Request validated JSON without sending provider errors or responses to logs."""
     if model not in provider.models:
         raise ModelUnavailable("This model is no longer configured.")
     content = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     user_message = {"role": "user", "content": content}
-    headers = {}
+    headers = provider_headers(provider.kind, provider.api_key)
     if provider.kind == "anthropic":
         path = "/messages"
-        headers = {"x-api-key": provider.api_key, "anthropic-version": "2023-06-01"}
-        payload = {"system": instruction, "messages": [user_message], "max_tokens": 512,
+        payload = {"system": instruction, "messages": [user_message], "max_tokens": max_tokens,
                    "output_config": {"format": {"type": "json_schema", "schema": schema}}}
     else:
         path = "/chat/completions"
-        if provider.api_key:
-            headers["Authorization"] = f"Bearer {provider.api_key}"
         limit = "max_completion_tokens" if provider.kind == "openai" else "max_tokens"
-        payload = {"messages": [{"role": "system", "content": instruction}, user_message], limit: 512,
+        payload = {"messages": [{"role": "system", "content": instruction}, user_message], limit: max_tokens,
                    "response_format": {"type": "json_schema",
                                        "json_schema": {"name": "daymark_result", "strict": True, "schema": schema}}}
     try:
         deadline = monotonic() + 25
-        context = ssl.create_default_context()
-        if ca_bundle:
-            context.load_verify_locations(cafile=ca_bundle)
-        with httpx.Client(timeout=httpx.Timeout(20, connect=5), follow_redirects=False, trust_env=False,
-                          verify=context) as client, client.stream(
+        with provider_client(ca_bundle) as client, client.stream(
             "POST", provider.base_url + path, headers=headers, json={"model": model, **payload},
         ) as response:
             if response.status_code == 429:

@@ -1,5 +1,5 @@
 import {
-  LucideArrowLeftRight, LucideArrowRight, LucideBookOpen, LucideBriefcaseBusiness,
+  LucideArrowUp, LucideGlobe, LucideMessageCircle, LucideSparkles, LucideArrowLeftRight, LucideArrowRight, LucideBookOpen, LucideBriefcaseBusiness,
   LucideBusFront, LucideCalendarDays, LucideCamera, LucideCar, LucideCheck, LucideInbox, LucideLandmark, LucideTarget, LucideChartColumn, LucideChartNoAxesCombined, LucideChevronDown, LucideChevronLeft, LucideChevronRight, LucideChevronsLeft, LucideChevronsRight, LucideCoffee,
   LucideCopy, LucideCreditCard, LucideFileText, LucideFlag, LucideHandCoins, LucideHouse, LucideLayers2, LucideListFilter, LucideLockKeyhole, LucideMail, LucideMenu, LucideMove, LucidePackage, LucidePaperclip, LucidePencil,
   LucidePiggyBank, LucidePlus, LucideSearch, LucideSettings, LucideShieldCheck, LucideShoppingCart, LucideSplit, LucideTramFront,
@@ -10,6 +10,10 @@ import {
 export { LucideDynamicIcon as Icon } from '@lucide/angular';
 
 const icons = {
+  chat: LucideMessageCircle,
+  globe: LucideGlobe,
+  sparkles: LucideSparkles,
+  'arrow-up': LucideArrowUp,
   'arrow-right': LucideArrowRight,
   'arrow-left-right': LucideArrowLeftRight,
   'book-open': LucideBookOpen,

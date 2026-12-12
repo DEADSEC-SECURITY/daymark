@@ -755,5 +755,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_receipt_ocr(app, Database, ReadUser, WriteUser)
     mount_review_routes(app, Database, ReadUser, WriteUser, settings)
     mcp = create_mcp(app, factory, settings.origin, settings.public_origin)
+    from .assistant import mount_assistant
+    mount_assistant(app, Database, ReadUser, WriteUser, settings, mcp.actions)
     app.router.routes.extend(mcp.streamable_http_app().routes)
     return app
