@@ -740,6 +740,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_physical_assets(app, Database, ReadUser, WriteUser, factory, receipt_storage)
     mount_portfolio(app, Database, ReadUser, settings)
     mount_admin(app, Database, ReadUser, WriteUser, settings)
+    from .ai_routes import mount_ai_routes
+    mount_ai_routes(app, Database, ReadUser, WriteUser, settings)
     mount_bank_connections(app, Database, ReadUser, WriteUser, plaid, settings, dispatch)
     mount_recurring_routes(app, Database, ReadUser, WriteUser)
     mount_notifications(app, Database, ReadUser, WriteUser, settings)
@@ -751,7 +753,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     mount_taxes(app, Database, ReadUser, WriteUser)
     mount_warranties(app, Database, ReadUser, WriteUser, factory, receipt_storage)
     mount_receipt_ocr(app, Database, ReadUser, WriteUser)
-    mount_review_routes(app, Database, ReadUser, WriteUser)
+    mount_review_routes(app, Database, ReadUser, WriteUser, settings)
     mcp = create_mcp(app, factory, settings.origin, settings.public_origin)
     app.router.routes.extend(mcp.streamable_http_app().routes)
     return app

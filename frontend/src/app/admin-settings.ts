@@ -31,7 +31,7 @@ export default class AdminSettingsPage {
   readonly data = inject(AdminData);
   readonly sections = [
     {path: 'api-keys', label: 'API keys'}, {path: 'bank-connections', label: 'Bank connections'},
-    {path: 'email', label: 'Email'}, {path: 'users', label: 'Users'},
+    {path: 'ai-providers', label: 'AI providers'}, {path: 'email', label: 'Email'}, {path: 'users', label: 'Users'},
   ];
 
   constructor() {

@@ -11,4 +11,5 @@ Configure the integrations you want to use. Each profile owner authorizes their 
 | Brevo or SMTP | [Configure email delivery](../../backend/README.md#notifications) |
 | RustFS or other S3-compatible storage | [Configure attachment storage](../../backend/README.md#receipt-storage) |
 | Finnhub and asset data providers | [Set credentials in Admin](../../README.md#managing-integration-credentials-in-admin) and check [supported environment variables](../../README.md#environment-variables) |
+| OpenAI, Claude, and compatible AI providers | [Configure models for each AI task](ai-models.md) |
 | Hermes and other MCP clients | [Configure the MCP endpoint and its credentials](../../backend/README.md#hermes) |

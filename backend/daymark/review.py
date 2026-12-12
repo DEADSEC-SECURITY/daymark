@@ -5,9 +5,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 
 from .activity_flags import unusual_activity
-from .db import Transaction, TransactionSplit, now
-from .ledger import find_category, needs_review, transaction_json
-from .security import require_profile
+from .ai_categorization import review_suggestions
+from .db import AICategoryAssessment, Transaction, TransactionSplit, now
+from .ledger import find_category, needs_review, remember, transaction_json
+from .security import lock_owned_profile, require_profile
 
 
 class ReviewInput(BaseModel):
@@ -25,6 +26,12 @@ class SplitPart(BaseModel):
 
 class SplitInput(BaseModel):
     parts: list[SplitPart] = Field(max_length=20)
+
+
+class SuggestionInput(BaseModel):
+    category_id: str = Field(max_length=36)
+    action: Literal["accept", "dismiss"]
+    remember: bool = False
 
 
 def needs_review_condition():
@@ -59,7 +66,7 @@ def imported_tags(raw):
     return normalized_tags(label for label in labels if 1 <= len(label) <= 32)[:12]
 
 
-def mount_review_routes(app, Database, ReadUser, WriteUser):
+def mount_review_routes(app, Database, ReadUser, WriteUser, settings):
     prefix = "/api/profiles/{profile_id}"
 
     @app.get(prefix + "/review")
@@ -67,10 +74,27 @@ def mount_review_routes(app, Database, ReadUser, WriteUser):
         require_profile(db, user, profile_id, owner=True)
         condition = (Transaction.profile_id == profile_id, needs_review_condition())
         count = db.scalar(select(func.count()).select_from(Transaction).where(*condition))
-        rows = db.scalars(select(Transaction).where(*condition)
-                          .order_by(Transaction.date.desc(), Transaction.id).limit(100))
+        rows = list(db.scalars(select(Transaction).where(*condition)
+                              .order_by(Transaction.date.desc(), Transaction.id).limit(100)))
+        suggestions = review_suggestions(db, settings, profile_id, rows)
         return {"count": count, "rows": [transaction_json(row, include_import_details=True) for row in rows],
+                "suggestions": suggestions,
                 "unusual": unusual_activity(db, profile_id, now().date())}
+
+    @app.put(prefix + "/review/{transaction_id}/suggestion", status_code=204)
+    def review_ai_suggestion(profile_id: str, transaction_id: str, body: SuggestionInput, db: Database, user: WriteUser):
+        lock_owned_profile(db, user, profile_id)
+        row = owned_rows(db, profile_id, [transaction_id])[0]
+        proposal = review_suggestions(db, settings, profile_id, [row]).get(transaction_id)
+        if not proposal or proposal["categoryId"] != body.category_id:
+            raise HTTPException(409, "This suggestion has changed. Reload Review and try again.")
+        if body.action == "accept":
+            row.category_id, row.category_source, row.category_reason = body.category_id, "manual", None
+            row.review_status = "reviewed"
+            if body.remember:
+                remember(db, row, body.category_id)
+        db.get(AICategoryAssessment, transaction_id).category_id = None
+        db.commit()
 
     @app.patch(prefix + "/review")
     def edit_review(profile_id: str, body: ReviewInput, db: Database, user: WriteUser):

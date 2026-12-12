@@ -1,0 +1,35 @@
+.ai-header, .ai-provider-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ai-provider-list { min-width: 0; }
+.ai-provider-list .key-text { flex: 1 1 13rem; overflow-wrap: anywhere; }
+.ai-provider-form {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.ai-provider-form .workflow-field { min-width: 0; }
+.ai-provider-form textarea { resize: vertical; }
+.ai-provider-test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+.ai-provider-test .workflow-field { flex: 1 1 12rem; min-width: 0; max-width: 24rem; }
+.ai-task { display: grid; gap: 16px; }
+.ai-task .settings-toggle { padding: 0; }
+.ai-task .settings-toggle > div { display: grid; gap: 4px; }
+.ai-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 12px;
+}
+.ai-controls label { min-width: 0; }
+.ai-consent { align-items: flex-start; }
+.ai-consent input { margin-block-start: 3px; }
+.ai-consent small { display: block; color: var(--muted); overflow-wrap: anywhere; }

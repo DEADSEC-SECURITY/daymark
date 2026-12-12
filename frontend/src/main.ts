@@ -51,6 +51,7 @@ bootstrapApplication(Daymark, {
             { path: 'data', title: 'Data · Daymark settings', loadComponent: () => import('./app/data-settings') },
             { path: 'taxes', title: 'Taxes · Daymark settings', loadComponent: () => import('./app/tax-settings') },
             { path: 'notifications', title: 'Notifications · Daymark settings', loadComponent: () => import('./app/notification-settings') },
+            { path: 'ai', title: 'AI · Daymark settings', loadComponent: () => import('./app/ai-settings') },
             { path: 'api', title: 'API · Daymark settings', data: {integration: 'api'}, loadComponent: () => import('./app/integration-settings') },
             { path: 'mcp', title: 'MCP · Daymark settings', data: {integration: 'mcp'}, loadComponent: () => import('./app/integration-settings') },
             { path: '', pathMatch: 'full', redirectTo: 'general' },
@@ -61,6 +62,7 @@ bootstrapApplication(Daymark, {
           ], loadComponent: () => import('./app/admin-settings'), children: [
             { path: 'api-keys', title: 'API keys · Daymark admin', loadComponent: () => import('./app/admin-keys') },
             { path: 'bank-connections', title: 'Bank connections · Daymark admin', loadComponent: () => import('./app/admin-bank-connections') },
+            { path: 'ai-providers', title: 'AI providers · Daymark admin', loadComponent: () => import('./app/admin-ai-providers') },
             { path: 'email', title: 'Email · Daymark admin', loadComponent: () => import('./app/admin-email') },
             { path: 'users', title: 'Users · Daymark admin', loadComponent: () => import('./app/admin-users') },
             { path: '', pathMatch: 'full', redirectTo: 'api-keys' },

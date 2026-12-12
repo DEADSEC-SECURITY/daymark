@@ -4739,3 +4739,185 @@ def test_bank_codes_classify_independently_of_statement_language(description, ba
     row.category_id, row.category_source = "Custom category", "manual"
     classify(row, [], choices)
     assert (row.category_id, row.category_source) == ("Custom category", "manual")
+
+
+@pytest.mark.asyncio
+async def test_ai_provider_consent_and_review_suggestions(runtime, monkeypatch):
+    from daymark import ai_routes
+    from daymark.ai_categorization import TASK, run_suggestions
+    from daymark.db import AICategoryAssessment, AIProvider, AITaskSetting, Rule
+
+    settings, factory = runtime
+    settings = settings.model_copy(update={
+        "broker_url": SecretStr("redis://127.0.0.1:6379/0"),
+        "ai_compatible_origins": ("https://models.example.test",),
+        "ai_openai_api_key": SecretStr("synthetic-openai-server-key"),
+        "ai_openai_models": ("cloud-mini",),
+    })
+    admin = login(runtime, "ai-admin", daymark_admin=True)
+    owner = login(runtime, "ai-owner")
+    stranger = login(runtime, "ai-stranger")
+    api = "/api/admin/ai/providers"
+    profile = "/api/profiles/" + owner[2]
+    key = "synthetic-compatible-test-key"
+    with factory.begin() as db:
+        feed = BankItem(profile_id=owner[2], environment="enablebank", provider_id="test-ai-feed",
+                        institution="Fixture Bank", token_ciphertext="fixture")
+        db.add(feed)
+        db.flush()
+        account = Account(profile_id=owner[2], item_id=feed.id, provider_id="statement-ai",
+                          name="Example Account", kind="checking", currency="EUR")
+        db.add(account)
+        db.flush()
+        categories = provider_categories(db, owner[2])
+        rows = []
+        for index, (merchant, attrs) in enumerate([
+            ("Example Pharmacy", {}), ("Stadshart Apotheek", {}), ("SEPA overboeking", {}),
+            ("Already categorized", {"category_id": categories["Groceries"], "category_source": "provider"}),
+            ("Pending medicine", {"pending": True}), ("Own account transfer", {"transfer": True}),
+            ("Cleared manually", {"category_source": "manual"}),
+        ]):
+            values = {"pending": False, "category_source": "unassigned", **attrs}
+            row = Transaction(profile_id=owner[2], item_id=feed.id, account_id=account.id,
+                              provider_id=f"tx-{index}", merchant=merchant,
+                              description=merchant + " alice@example.test https://fixture.test/ref 12345678901234",
+                              amount=-300, currency="EUR", date=now().date(), **values)
+            db.add(row)
+            rows.append(row)
+        db.flush()
+        first, second, ambiguous = [row.id for row in rows[:3]]
+
+    calls = []
+
+    def test_request(provider, model, schema, instruction, data, **_):
+        assert provider.api_key == key and model == "local-qwen"
+        assert data["description"] == "Fictional Corner Grocery"
+        return {"category": "groceries"}
+
+    def categorize(provider, model, schema, instruction, data, **_):
+        calls.append(data["merchant"])
+        assert provider.api_key == key and model == "local-qwen"
+        assert not {"account", "amount", "currency", "date"} & data.keys()
+        assert all(secret not in repr(data) for secret in ("12345678901234", "alice@example.test", "fixture.test"))
+        if data["merchant"] == "SEPA overboeking":
+            return {"category": "unknown"}
+        code, = [id_ for id_, label in data["categories"].items() if label.endswith(" / Pharmacy")]
+        assert code in schema["properties"]["category"]["enum"]
+        return {"category": code}
+
+    monkeypatch.setattr(ai_routes, "structured_output", test_request)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        assert (await client.get(api)).status_code == 403
+        assert (await client.get(profile + "/ai")).json()["tasks"][0]["enabled"] is False
+        run_suggestions(factory, settings, categorize)
+        assert not calls
+        use_identity(client, admin)
+        baseline = (await client.get(api)).json()["providers"]
+        assert [(item["id"], item["source"]) for item in baseline] == [("openai", "server")]
+        connection = {"name": "Model gateway", "kind": "compatible", "models": ["local-qwen", "another-model"]}
+        bad = await client.post(api, headers=admin[1], json={
+            **connection, "api_key": key, "endpoint": "https://elsewhere.example.test/v1",
+        })
+        assert bad.status_code == 422 and key not in bad.text
+        saved = await client.post(api, headers=admin[1], json={
+            **connection, "api_key": key, "endpoint": "https://models.example.test/v1",
+        })
+        assert saved.status_code == 201 and key not in saved.text
+        provider = next(item for item in saved.json()["providers"] if item["kind"] == "compatible")
+        provider_path = api + "/" + provider["id"]
+        with factory() as db:
+            ciphertext = db.get(AIProvider, provider["id"]).key_ciphertext
+            assert key not in ciphertext and Fernet(settings.encryption_key.get_secret_value()).decrypt(ciphertext.encode()).decode() == key
+        assert (await client.post(provider_path + "/test", headers=admin[1], json={"model": "local-qwen"})).status_code == 204
+
+        use_identity(client, stranger)
+        assert (await client.get(profile + "/ai")).status_code == 404
+        use_identity(client, owner)
+        task_path = profile + "/ai/" + TASK
+        config = {"enabled": True, "provider_id": provider["id"], "model": "local-qwen"}
+        assert (await client.put(task_path, headers=owner[1], json=config)).status_code == 422
+        picker = (await client.get(profile + "/ai")).json()
+        assert key not in repr(picker)
+        consent = next(item["consent"] for item in picker["providers"] if item["id"] == provider["id"])
+        assert (await client.put(task_path, headers=owner[1], json={**config, "consent": consent})).json()["tasks"][0]["active"]
+        run_suggestions(factory, settings, categorize)
+        assert set(calls) == {"Example Pharmacy", "Stadshart Apotheek", "SEPA overboeking"}
+        review = (await client.get(profile + "/review")).json()
+        assert {id_: entry["categoryId"] for id_, entry in review["suggestions"].items()} == {
+            first: categories["Pharmacy"], second: categories["Pharmacy"],
+        }
+        assert next(row for row in review["rows"] if row["id"] == first)["categoryId"] is None
+        answer = {"action": "accept", "category_id": categories["Pharmacy"], "remember": True}
+        pharma_path = profile + "/review/" + first + "/suggestion"
+        assert (await client.put(pharma_path, headers=owner[1], json=answer)).status_code == 204
+        assert (await client.put(pharma_path, headers=owner[1], json=answer)).status_code == 409
+        dismiss_path = profile + "/review/" + second + "/suggestion"
+        assert (await client.put(dismiss_path, headers=owner[1], json={**answer, "action": "dismiss"})).status_code == 204
+        with factory.begin() as db:
+            row = db.get(Transaction, first)
+            assert (row.category_id, row.category_source, row.review_status) == (categories["Pharmacy"], "manual", "reviewed")
+            assert db.scalar(select(Rule).where(Rule.profile_id == owner[2], Rule.phrase == "Example Pharmacy")).from_correction
+            assert db.get(AICategoryAssessment, ambiguous).category_id is None
+            db.get(AITaskSetting, (owner[2], TASK)).next_run_at = now()
+        run_suggestions(factory, settings, categorize)
+        assert len(calls) == 3
+        use_identity(client, admin)
+        updated = await client.put(provider_path, headers=admin[1], json={
+            **connection, "endpoint": "https://models.example.test/replacement/v1",
+        })
+        assert updated.status_code == 200
+        assert not next(item for item in updated.json()["providers"] if item["id"] == provider["id"])["hasKey"]
+        use_identity(client, owner)
+        assert not (await client.get(profile + "/ai")).json()["tasks"][0]["active"]
+        assert (await client.put(task_path, headers=owner[1], json={**config, "consent": consent})).status_code == 422
+        assert (await client.put(task_path, headers=owner[1], json={**config, "enabled": False})).status_code == 200
+        run_suggestions(factory, settings, categorize)
+        assert len(calls) == 3
+
+
+@pytest.mark.parametrize("kind,base,path", [
+    ("openai", "https://api.openai.com/v1", "/v1/chat/completions"),
+    ("anthropic", "https://api.anthropic.com/v1", "/v1/messages"),
+    ("compatible", "http://ollama.test:11434/v1", "/v1/chat/completions"),
+    ("compatible", "https://vllm.test/service/v1", "/service/v1/chat/completions"),
+])
+def test_ai_structured_provider_protocols(kind, base, path, monkeypatch):
+    from daymark.ai_providers import ModelUnavailable, Provider, structured_output
+
+    body = {"description": "Fictional grocery purchase"}
+    schema = {"type": "object", "properties": {"category": {"type": "string", "enum": ["groceries"]}},
+              "required": ["category"], "additionalProperties": False}
+    provider = Provider("fixture", "Fixture", kind, base, ("model/id:tag",), None if kind == "compatible" else "synthetic-key")
+    seen = []
+    mode = "success"
+
+    def gateway(request):
+        seen.append(str(request.url))
+        assert request.url.path == path
+        assert request.url.netloc == httpx.URL(base).netloc
+        payload = json.loads(request.content)
+        assert payload["model"] == "model/id:tag"
+        assert json.loads(payload["messages"][-1]["content"]) == body
+        if kind == "anthropic":
+            assert request.headers["x-api-key"] == "synthetic-key"
+            assert payload["output_config"]["format"]["schema"] == schema
+            reply = {"stop_reason": "end_turn", "content": [{"type": "text", "text": '{"category":"groceries"}'}]}
+        else:
+            assert request.headers.get("authorization") == ("Bearer synthetic-key" if kind == "openai" else None)
+            assert payload["response_format"]["json_schema"]["schema"] == schema
+            reply = {"choices": [{"finish_reason": "stop", "message": {"content": '{"category":"groceries"}'}}]}
+        if mode == "redirect":
+            return httpx.Response(307, headers={"location": "https://other.example.test"})
+        return httpx.Response(200, json=reply if mode == "success" else [])
+
+    client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **options: client(transport=httpx.MockTransport(gateway), **options))
+    assert structured_output(provider, "model/id:tag", schema, "Categorize", body) == {"category": "groceries"}
+    mode = "redirect"
+    with pytest.raises(ModelUnavailable):
+        structured_output(provider, "model/id:tag", schema, "Categorize", body)
+    mode = "invalid"
+    with pytest.raises(ModelUnavailable):
+        structured_output(provider, "model/id:tag", schema, "Categorize", body)
+    assert len(seen) == 3

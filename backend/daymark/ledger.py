@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from .category_cues import BANK_TRANSACTION_CATEGORIES, MERCHANT_CATEGORIES, bank_code_category, cue_category, normalize
-from .db import MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, Warranty, now
+from .db import AICategoryAssessment, MANUAL_ENTRY_PREFIX, MANUAL_SOURCE, Account, BalanceSnapshot, BankItem, Category, Profile, Rule, Transaction, TransactionPhoto, TransactionSplit, Warranty, now
 from .plaid import PlaidError
 
 
@@ -307,6 +307,7 @@ def persist_transactions(db, item, accounts, pages, history=()):
             key = entry["transaction_id"]
             updated.add(key)
             row = rows.get(key)
+            previous_text = (row.merchant, row.description, row.amount > 0) if row and not row.pending else None
             if not row:
                 row = Transaction(profile_id=item.profile_id, item_id=item.id, provider_id=key)
                 db.add(row)
@@ -319,6 +320,10 @@ def persist_transactions(db, item, accounts, pages, history=()):
             row.currency = entry.get("iso_currency_code") or entry.get("unofficial_currency_code") or account.currency
             row.pending = bool(entry.get("pending"))
             apply_feed_categories(row, entry)
+            if previous_text and previous_text != (row.merchant, row.description, row.amount > 0):
+                assessment = db.get(AICategoryAssessment, row.id)
+                if assessment:
+                    db.delete(assessment)
             pending = rows.get(entry.get("pending_transaction_id"))
             if pending and pending.category_source == "manual" and row.category_source != "manual":
                 row.category_id = pending.category_id
