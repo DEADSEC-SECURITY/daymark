@@ -24,6 +24,14 @@ If the credit has already posted, choose **Link a transaction** to find it by am
 
 A linked refund follows the purchase category. If a $60 clothing order has a $20 refund, the clothing report shows $40 spent when the date range includes both entries. Change the category on the purchase to update the linked refund.
 
+### Refunds in another currency
+
+In **Reports → Spending** or **Cash Flow**, expand **Refund exchange differences** to see the two values for each credit. Select a merchant to open the refund transaction.
+
+For example, a $125 purchase converts to €100 on the purchase date. The full $125 refund converts to €105 a month later. The original month shows €100 spent. The refund month shows −€100 spent and a €5 exchange gain. Across both months the category totals €0, and net cash flow includes the €5 gain. A refund worth €95 would instead show a €5 exchange loss. The ledger keeps both original dollar amounts.
+
+Partial refunds reverse only the returned amount at the purchase rate. For a split purchase, credits apply to the categories in saved order until each part is covered. Include both entries in the report filters to see the cancellation. If only the refund rate is missing, Daymark still reverses the spending and flags the missing exchange difference.
+
 ## Reimbursements
 
 In **Transactions**, open a purchase someone will pay you back for and choose **Track a reimbursement**. The card works like refund tracking: it shows what is expected, received, and still owed, suggests incoming payments that match, and lets you link or dismiss them. Select several purchases to track them as one reimbursement. **Reimbursements** on the Transactions page lists who still owes you.

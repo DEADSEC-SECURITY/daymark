@@ -16,6 +16,7 @@ export interface TrendPeriod {
   label: string;
   income: number;
   spending: number;
+  fx: number;
   links: Record<Flow, DrillLink>;
   groups: {id: string; income: number; spending: number}[];
 }
@@ -81,11 +82,24 @@ export function treemap(rows: ChartDatum[]): Tile[] {
 
 const sum = (rows: ChartDatum[]) => rows.reduce((total, row) => total + row.value, 0);
 
-export function sankey(income: ChartDatum[], spending: ChartDatum[]) {
+export function refundExchangeTotals(entries: {fx: number}[]) {
+  let gains = 0;
+  let losses = 0;
+  for (const {fx} of entries) {
+    if (fx > 0) gains += fx;
+    else losses += fx;
+  }
+  return {gains, losses, net: gains + losses};
+}
+
+export function sankey(income: ChartDatum[], spending: ChartDatum[], exchange = refundExchangeTotals([])) {
   const reversals = (rows: ChartDatum[], label: string) => rows.filter(row => row.value < 0)
     .map(row => ({...row, id: label + row.id, label: row.label + ' ' + label, value: -row.value}));
   const incoming = positiveSlices([...income, ...reversals(spending, 'refunds')], 5);
   const outgoing = positiveSlices([...spending, ...reversals(income, 'reversals')], 5);
+  // Keep FX separate even when small categories collapse into Other.
+  if (exchange.gains) incoming.push({id: 'fx-gain', label: 'Exchange gains', value: exchange.gains, link: null});
+  if (exchange.losses) outgoing.push({id: 'fx-loss', label: 'Exchange losses', value: -exchange.losses, link: null});
   const balance = sum(incoming) - sum(outgoing);
   if (balance > 0) outgoing.push({id: 'net', label: 'Net cash retained', value: balance, link: null});
   if (balance < 0) incoming.push({id: 'net', label: 'Cash shortfall', value: -balance, link: null});

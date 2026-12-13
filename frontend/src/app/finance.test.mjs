@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyRules, assetParts, categoryMatches, formatDecimal, formatPrice, matchingRule, money, rememberMerchant, totals } from './finance.ts';
 import { bestCards, isCreditCard } from './card-rewards.ts';
-import { donutSlices, sankey, treemap } from './report-chart-data.ts';
+import { donutSlices, refundExchangeTotals, sankey, treemap } from './report-chart-data.ts';
 
 const rules = [
   { id: 'b', categoryId: 'food', phrase: 'coffee', priority: 10 },
@@ -190,4 +190,17 @@ test('warranty claims move from open to a settled or rejected end', async () => 
   // Every status sits on one of the three steps of the claim path, and "no claim" on none of them.
   assert.deepEqual(claimSteps.map(step => step.step), [0, 1, 2, 2, 2, 3, 3, 3]);
   assert.equal(claimStep('awaiting_replacement').short, 'Replacement');
+});
+
+test('refund exchange gains and losses remain separate from category spending and net cash balances', () => {
+  const exchange = refundExchangeTotals([{fx: 667}, {fx: -2001}]);
+  assert.deepEqual(exchange, {gains: 667, losses: -2001, net: -1334});
+  const diagram = sankey([], [], exchange);
+  assert.deepEqual(diagram.incoming.map(row => [row.label, row.value]), [
+    ['Exchange gains', 667], ['Cash shortfall', 1334],
+  ]);
+  assert.deepEqual(diagram.outgoing.map(row => [row.label, row.value]), [['Exchange losses', 2001]]);
+  const offset = sankey([], [], refundExchangeTotals([{fx: 100}, {fx: -100}]));
+  assert.equal(offset.total, 100);
+  assert.equal(offset.outgoing.length, 1);
 });

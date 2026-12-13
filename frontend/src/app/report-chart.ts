@@ -3,7 +3,7 @@ import { Component, computed, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { money } from './finance';
 import {
-  donutSlices, palette, positiveSlices, sankey, treemap,
+  donutSlices, palette, positiveSlices, refundExchangeTotals, sankey, treemap,
   type BarLayout, type ChartDatum, type ChartType, type DrillLink, type Flow, type ReportMode, type TrendPeriod,
 } from './report-chart-data';
 
@@ -26,7 +26,8 @@ export class ReportChart {
   readonly slices = computed(() => donutSlices(this.lineItems()));
   readonly tiles = computed(() => treemap(this.lineItems()));
   readonly ranks = computed(() => positiveSlices(this.lineItems(), 10).sort((a, b) => b.value - a.value));
-  readonly network = computed(() => sankey(this.income(), this.spending()));
+  readonly exchange = input(refundExchangeTotals([]));
+  readonly network = computed(() => sankey(this.income(), this.spending(), this.exchange()));
   readonly highlightedFlow = signal<ChartDatum | null>(null);
   readonly trend = computed(() => {
     const {legend, months} = this.trendSeries();
@@ -55,10 +56,11 @@ export class ReportChart {
   private trendSeries() {
     const months = this.months();
     if (this.mode() === 'cash-flow') {
-      const legend = [{id: 'income' as const, label: 'Income', color: palette[0]},
-        {id: 'spending' as const, label: 'Spending', color: palette[2]}];
+      const legend: {id: Flow | 'fx'; label: string; color: string}[] = [{id: 'income', label: 'Income', color: palette[0]},
+        {id: 'spending', label: 'Spending', color: palette[2]}];
+      if (months.some(month => month.fx)) legend.push({id: 'fx', label: 'Exchange gain or loss', color: palette[3]});
       return {legend, months: months.map(month => ({month, bars: legend.map(row => ({
-        ...row, amount: month[row.id], link: month.links[row.id],
+        ...row, amount: month[row.id], link: row.id === 'fx' ? null : month.links[row.id],
       }))}))};
     }
 

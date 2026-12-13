@@ -1,5 +1,4 @@
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP
 from typing import Literal
 
 from fastapi import HTTPException
@@ -9,7 +8,8 @@ from sqlalchemy import extract, func, select
 from .db import Account, Category, SavedReport, Transaction, now
 from .fx import REFERENCE_CURRENCIES, CurrencyConversion
 from .recurring import CURRENCY_PATTERN
-from .reporting_ledger import cash_flow_query, effective_ledger, first_report_tag, report_tag_filter, totals
+from .reporting_ledger import (cash_flow_query, cash_flow_rows, effective_ledger, first_report_tag,
+                               income_part, report_tag_filter, totals)
 from .security import require_profile
 
 
@@ -72,44 +72,78 @@ def report_dimension(ledger, group):
             "tag": first_report_tag(ledger.c.tags)}[group]
 
 
+def converted_portion(conversion, currency, day, offset, amount):
+    # Difference of rounded endpoints keeps the last cent on the final part
+    # even when earlier splits or partial refunds are outside this report.
+    end = conversion.minor(offset + abs(amount), currency, day)
+    if end is None:
+        return None
+    start = conversion.minor(offset, currency, day)["amount"] if offset else 0
+    return (end["amount"] - start) * (-1 if amount < 0 else 1)
+
+
 def converted_report(db, profile_id, body, previous_start, previous_end):
     conversion = CurrencyConversion(body.currency, now().date())
     ledger = effective_ledger(profile_id, previous_start, body.end)
-    dimension = report_dimension(ledger, body.group)
-    query = cash_flow_query(ledger, ledger.c.date, ledger.c.currency, dimension)
-    groups, months = {}, {}
-    missing_dates = set()
+    c = ledger.c
+    query = cash_flow_rows(ledger, c.date, c.currency, report_dimension(ledger, body.group).label("dimension"),
+                           c.transaction_id, c.merchant, c.amount, c.purchase_date, c.basis_offset, c.prior,
+                           income_part(ledger).label("is_income"))
+    groups, months, differences = {}, {}, {}
+    missing_dates, missing_fx = set(), set()
+    current = totals(0, 0)
     previous = {"start": previous_start, "end": previous_end, **totals(0, 0)}
-    for day, source, key, income, spending in db.execute(
-            query.where(*report_filters(db, profile_id, body, ledger)).order_by(ledger.c.date)):
-        factor = conversion.value(1, source, day)
-        if factor is None:
-            if income or spending:
-                missing_dates.add(day)
+    for row in db.execute(query.where(*report_filters(db, profile_id, body, ledger))
+                          .order_by(c.date, c.transaction_id).execution_options(yield_per=1000)):
+        day, source, key = row.date, row.currency, row.dimension
+        basis_date = row.purchase_date or day
+        offset, amount = int(row.basis_offset), int(row.amount)
+        basis = converted_portion(conversion, source, basis_date, offset, amount)
+        if basis is None:
+            missing_dates.add(basis_date)
             continue
-        rate = factor[0]
-        converted = totals((income * rate).quantize(1, rounding=ROUND_HALF_UP),
-                           (spending * rate).quantize(1, rounding=ROUND_HALF_UP))
-        if day < body.start:
-            for metric, amount in converted.items():
-                previous[metric] += amount
-            continue
-        period = day.isoformat()[:7]
-        month = months.setdefault(period, {"month": period, **totals(0, 0), "groups": {}})
-        group = groups.setdefault(key, {"key": key, **totals(0, 0)})
-        month_group = month["groups"].setdefault(key, {"key": key, **totals(0, 0)})
-        for metric, amount in converted.items():
-            group[metric] += amount
-            month_group[metric] += amount
-            month[metric] += amount
-    rows = list(groups.values())
+        fx = 0
+        if row.purchase_date and source != body.currency and basis_date != day:
+            credit = converted_portion(conversion, source, day, offset - int(row.prior), amount)
+            # Preserve the known spending reversal when only the refund rate is unavailable.
+            if credit is None:
+                missing_fx.add(row.transaction_id)
+            # Identical rates must never manufacture FX from partial-credit rounding.
+            elif not row.prior or conversion.value(1, source, day)[0] != conversion.value(1, source, basis_date)[0]:
+                fx = credit - basis
+                if day >= body.start:
+                    entry = differences.setdefault(row.transaction_id, {
+                        "id": row.transaction_id, "merchant": row.merchant, "date": day,
+                        "purchaseDate": basis_date, "basis": 0, "credit": 0, "fx": 0,
+                    })
+                    entry["basis"] += basis
+                    entry["credit"] += credit
+                    entry["fx"] += fx
+        converted = totals(basis, 0) if row.is_income else totals(0, -basis)
+        if fx:
+            converted["fx"] = fx
+            converted["net"] += fx
+        buckets = [previous]
+        if day >= body.start:
+            period = day.isoformat()[:7]
+            month = months.setdefault(period, {"month": period, **totals(0, 0), "groups": {}})
+            group = groups.setdefault(key, {"key": key, **totals(0, 0)})
+            month_group = month["groups"].setdefault(key, {"key": key, **totals(0, 0)})
+            if row.purchase_date:
+                group["hasRefund"] = True
+            buckets = [current, group, month, month_group]
+        for bucket in buckets:
+            for metric, value in converted.items():
+                bucket[metric] = bucket.get(metric, 0) + value
     return {
-        "current": totals(sum(row["income"] for row in rows), sum(row["spending"] for row in rows)),
+        "current": current,
         "previous": previous,
-        "rows": sorted(rows, key=lambda row: (-abs(row["spending"]), -abs(row["income"]), row["key"] or "")),
+        "refundFx": [entry for entry in reversed(differences.values()) if entry["fx"]],
+        "rows": sorted(groups.values(), key=lambda row: (-abs(row["spending"]), -abs(row["income"]), row["key"] or "")),
         "trend": [{**month, "groups": list(month["groups"].values())} for month in months.values()],
         "displayCurrency": body.currency,
         "missingRateDays": len(missing_dates),
+        "missingRefundRates": len(missing_fx),
     }
 
 

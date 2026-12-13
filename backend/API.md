@@ -81,6 +81,12 @@ In **Settings → API**, create an API key and copy the API base URL. Send `Auth
 
 Use `YYYY-MM-DD` dates. Amounts are in minor currency units. Read endpoints do not return attached photos or private notes.
 
+### Converted refund amounts
+
+For `POST /api/profiles/{profile}/reports/query` with `convert_currency: true`, linked credits reverse spending in the purchase category at the purchase rate. Each entry stays on its own posting date. Totals, groups and monthly points may include a signed `fx` in display-currency minor units. Use `net = income - spending + (fx ?? 0)`. Rows with `hasRefund` can have zero spending after a full return.
+
+The current period’s `refundFx` array lists nonzero exchange differences by credit. Each entry includes `id`, `merchant`, `purchaseDate`, `date`, `basis` (purchase rate), `credit` (refund rate) and `fx` (credit minus basis). Category filters limit these amounts to the matching parts of a split. `missingRateDays` counts unavailable basis dates. `missingRefundRates` counts credits with known basis but unavailable refund rates across the current and comparison periods. Their spending reversals are included and unknown differences are omitted.
+
 ## MCP
 
 Use **Settings → MCP** to issue a token for the selected profile. Set `access` to `read` or `read_write` when creating a token through the browser API. The default is `read`, including for tokens created before write access was added. Send `Authorization: Bearer <token>` to `/mcp`. Tool discovery reflects the token's access. MCP credentials are usable only at `/mcp`.

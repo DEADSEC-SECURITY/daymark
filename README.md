@@ -90,7 +90,11 @@ Search the ledger by merchant, account, category or date. Open a purchase to edi
 
 For a return, [track the expected refund](docs/using-daymark.md#track-a-refund) and link the credit to offset the original category. For shared costs, [group purchases under a person](docs/using-daymark.md#reimbursements) and confirm the incoming payment. Here, Robin owes half of a $72.74 dinner.
 
+A full refund cancels the purchase in its original spending category when both entries are in the report. Expand [Refund exchange differences](docs/using-daymark.md#refunds-in-another-currency) to compare each credit at the purchase and refund rates.
+
 ![Book purchase with the expected refund, amount received and remaining balance](docs/screenshots/refund.png)
+
+![Cash flow report showing exchange gains and losses separately for two refunded purchases](docs/screenshots/refund-exchange.png)
 
 ![A proposed $36.37 repayment matching Robin’s share of dinner, with Link payment and Dismiss actions](docs/screenshots/reimbursement.png)
 
