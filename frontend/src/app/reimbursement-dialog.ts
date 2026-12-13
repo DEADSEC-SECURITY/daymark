@@ -64,6 +64,7 @@ export class ReimbursementDialog {
   readonly open = computed(() => (this.list.data() ?? []).filter(entry => entry.remaining > 0));
   readonly paid = computed(() => (this.list.data() ?? []).filter(entry => !entry.remaining));
   readonly total = computed(() => this.purchases().reduce((sum, row) => sum - row.amount, 0));
+  readonly hasPending = computed(() => this.purchases().some(row => row.pending));
   readonly currency = computed(() => this.purchases()[0]?.currency ?? 'USD');
   readonly summary = computed(() => {
     const count = this.purchases().length;

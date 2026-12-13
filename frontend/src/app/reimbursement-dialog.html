@@ -3,7 +3,7 @@
     <form class="form-stack" data-defer-pwa-update (submit)="$event.preventDefault(); create(expected.value)">
       <ul class="reimbursement-covers" aria-label="Selected purchases">
         @for (row of purchases(); track row.id) {
-          <li><span><strong>{{ row.merchant }}</strong><small>{{ date(row.date, true) }}</small></span>
+          <li><span><strong>{{ row.merchant }}</strong><small>{{ date(row.date, true) }}{{ row.pending ? ' · Pending' : '' }}</small></span>
             <strong>{{ money(-row.amount, false, row.currency) }}</strong></li>
         }
       </ul>
@@ -21,7 +21,11 @@
       }
       <label>Expected reimbursement ({{ currency() }})
         <input #expected type="text" inputmode="decimal" maxlength="15" [value]="(total() / 100).toFixed(2)">
-        <small>Lower it if you are only owed part of the total.</small>
+        @if (hasPending()) {
+          <small>The full amount follows the final total. A partial amount stays fixed up to that total.</small>
+        } @else {
+          <small>Lower it if you are only owed part of the total.</small>
+        }
       </label>
       @if (people.error() || error()) { <p class="form-error" role="alert">{{ error() || people.error() }}</p> }
       <div class="modal-actions">

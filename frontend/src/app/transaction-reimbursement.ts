@@ -57,6 +57,8 @@ export class TransactionReimbursement {
   readonly suggestions = computed(() => (this.detail.data()?.candidates ?? []).filter(row => !row.pending).slice(0, 3));
   readonly found = computed(() => (this.query().trim() ? this.search.data() : this.detail.data())?.candidates ?? []);
   readonly others = computed(() => (this.detail.data()?.purchases ?? []).length > 1);
+  readonly hasPending = computed(() => this.row().pending ||
+    this.detail.data()?.purchases.some(purchase => purchase.pending));
   readonly money = money;
   readonly date = dateLabel;
   readonly initials = initials;
@@ -77,6 +79,8 @@ export class TransactionReimbursement {
     });
     effect(() => {
       if (!this.groupId()) return;
+      this.row().pending;
+      this.row().amount;
       untracked(() => void this.detail.load());
     });
     effect(cleanup => {

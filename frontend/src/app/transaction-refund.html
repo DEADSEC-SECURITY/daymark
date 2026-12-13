@@ -21,7 +21,9 @@
           <div><dt>Returned</dt><dd>{{ money(refund.returned, false, row().currency) }}</dd></div>
           <div><dt>Still due</dt><dd>{{ money(refund.remaining, false, row().currency) }}</dd></div>
         </dl>
-        @if (refund.active && refund.remaining) {
+        @if (row().pending && !editing()) {
+          <p class="secondary">Refund matching starts when this purchase posts. You can edit the expected amount anytime.</p>
+        } @else if (refund.active && refund.remaining) {
           <p class="refund-net secondary">Net cost <strong>{{ money(-row().amount - refund.expected, false, row().currency) }}</strong>
             once the expected refund arrives</p>
         }
@@ -59,6 +61,9 @@
           <label>Expected refund{{ row().currency ? ' (' + row().currency + ')' : '' }}
             <input #amount required inputmode="decimal" maxlength="12"
               [value]="((data?.tracking?.expected ?? -row().amount) / 100).toFixed(2)">
+            @if (row().pending) {
+              <small>Full refunds follow the final charge. A partial refund stays fixed up to that amount.</small>
+            }
           </label>
           @if (editError()) { <p class="form-error" role="alert">{{ editError() }}</p> }
           <div class="refund-actions">
@@ -72,7 +77,7 @@
             {{ data?.tracking ? (data?.tracking?.active ? 'Edit expected refund' : 'Resume tracking') : 'Track a refund' }}
           </button>
           @if (data?.tracking; as tracking) {
-            @if (tracking.returned < -row().amount) {
+            @if (!row().pending && tracking.returned < -row().amount) {
               <button type="button" class="text-action" [disabled]="resource.saving()" (click)="openPicker()">Link a transaction</button>
             }
           }

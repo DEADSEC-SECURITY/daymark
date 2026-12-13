@@ -87,6 +87,7 @@ export interface ReimbursementBadge {
 
 export type ReimbursementBadges = Record<string, ReimbursementBadge | null>;
 export interface ReimbursementTransaction {
+  pending?: boolean;
   id: string; merchant: string; amount: number; date: string; currency: string;
 }
 
@@ -142,7 +143,7 @@ export interface Transaction {
 }
 
 export function canTrackReimbursement(row: Transaction, categories: Category[]): boolean {
-  return row.amount < 0 && !row.pending && !row.transfer && !row.refund && !row.reimbursement &&
+  return row.amount < 0 && !row.transfer && !row.refund && !row.reimbursement &&
     categories.find(category => category.id === row.categoryId)?.kind !== 'transfer';
 }
 

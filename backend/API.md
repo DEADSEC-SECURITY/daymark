@@ -115,7 +115,9 @@ Tools that change records or open private notes and files require a read-and-wri
 
 Use `list_manual_holdings` and `search_market_assets` for manual investment accounts. `save_manual_holding` takes the account ID, a UUID for the holding, and quantity. Money fields in the holding body are decimal currency amounts. A manual `unit_price` may include `unit_currency`. Daymark keeps the entered unit price, source currency, and timestamp, and values the position in the account currency. For U.S. stocks and ETFs in USD or EUR accounts, set `market_symbol` with `asset_type` of `equity`. For manual values, send `name` and `unit_price`. `cost_basis` is the total amount paid for that position. `refresh_manual_market_quotes` fetches eligible Finnhub quotes and keeps existing values for any unavailable quotes.
 
-Use `track_refund` with a posted purchase ID and an `expected` amount in minor units. `get_refund_status` returns linked credits, remaining amounts, and candidates. Use `find_refund_credits` to search existing posted credits in the same currency, then `decide_refund_match` to link or dismiss a credit. `stop_refund_tracking` pauses matching and keeps linked credits.
+Use `track_refund` with a pending or posted purchase ID and an `expected` amount in minor units. `get_refund_status` returns linked credits, remaining amounts, and candidates. Once the purchase posts, use `find_refund_credits` to search existing credits in the same currency, then `decide_refund_match` to link or dismiss a posted credit. `stop_refund_tracking` pauses matching and keeps linked credits.
+
+Refunds and reimbursements follow the final total when the expected amount equals the full purchase or group total. Partial amounts are capped at the new total. The bank must keep the transaction ID or explicitly identify its pending predecessor. Reimbursement purchases include a `pending` flag.
 
 ## Browser workflows
 

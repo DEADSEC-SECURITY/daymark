@@ -76,7 +76,7 @@ WRITE_ROUTES = (
     ("update_transaction_review", "PATCH", "/review", "Update merchant names, tags or review status for the selected transactions."),
     ("set_transaction_splits", "PUT", "/transactions/{transaction_id}/splits", "Replace or clear a transaction's category splits."),
     ("set_transaction_note", "PUT", "/transactions/{transaction_id}/note", "Save or clear a transaction's private note."),
-    ("track_refund", "PUT", "/transactions/{transaction_id}/refund", "Track an expected refund on a posted purchase. Set expected to the full or partial amount in integer minor units."),
+    ("track_refund", "PUT", "/transactions/{transaction_id}/refund", "Track a pending or posted purchase. Set expected in integer minor units. Full refunds follow the final purchase amount. Matching starts when the purchase posts."),
     ("stop_refund_tracking", "DELETE", "/transactions/{transaction_id}/refund", "Pause refund matching for a purchase. Keep any credits already linked."),
     ("decide_refund_match", "PUT", "/transactions/{transaction_id}/refund/matches/{credit_id}", "Confirm or dismiss a possible refund, or unlink a credit by dismissing its match."),
     ("attach_receipt_photo", "POST", "/transactions/{transaction_id}/photos", "Attach a JPEG, PNG or WebP receipt using base64 file data."),

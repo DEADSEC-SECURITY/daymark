@@ -292,6 +292,8 @@ def enrich_transactions(rows, entries, rules, provider_choices):
 
 def persist_transactions(db, item, accounts, pages, history=()):
     rows = {row.provider_id: row for row in db.scalars(select(Transaction).where(Transaction.item_id == item.id))}
+    pending_costs = {row: -row.amount for row in rows.values() if row.pending and row.amount < 0}
+    replacements = {}
     rules = profile_rules(db, item.profile_id)
     provider_choices = provider_categories(db, item.profile_id)
     enrich_transactions(rows, history, rules, provider_choices)
@@ -307,6 +309,21 @@ def persist_transactions(db, item, accounts, pages, history=()):
             key = entry["transaction_id"]
             updated.add(key)
             row = rows.get(key)
+            amount = -money_minor(entry["amount"])
+            currency = entry.get("iso_currency_code") or entry.get("unofficial_currency_code") or account.currency
+            pending = rows.get(entry.get("pending_transaction_id"))
+            if (pending and pending is not row and pending.pending and not entry.get("pending")
+                    and pending.account_id == account.id and pending.currency == currency
+                    and pending.amount < 0 and amount < 0):
+                if row is None:
+                    # Keep the local identity and all its foreign keys. A removal for the old
+                    # provider ID can arrive on another page of this same sync.
+                    row = rows.pop(pending.provider_id)
+                    row.provider_id = key
+                    rows[key] = row
+                    pending = None
+                elif pending.id:
+                    replacements[pending.id] = row
             previous_text = (row.merchant, row.description, row.amount > 0) if row and not row.pending else None
             if not row:
                 row = Transaction(profile_id=item.profile_id, item_id=item.id, provider_id=key)
@@ -316,15 +333,14 @@ def persist_transactions(db, item, accounts, pages, history=()):
             row.date = date.fromisoformat(entry["date"])
             row.merchant = (entry.get("merchant_name") or entry.get("name") or "Unknown merchant")[:250]
             row.description = entry.get("original_description") or entry.get("name") or row.merchant
-            row.amount = -money_minor(entry["amount"])
-            row.currency = entry.get("iso_currency_code") or entry.get("unofficial_currency_code") or account.currency
+            row.amount = amount
+            row.currency = currency
             row.pending = bool(entry.get("pending"))
             apply_feed_categories(row, entry)
             if previous_text and previous_text != (row.merchant, row.description, row.amount > 0):
                 assessment = db.get(AICategoryAssessment, row.id)
                 if assessment:
                     db.delete(assessment)
-            pending = rows.get(entry.get("pending_transaction_id"))
             if pending and pending.category_source == "manual" and row.category_source != "manual":
                 row.category_id = pending.category_id
                 row.category_source = "manual"
@@ -360,6 +376,14 @@ def persist_transactions(db, item, accounts, pages, history=()):
             if row.category_id:
                 changed_accounts.add(row.account_id)
     db.flush()
+    if pending_costs:
+        from .reimbursements import reconcile_pending_purchases
+        cancelled = {rows[key].id for key in removed if key in rows}
+        changed = {row.id: (cost, replacements.get(row.id, row)) for row, cost in pending_costs.items()
+                   if row.id in cancelled or row.id in replacements or -row.amount != cost}
+        if changed:
+            reconcile_pending_purchases(db, item.profile_id, changed, cancelled)
+            db.flush()
     for key in removed:
         if key in rows:
             changed_accounts.add(rows[key].account_id)

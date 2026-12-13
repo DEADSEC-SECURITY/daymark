@@ -177,7 +177,8 @@ function validMonth(value: string): boolean {
             }
             <span class="pill">{{ row.pending ? 'Pending' : 'Posted' }}</span>
           </p>
-          @if (store.live && store.isOwner() && (!row.reimbursement || row.reimbursement.role === 'possible') && !row.pending && !row.transfer && row.amount) {
+          @if (store.live && store.isOwner() && (!row.reimbursement || row.reimbursement.role === 'possible') &&
+               !row.transfer && (row.amount < 0 || (row.amount > 0 && !row.pending))) {
             <daymark-transaction-refund [row]="row" (opened)="openRelated($event)" (changed)="updateRefunds($event)" />
           }
           @if (store.live && store.isOwner()) {
