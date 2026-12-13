@@ -2,11 +2,11 @@
 
 Daymark is a self-hosted personal finance app for tracking spending, investments and net worth across accounts and currencies. Start with manual entries, import a statement or connect a bank. Follow a number from a cash-flow chart back to the purchases behind it.
 
-[Try the demo](#try-the-sample-dashboard) · [Self-host](#run-with-connected-data) · [User guide](docs/using-daymark.md) · [Integrations](docs/integrations/README.md) · [Configuration](docs/configuration.md) · [Contribute](CONTRIBUTING.md)
+[Screenshot tour](#screenshot-tour) · [Try the demo](#try-the-sample-dashboard) · [Self-host](#run-with-connected-data) · [User guide](docs/using-daymark.md) · [Integrations](docs/integrations/README.md) · [Configuration](docs/configuration.md) · [Contribute](CONTRIBUTING.md)
 
 ![Daymark overview showing six months of net worth, upcoming payments and recent transactions with fictional data](docs/screenshots/overview.png)
 
-Both screenshots come from the local demo. All names, balances and transactions are fictional.
+All screenshots use fictional data from local demos.
 
 ## Try the sample dashboard
 
@@ -34,6 +34,271 @@ Open [127.0.0.1:4200](http://127.0.0.1:4200). Try **Reports → Cash Flow**, the
 | Prepare records | Export transactions as CSV and review [tax-year income and realized gains](docs/using-daymark.md#taxes). Estimates have limited coverage and require your review. |
 
 ![Cash flow report in dark mode showing how sample income splits between spending categories and retained cash](docs/screenshots/reports.png)
+
+## Screenshot tour
+
+Expand a section to explore a workflow. Some screens require the [connected app](#run-with-connected-data). The examples use simulated market data and AI connections.
+
+<details>
+<summary><strong>Accounts, balances and bank connections</strong></summary>
+
+Open an account to check recent activity, inspect balance history or archive it while keeping its records. The connections list shows when a bank last synced and where to disconnect it.
+
+![Accounts grouped by type alongside a checking balance and recent deposit](docs/screenshots/accounts.png)
+
+![Dated balances for the checking account](docs/screenshots/history.png)
+
+Choose a provider or create a manual account. The [connection guides](docs/integrations/README.md) cover Plaid, Enable Banking and Interactive Brokers.
+
+![Provider picker with bank, brokerage, manual account and vehicle options](docs/screenshots/add-account.png)
+
+![Enable Banking application setup with callback, legal links and PEM upload](docs/screenshots/enable-banking.png)
+
+![Interactive Brokers Flex Query instructions and connection fields](docs/screenshots/interactive-brokers.png)
+
+</details>
+
+<details>
+<summary><strong>Manual accounts, vehicles and card rewards</strong></summary>
+
+Choose the account type, currency and opening balance. Record new activity by hand or track a vehicle’s value, mileage and sale.
+
+![Manual account form with type, currency, starting balance and date](docs/screenshots/manual-account.png)
+
+![Manual activity form with transaction type, amount, date, category and note](docs/screenshots/manual-transaction.png)
+
+![Vehicle account with mileage, current value and controls to update the value or record a sale](docs/screenshots/vehicle.png)
+
+Enter a card’s base rate and category bonuses. The Overview guide compares saved rates when you search for a spending category.
+
+![Credit card reward settings with a base rate and grocery bonus](docs/screenshots/card-rewards.png)
+
+![Card recommendations by spending category on Overview](docs/screenshots/rewards-guide.png)
+
+</details>
+
+<details>
+<summary><strong>Transactions, receipts, splits, refunds and reimbursements</strong></summary>
+
+Search the ledger by merchant, account, category or date. Open a purchase to edit its details and tags, add notes and receipts, flag it for review or start a warranty.
+
+![Transaction search, date and category filters, totals and tracking badges](docs/screenshots/transactions.png)
+
+![Merchant and tag editor for a market purchase](docs/screenshots/transaction-details.png)
+
+![A grocery receipt fully allocated between groceries and general shopping](docs/screenshots/transaction-split.png)
+
+For a return, [track the expected refund](docs/using-daymark.md#track-a-refund) and link the credit to offset the original category. For shared costs, [group purchases under a person](docs/using-daymark.md#reimbursements) and confirm the incoming payment. Here, Robin owes half of a $72.74 dinner.
+
+![Book purchase with the expected refund, amount received and remaining balance](docs/screenshots/refund.png)
+
+![A proposed $36.37 repayment matching Robin’s share of dinner, with Link payment and Dismiss actions](docs/screenshots/reimbursement.png)
+
+</details>
+
+<details>
+<summary><strong>Review inbox, categories and rules</strong></summary>
+
+Review uncategorized purchases and unusual activity. Organize categories and subcategories, preview rule matches and narrow a rule by account or amount. Manual choices take priority.
+
+![Review inbox with three uncategorized transactions and new merchant flags](docs/screenshots/review.png)
+
+![Category groups alongside matching rules and their on and off switches](docs/screenshots/categories.png)
+
+![Coffee rule with match type, account, amount limits, category and review flag](docs/screenshots/category-rule.png)
+
+</details>
+
+<details>
+<summary><strong>Budgets, recurring bills and cash forecasts</strong></summary>
+
+Plan income, category limits, flexible spending and savings contributions together. Review suggested recurring charges before adding them to the schedule. The 30-day forecast uses cash balances and upcoming recurring activity.
+
+![Monthly budget with planned income, expenses, savings and funds left to budget](docs/screenshots/budget.png)
+
+![Scheduled bills, projected low balance and two suggested recurring patterns](docs/screenshots/recurring.png)
+
+![Monthly calendar showing rent, internet and electricity due dates](docs/screenshots/recurring-calendar.png)
+
+</details>
+
+<details>
+<summary><strong>Savings goals and funding accounts</strong></summary>
+
+Track progress toward each target. A goal can follow an account’s full balance or reserve a fixed amount from one or more accounts. Open a goal to compare the estimated finish date with your deadline.
+
+![Travel and emergency savings goals with progress, amounts remaining and dates](docs/screenshots/goals.png)
+
+![Emergency reserve with monthly contribution history and estimated completion](docs/screenshots/goal-progress.png)
+
+![Goal editor assigning a fixed amount from a savings account](docs/screenshots/goal-funding.png)
+
+</details>
+
+<details>
+<summary><strong>Personal loans, people and debt payoff</strong></summary>
+
+Track money owed in either direction, including open reimbursements. Open a loan to check interest, principal and repayments or attach an agreement. For [payoff planning](docs/using-daymark.md#loans-and-payoff-plans), compare the current schedule with avalanche and snowball strategies.
+
+![Loans and an outstanding reimbursement grouped under Personal loans](docs/screenshots/personal-loans.png)
+
+![People directory for finding or adding a counterparty](docs/screenshots/people.png)
+
+![Loan detail with outstanding principal, interest, a repayment and a document upload](docs/screenshots/loan-details.png)
+
+![Projected balances, payoff dates and interest under three payment strategies](docs/screenshots/payoff-planner.png)
+
+</details>
+
+<details>
+<summary><strong>Reports, filters and taxes</strong></summary>
+
+Alongside the cash-flow diagram above, compare income over time or break down spending. Filter by date, account, category, merchant or tag, then save the report to reuse its settings.
+
+![Spending by category with a donut chart, percentages and amounts](docs/screenshots/spending.png)
+
+![Six months of paycheck income shown as monthly bars](docs/screenshots/income.png)
+
+![Spending report with account, date, category, merchant and tag filters expanded](docs/screenshots/report-filters.png)
+
+Control which accounts and categories count for each tax location. The [tax report](docs/using-daymark.md#taxes) includes income, broker-reported realized gains, limited estimates and CSV export.
+
+![Tax location and account inclusion settings](docs/screenshots/tax-settings.png)
+
+![Yearly income, realized results, estimate coverage and export controls](docs/screenshots/taxes.png)
+
+</details>
+
+<details>
+<summary><strong>Investments, allocation and company research</strong></summary>
+
+Select one portfolio or combine accounts. Compare account value over time with the holdings breakdown, which shows allocation, market value and gains or losses.
+
+![Portfolio history, account selector, gains and allocation](docs/screenshots/investments.png)
+
+![Holdings table showing investment weights, market values and unrealized results](docs/screenshots/holdings.png)
+
+Open a symbol to [research the company](docs/using-daymark.md#research-a-company). These examples use simulated prices and financial statements for a fictional company.
+
+![Alto Robotics share price, company overview and research tabs](docs/screenshots/company-profile.png)
+
+![Five years of annual revenue, gross profit and net income for Alto Robotics](docs/screenshots/company-performance.png)
+
+</details>
+
+<details>
+<summary><strong>Manual holdings, precious metals and physical assets</strong></summary>
+
+Track a holding using market prices, metal content or a value you enter yourself. For coins, search the catalog or enter weight and purity. Dealer prices are separate from the metal valuation.
+
+![Manual portfolio showing cash, individual holdings and the Add holding action](docs/screenshots/manual-holdings.png)
+
+![Gold and silver coin form with search, metal, weight, purity, quantity and cost](docs/screenshots/precious-metals.png)
+
+Keep an inventory of physical items, record appraisals and sales, link purchases and warranties, and export the inventory. Daymark also has fields for watches, trading cards, property, motorcycles, RVs and crypto.
+
+![Collectibles inventory with a trading card’s value history and cost basis](docs/screenshots/physical-assets.png)
+
+![Watch entry with brand and reference number](docs/screenshots/watch.png)
+
+![Real estate entry with address, country and manual valuation](docs/screenshots/real-estate.png)
+
+![Crypto holding with a CoinGecko reference, quantity and unit value](docs/screenshots/crypto.png)
+
+</details>
+
+<details>
+<summary><strong>Warranties, claims and reminders</strong></summary>
+
+See which warranties expire soon. Open a purchase to file a claim or attach a receipt, photo or warranty document. Review upcoming reminders and choose whether to get weekly digests and time-sensitive email alerts.
+
+![Covered purchases with expiration dates, remaining time and status filters](docs/screenshots/warranties.png)
+
+![Espresso machine warranty with claim status and file attachments](docs/screenshots/warranty-details.png)
+
+![Notification preferences and upcoming bill and warranty reminders](docs/screenshots/notifications.png)
+
+</details>
+
+<details>
+<summary><strong>Imports, duplicate detection and CSV exports</strong></summary>
+
+Import Monarch transactions or balance history, a bank CSV or an OFX statement. Map the source accounts and inspect possible duplicates before committing any rows. Export the ledger in its original currencies from Settings.
+
+![Data settings with file import and transaction CSV download](docs/screenshots/data-settings.png)
+
+![A CSV preview with two ready rows and one possible duplicate excluded from import](docs/screenshots/import-preview.png)
+
+</details>
+
+<details>
+<summary><strong>Profiles, sharing, currency and appearance</strong></summary>
+
+Share an individual account or a profile. Viewers can read a profile, while household editors can also update budgets, goals and transaction categories. Use the sidebar profile switcher to change households.
+
+![Profile owner, household editor and separate account sharing options](docs/screenshots/sharing.png)
+
+Choose a theme and [primary currency](docs/using-daymark.md#primary-currency-display). The sidebar switch lets you compare converted and original amounts without rewriting the ledger.
+
+![System, light and dark themes and the primary currency setting](docs/screenshots/display-settings.png)
+
+</details>
+
+<details>
+<summary><strong>API keys and MCP access</strong></summary>
+
+Copy the endpoint for a [read-only API client](backend/API.md) or [connect Hermes](backend/README.md#hermes) with a profile-scoped MCP token. Check recent usage and revoke credentials you no longer need. MCP write access is optional.
+
+![API base URL, key creation and 30-day request activity](docs/screenshots/api-access.png)
+
+![MCP URL, read-only access selector, token creation and tool call activity](docs/screenshots/mcp-access.png)
+
+</details>
+
+<details>
+<summary><strong>Optional AI suggestions and assistant</strong></summary>
+
+Administrators can connect OpenAI, Anthropic or an OpenAI-compatible endpoint, choose a global model and override it by feature. Category suggestions and chat can be enabled independently. Check [what data the provider receives](docs/integrations/ai-models.md) first.
+
+![New model provider form with connection name and advanced model settings](docs/screenshots/ai-providers.png)
+
+![Installation-wide default model and separate switches for transaction suggestions and the assistant](docs/screenshots/ai-features.png)
+
+The assistant opens alongside the current page. This example uses a simulated provider and shows the suggested questions before a chat starts.
+
+![Daymark assistant with questions about spending, diversification and savings goals](docs/screenshots/assistant.png)
+
+</details>
+
+<details>
+<summary><strong>Sign-in and instance administration</strong></summary>
+
+Use Authentik to sign in and manage users, groups and administrator access. Admin separates provider credentials, bank connections and mail delivery from personal settings.
+
+![Daymark sign-in with Authentik](docs/screenshots/sign-in.png)
+
+![Identity provider, administrator session and Authentik settings](docs/screenshots/admin-users.png)
+
+![Integration credential status and setup actions for market and asset data](docs/screenshots/admin-keys.png)
+
+![Plaid and Enable Banking setup in Admin](docs/screenshots/admin-banking.png)
+
+![Email delivery settings for SMTP host, port, security, credentials and sender](docs/screenshots/admin-email.png)
+
+</details>
+
+<details>
+<summary><strong>Daymark on a phone</strong></summary>
+
+Install the PWA from a supported browser. Check net worth, look up a transaction or compare reward rates while shopping.
+
+<p>
+<a href="docs/screenshots/mobile-overview.png"><img src="docs/screenshots/mobile-overview.png" alt="Mobile net worth and asset breakdown" width="32%"></a>
+<a href="docs/screenshots/mobile-transactions.png"><img src="docs/screenshots/mobile-transactions.png" alt="Mobile transaction filters and ledger in dark mode" width="32%"></a>
+<a href="docs/screenshots/mobile-rewards.png"><img src="docs/screenshots/mobile-rewards.png" alt="Mobile card recommendations by spending category" width="32%"></a>
+</p>
+
+</details>
 
 ## Before you connect accounts
 
