@@ -15,8 +15,17 @@ export interface ReportFilters {
   group: ReportGroup;
 }
 
-export interface Totals { income: number; spending: number; net: number }
-export interface ReportRow extends Totals { key: string | null }
+export interface Totals { income: number; spending: number; net: number; fx?: number }
+export interface RefundFx {
+  id: string;
+  merchant: string;
+  date: string;
+  purchaseDate: string;
+  basis: number;
+  credit: number;
+  fx: number;
+}
+export interface ReportRow extends Totals { key: string | null; hasRefund?: boolean }
 export interface Report {
   current: Totals;
   previous: Totals & {start: string; end: string};
@@ -25,6 +34,8 @@ export interface Report {
   currencies: string[];
   displayCurrency?: string;
   missingRateDays?: number;
+  missingRefundRates?: number;
+  refundFx?: RefundFx[];
 }
 
 export interface ReportPresentation { mode: ReportMode; chart: ChartType; bars: BarLayout }
@@ -47,7 +58,7 @@ export function monthlyTrend(report: Report, filters: ReportFilters, base: Drill
     const last = new Date(cursor.getTime() - 86_400_000).toISOString().slice(0, 10);
     const range = {...base, start: first > filters.start ? first : filters.start, end: last < filters.end ? last : filters.end};
     const row = known.get(month);
-    output.push({month, label: monthLabel(month), income: row?.income ?? 0, spending: row?.spending ?? 0,
+    output.push({month, label: monthLabel(month), income: row?.income ?? 0, spending: row?.spending ?? 0, fx: row?.fx ?? 0,
       groups: row?.groups.map(group => ({id: chartKey(group.key), income: group.income, spending: group.spending})) ?? [],
       links: {income: {...range, flow: 'income'}, spending: {...range, flow: 'spending'}}});
   }

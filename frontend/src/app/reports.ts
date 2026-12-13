@@ -6,7 +6,7 @@ import { categoryLabel, money } from './finance';
 import { Icon } from './icon';
 import { PreviewStore } from './preview-store';
 import { ReportChart } from './report-chart';
-import { chartNames, chartsByMode, type BarLayout, type ChartDatum, type ChartType, type DrillLink, type Flow, type ReportMode } from './report-chart-data';
+import { chartNames, chartsByMode, refundExchangeTotals, type BarLayout, type ChartDatum, type ChartType, type DrillLink, type Flow, type ReportMode } from './report-chart-data';
 import { chartKey, monthlyTrend, sampleReport, type Report, type ReportFilters, type ReportGroup, type SavedReport } from './report-data';
 import { Modal, PageTitle } from './ui';
 import { dateKey, dayLabel, errorText, WorkflowResource } from './workflow-tools';
@@ -72,6 +72,7 @@ export default class Reports {
   private revision = 0;
   readonly visibleTotal = computed(() => this.report()?.current[this.selectedFlow() ?? 'net'] ?? 0);
   readonly previousTotal = computed(() => this.report()?.previous[this.selectedFlow() ?? 'net'] ?? 0);
+  readonly exchange = computed(() => refundExchangeTotals(this.report()?.refundFx ?? []));
   readonly savingsRate = computed(() => {
     const data = this.report()?.current;
     return data && data.income > 0 ? new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 1})
@@ -80,8 +81,8 @@ export default class Reports {
   readonly detailRows = computed(() => {
     const metric = this.selectedFlow();
     const rows = this.report()?.rows ?? [];
-    if (!metric) return rows.filter(row => row.income || row.spending);
-    return rows.filter(row => row[metric] !== 0).sort((a, b) => b[metric] - a[metric]);
+    if (!metric) return rows.filter(row => row.income || row.spending || row.hasRefund);
+    return rows.filter(row => row[metric] !== 0 || (metric === 'spending' && row.hasRefund)).sort((a, b) => b[metric] - a[metric]);
   });
   readonly income = computed(() => this.entries('income'));
   readonly spending = computed(() => this.entries('spending'));

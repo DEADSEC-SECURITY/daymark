@@ -2548,6 +2548,80 @@ async def test_expected_partial_refund_auto_links_when_plaid_credit_posts(runtim
 
 
 @pytest.mark.asyncio
+async def test_refund_exchange_differences_in_reports(runtime, monkeypatch):
+    from decimal import Decimal
+    from daymark import fx
+    from daymark.db import RefundExpectation, RefundMatch, TransactionSplit
+
+    settings, factory = runtime
+    owner = login(runtime, "refund-fx")
+    bank, account = refund_fixture(factory, owner)
+    bought, first, last = date(2025, 1, 10), date(2025, 2, 12), date(2025, 3, 15)
+    rates = {day: {"EUR": Decimal(1), "USD": Decimal(price)}
+             for day, price in [(bought, "1.25"), (first, "1"), (last, "2")]}
+    monkeypatch.setattr(fx, "reference_rates", lambda _: fx.ReferenceRates(rates))
+    with factory.begin() as db:
+        cats = dict(db.execute(select(Category.name, Category.id).where(Category.profile_id == owner[2])).all())
+        purchase = refund_row(db, owner, bank, account, "Shop", -10001, bought, category_id=cats["Clothing"])
+        one = refund_row(db, owner, bank, account, "Shop credit", 3333, first, tags=["return"])
+        two = refund_row(db, owner, bank, account, "Returns desk", 6668, last)
+        db.add(RefundExpectation(profile_id=owner[2], expense_id=purchase, expected=10001))
+        db.flush()
+        for credit, state in [(one, "automatic"), (two, "confirmed")]:
+            db.add(RefundMatch(profile_id=owner[2], expense_id=purchase, credit_id=credit, state=state))
+
+    base = "/api/profiles/" + owner[2]
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+
+        async def report(**options):
+            body = {"start": "2025-01-01", "end": "2025-03-31", "currency": "EUR", "convert_currency": True}
+            response = await client.post(base + "/reports/query", headers=owner[1], json={**body, **options})
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        # 100.01 USD cost 80.01 EUR. The two credits were worth 33.33 and 33.34 EUR.
+        full = await report(category_id=cats["Clothing"])
+        assert full["current"] == {"income": 0, "spending": 0, "fx": -1334, "net": -1334}
+        assert full["rows"] == [{"key": cats["Clothing"], "hasRefund": True, **full["current"]}]
+        assert [(row["spending"], row.get("fx", 0), row["net"]) for row in full["trend"]] == [
+            (8001, 0, -8001), (-2666, 667, 3333), (-5335, -2001, 3334)]
+        assert [(r["id"], r["basis"], r["credit"], r["fx"]) for r in full["refundFx"]] == [
+            (two, 5335, 3334, -2001), (one, 2666, 3333, 667)]
+        assert (await report(end="2025-02-28"))["current"]["spending"] == 5335
+        assert (await report(tag="return"))["current"]["fx"] == 667
+        assert (await report(merchant="desk"))["current"]["spending"] == -5335
+        march = await report(start="2025-03-01")
+        assert march["current"]["net"] == 3334 and march["previous"]["fx"] == 667
+        assert [row["id"] for row in march["refundFx"]] == [two]
+        assert (await report(currency="USD"))["refundFx"] == []
+        assert (await report(currency="USD", convert_currency=False))["current"] == dict(income=0, spending=0, net=0)
+        assert (await report(group="merchant"))["current"] == full["current"]
+        with factory.begin() as db:
+            db.add_all([TransactionSplit(profile_id=owner[2], transaction_id=purchase, position=i,
+                                         category_id=cats[category], amount=amount)
+                        for i, (category, amount) in enumerate([("Clothing", -5002), ("Groceries", -4999)])])
+        split = await report()
+        assert split["current"] == full["current"] and split["refundFx"] == full["refundFx"]
+        assert {row["key"]: row["spending"] for row in split["rows"]} == {
+            cats["Clothing"]: 0, cats["Groceries"]: 0}
+        groceries = await report(category_id=cats["Groceries"])
+        assert groceries["current"]["spending"] == 0 and len(groceries["refundFx"]) == 1
+        assert groceries["refundFx"][0]["id"] == two
+        del rates[last]
+        incomplete = await report()
+        assert incomplete["missingRefundRates"] == 1
+        assert incomplete["current"]["spending"] == 0 and incomplete["current"]["fx"] == 667
+        rates[last] = rates[first] = rates[bought]
+        unchanged = await report()
+        assert unchanged["refundFx"] == [] and unchanged["current"]["net"] == 0
+        del rates[bought]
+        missing = await report()
+        assert missing["missingRateDays"] == 1 and missing["refundFx"] == []
+        assert missing["current"] == dict(income=0, spending=0, net=0)
+
+
+@pytest.mark.asyncio
 async def test_linked_refunds_follow_purchase_category_in_transactions_and_reports(runtime):
     from daymark.db import RefundExpectation, RefundMatch
     from daymark.integration_reads import spending

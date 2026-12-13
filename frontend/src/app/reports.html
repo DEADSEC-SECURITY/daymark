@@ -74,6 +74,42 @@
       <div><dt>Change</dt><dd>{{ figure(visibleTotal() - previousTotal(), true) }}</dd></div>
     }
   </dl>
+  @if (data.refundFx?.length && mode() !== 'income') {
+    <details class="panel refund-fx">
+      <summary>
+        <strong>Refund exchange differences</strong>
+        <span>Gains <b class="inflow">{{ figure(exchange().gains, true) }}</b></span>
+        <span>Losses <b class="fx-loss">{{ figure(exchange().losses) }}</b></span>
+        <span>Net <b>{{ figure(exchange().net, true) }}</b></span>
+        <svg lucideIcon="chevron-down" aria-hidden="true"></svg>
+      </summary>
+      <p class="secondary">Refunds reverse spending at the purchase rate. The difference at the refund rate counts toward net cash flow and stays out of income and spending.</p>
+      <div class="table-frame">
+        <table class="data-table data-table-stacked" role="table" aria-label="Refund exchange differences">
+          <thead><tr><th scope="col">Refund</th><th scope="col" class="table-number">At purchase rate</th>
+            <th scope="col" class="table-number">At refund rate</th><th scope="col" class="table-number">Gain or loss</th></tr></thead>
+          <tbody>
+            @for (entry of data.refundFx; track entry.id) {
+              <tr role="row">
+                <th scope="row" role="rowheader">
+                  <a routerLink="/transactions" [queryParams]="{selected: entry.id}">{{ entry.merchant }}</a>
+                  <small class="secondary">Purchased {{ date(entry.purchaseDate, dateFormat) }} · Refunded {{ date(entry.date, dateFormat) }}</small>
+                </th>
+                <td class="table-number" role="cell"><span class="table-mobile-label" aria-hidden="true">At purchase rate</span>{{ figure(entry.basis) }}</td>
+                <td class="table-number" role="cell"><span class="table-mobile-label" aria-hidden="true">At refund rate</span>{{ figure(entry.credit) }}</td>
+                <td class="table-number" role="cell"><span class="table-mobile-label" aria-hidden="true">Gain or loss</span>
+                  <strong [class.inflow]="entry.fx > 0" [class.fx-loss]="entry.fx < 0">{{ figure(entry.fx, true) }}</strong></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </details>
+  }
+  @if (data.missingRefundRates; as count) {
+    <p class="secondary report-note">Missing refund rates for {{ count }} {{ count === 1 ? 'credit' : 'credits' }}.
+      Spending uses the purchase rate. Net cash flow excludes any unknown exchange differences.</p>
+  }
   @if (data.missingRateDays; as unavailable) {
     <p class="secondary report-note">Amounts on {{ unavailable }} {{ unavailable === 1 ? 'date' : 'dates' }} with missing exchange rates are excluded.</p>
   }
@@ -117,7 +153,7 @@
           </div>
         </header>
         <daymark-report-chart [mode]="mode()" [chart]="chart()" [bars]="bars()" [currency]="reportCurrency()"
-          [income]="income()" [spending]="spending()" [months]="months()" [total]="visibleTotal()" />
+          [income]="income()" [exchange]="exchange()" [spending]="spending()" [months]="months()" [total]="visibleTotal()" />
         @if (positiveChartHasAdjustments()) {
           <p class="secondary chart-note">Negative amounts appear in the breakdown and are included in the total.</p>
         }
@@ -158,7 +194,7 @@
                     }
                     @if (mode() !== 'income') {
                       <td class="table-number">
-                        @if (row.spending) { <a routerLink="/transactions" [queryParams]="drill(row.key, 'spending')"
+                        @if (row.spending || row.hasRefund) { <a routerLink="/transactions" [queryParams]="drill(row.key, 'spending')"
                           [attr.aria-label]="rowLabel(row.key) + ' spending ' + figure(row.spending)">{{ figure(row.spending) }}</a> }
                         @else { <span class="secondary">—</span> }
                       </td>
