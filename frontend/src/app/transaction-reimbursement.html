@@ -54,7 +54,7 @@
               <span>
                 @if (purchase.id === row().id) { <strong>{{ purchase.merchant }}</strong> }
                 @else { <button type="button" class="text-action" (click)="opened.emit(purchase.id)">{{ purchase.merchant }}</button> }
-                <small>{{ date(purchase.date, true) }}{{ purchase.id === row().id ? ' · This purchase' : '' }}</small>
+                <small>{{ date(purchase.date, true) }}{{ purchase.pending ? ' · Pending' : '' }}{{ purchase.id === row().id ? ' · This purchase' : '' }}</small>
               </span>
               <strong>{{ money(-purchase.amount, false, purchase.currency) }}</strong>
             </li>
@@ -108,6 +108,9 @@
         <label>Expected reimbursement{{ row().currency ? ' (' + row().currency + ')' : '' }}
           <input #amount required inputmode="decimal" maxlength="12"
             [value]="((entry?.expected ?? -row().amount) / 100).toFixed(2)">
+          @if (hasPending()) {
+            <small>The full amount follows the final total. A partial amount stays fixed up to that total.</small>
+          }
         </label>
         @if (error() || people.error()) { <p class="form-error" role="alert">{{ error() || people.error() }}</p> }
         <div class="refund-choice">

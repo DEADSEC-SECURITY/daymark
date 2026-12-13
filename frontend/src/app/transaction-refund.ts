@@ -45,6 +45,7 @@ export class TransactionRefund {
     effect(() => {
       this.transactionId();
       this.row().amount;
+      this.row().pending;
       this.store.activeId();
       untracked(() => {
         this.editing.set(false);

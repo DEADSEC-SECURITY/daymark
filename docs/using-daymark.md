@@ -16,7 +16,9 @@ In **Accounts**, open a credit card to enter its base rate, category bonuses, an
 
 ## Track a refund
 
-Open a posted purchase in **Transactions** and choose **Track a refund**. Enter the full or partial amount you expect.
+Open a pending or posted purchase in **Transactions** and choose **Track a refund**. Enter the full or partial amount you expect. Matching and manual linking start when the purchase posts.
+
+If you expect the full amount, Daymark follows the final charge. A partial amount stays fixed up to the final charge. Choose **Edit expected refund** to change it before or after posting.
 
 Daymark links a posted credit automatically when the account, currency, merchant evidence, and outstanding amount identify one matching purchase within 180 days. Different amounts, amount-only matches, and competing purchases appear under **Possible refunds**. Use **Link refund** to confirm a credit or **Dismiss** to remove it from the suggestions. The purchase shows amounts returned and still due, with links to the individual credits. Each credit links back to its purchase.
 
@@ -34,7 +36,9 @@ Partial refunds reverse only the returned amount at the purchase rate. For a spl
 
 ## Reimbursements
 
-In **Transactions**, open a purchase someone will pay you back for and choose **Track a reimbursement**. The card works like refund tracking: it shows what is expected, received, and still owed, suggests incoming payments that match, and lets you link or dismiss them. Select several purchases to track them as one reimbursement. **Reimbursements** on the Transactions page lists who still owes you.
+In **Transactions**, open a pending or posted purchase and choose **Track a reimbursement**. Select a person, enter their share and save. Choose **Include other purchases** to group several purchases in the same currency. You can link a posted repayment even while the purchase is pending.
+
+The full amount follows the final purchase total. A partial amount stays fixed up to that total. For example, if a $60 dinner posts at $72 with a tip, a $30 share stays at $30. Choose **Edit reimbursement** to change it to $36. **Reimbursements** on the Transactions page lists who still owes you.
 
 If a friend paid before the purchase posted, suggestions look back seven days before the first purchase. Search by amount, merchant, description or account to check older credits in the same currency. You can link a payment once it posts.
 

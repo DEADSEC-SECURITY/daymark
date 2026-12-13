@@ -105,8 +105,48 @@ def recorded_rows(db, profile_id, group_ids):
     return result
 
 
+def reconcile_pending_purchases(db, profile_id, changed, cancelled):
+    """Adjust once per group, even when several authorizations change in one sync."""
+    before = {}
+    groups = set()
+    refunds = {tracker.expense_id: tracker for tracker in db.scalars(select(RefundExpectation).where(
+        RefundExpectation.profile_id == profile_id, RefundExpectation.expense_id.in_(changed.keys())))}
+    links = {link.transaction_id: link for link in db.scalars(select(ReimbursementTransaction).where(
+        ReimbursementTransaction.profile_id == profile_id, ReimbursementTransaction.role == "purchase",
+        ReimbursementTransaction.transaction_id.in_(changed.keys())))}
+    for key in refunds.keys() | links.keys():
+        cost, row = changed[key]
+        refund, link = refunds.get(key), links.get(key)
+        if row.id != key:
+            # Both records were imported before the bank identified the pending predecessor.
+            if db.get(RefundExpectation, (profile_id, row.id)) or db.get(ReimbursementTransaction, (profile_id, row.id)):
+                continue
+            if refund:
+                refund.expense_id = row.id
+            if link:
+                link.transaction_id = row.id
+        if refund and row.id not in cancelled and row.amount < 0:
+            refund.expected = -row.amount if refund.expected == cost else min(refund.expected, -row.amount)
+        if link:
+            before[row.id] = cost
+            groups.add(link.reimbursement_id)
+    if not groups:
+        return
+    db.flush()
+    for group_id, rows in recorded_rows(db, profile_id, groups).items():
+        group = db.get(Reimbursement, (profile_id, group_id))
+        purchases = [row for role, row in rows if role == "purchase"]
+        old_total = sum(before.get(row.id, -row.amount) for row in purchases)
+        total = sum(-row.amount for row in purchases if row.id not in cancelled)
+        if total > 0:
+            group.expected = total if group.expected == old_total else min(group.expected, total)
+        elif not any(role == "payment" for role, _ in rows):
+            # An expired authorization with no remaining purchases must not keep generating reminders.
+            db.delete(group)
+
+
 def reimbursement_json(group, person, rows):
-    purchases = [summary(row) for role, row in rows if role == "purchase"]
+    purchases = [{**summary(row), "pending": row.pending} for role, row in rows if role == "purchase"]
     payments = [{**summary(row), "pending": row.pending} for role, row in rows if role == "payment"]
     received = sum(row["amount"] for row in payments if not row["pending"] and row["amount"] > 0
                    and row["currency"] == group.currency)
@@ -264,8 +304,8 @@ def mount_reimbursements(app, Database, ReadUser, WriteUser):
         purchases = db.scalars(select(Transaction).options(raiseload(Transaction.splits)).where(
             Transaction.profile_id == profile_id, Transaction.id.in_(ids),
         )).all()
-        if len(purchases) != len(ids) or any(not purchase_eligible(db, row) for row in purchases):
-            raise HTTPException(422, "Choose posted purchases from this profile.")
+        if len(purchases) != len(ids) or any(not purchase_eligible(db, row, allow_pending=True) for row in purchases):
+            raise HTTPException(422, "Choose purchases from this profile that are not transfers.")
         if len({row.currency for row in purchases}) != 1:
             raise HTTPException(422, "Choose purchases in the same currency.")
         if db.scalar(select(ReimbursementTransaction.transaction_id).where(

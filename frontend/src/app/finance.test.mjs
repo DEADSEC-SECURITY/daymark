@@ -162,6 +162,17 @@ test('warranty helpers follow the calendar and describe the time left', async ()
   assert.equal(coverageShare({ purchasedOn: '2020-01-01', expiresOn: '2021-01-01' }, today), 1);
 });
 
+test('pending purchases can join a reimbursement without admitting transfers or tracked purchases', async () => {
+  const { canTrackReimbursement } = await import('./finance.ts');
+  const categories = [{ id: 'move', kind: 'transfer' }];
+  const purchase = { amount: -5000, pending: true };
+  assert.equal(canTrackReimbursement(purchase, categories), true);
+  for (const invalid of [{amount: 5000}, {amount: 0}, {transfer: true}, {categoryId: 'move'},
+                         {refund: {status: 'due'}}, {reimbursement: {role: 'purchase'}}]) {
+    assert.equal(canTrackReimbursement({...purchase, ...invalid}, categories), false);
+  }
+});
+
 test('reimbursement changes relabel purchases, linked payments and suggested payments', async () => {
   const { reimbursementBadges } = await import('./finance.ts');
   const waiting = { id: 'g', remaining: 5000, purchases: [{ id: 'buy' }], payments: [],

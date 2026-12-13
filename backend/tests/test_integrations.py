@@ -2497,6 +2497,121 @@ def refund_row(db, identity, bank_id, account_id, name, amount, day, **flags):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("expected", "posted", "final"), [(8000, 9500, 9500), (8000, 6500, 6500),
+                                                         (3000, 8500, 3000), (5000, 4500, 4500)])
+async def test_pending_refund_waits_for_posting_and_keeps_local_id(runtime, expected, posted, final):
+    from daymark.ledger import persist_transactions
+
+    settings, factory = runtime
+    owner = login(runtime, "pending-purchase")
+    bank, card = refund_fixture(factory, owner)
+    day = date(2026, 11, 2)
+    with factory.begin() as db:
+        purchase = refund_row(db, owner, bank, card, "Bookshop", -8000, day, pending=True)
+        provider = db.get(Transaction, purchase).provider_id
+        credit = refund_row(db, owner, bank, card, "Bookshop refund", final, day + timedelta(days=2))
+        transfer = refund_row(db, owner, bank, card, "Transfer", -8000, day, transfer=True, pending=True)
+    base = f"/api/profiles/{owner[2]}"
+    url = base + "/transactions/" + purchase + "/refund"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        headers = owner[1]
+        for key in (transfer, credit):
+            invalid = await client.put(base + f"/transactions/{key}/refund", headers=headers, json={"expected": 100})
+            assert invalid.status_code == 422
+        assert (await client.put(url, headers=headers, json={"expected": 8001})).status_code == 422
+        tracking = (await client.put(url, headers=headers, json={"expected": expected})).json()["tracking"]
+        assert tracking["remaining"] == expected and not tracking["credits"] and not tracking["candidates"]
+        assert (await client.put(url + "/matches/" + credit, headers=headers, json={"action": "link"})).status_code == 404
+        group = await client.put(base + "/reimbursements/" + str(uuid4()), headers=headers,
+                                 json={"purchases": [purchase], "person_name": "Robin"})
+        assert group.status_code == 409
+        rows = (await client.get(base + "/transactions")).json()["rows"]
+        assert next(row for row in rows if row["id"] == purchase)["refund"]["status"] == "due"
+        entry = {"account_id": "card", "transaction_id": "book-posted", "pending_transaction_id": provider,
+                 "date": "2026-11-03", "name": "Bookshop", "amount": posted / 100, "pending": False}
+        for _ in range(2):
+            with factory.begin() as db:
+                persist_transactions(db, db.get(BankItem, bank), {"card": db.get(Account, card)},
+                                     [{"removed": [{"transaction_id": provider}]}, {"added": [entry]}])
+            after = (await client.get(url)).json()["tracking"]
+            assert after["expected"] == after["returned"] == final
+            assert [row["id"] for row in after["credits"]] == [credit]
+        assert (await client.put(url, headers=headers, json={"expected": posted})).json()["tracking"]["expected"] == posted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("expected", "final"), [(12500, 13500), (4500, 4500)])
+async def test_pending_reimbursement_group_follows_posted_total_and_can_be_edited(runtime, expected, final):
+    from daymark.ledger import persist_transactions
+
+    settings, factory = runtime
+    owner = login(runtime, "pending-group")
+    bank, card = refund_fixture(factory, owner)
+    day = date(2026, 11, 2)
+    with factory.begin() as db:
+        first = refund_row(db, owner, bank, card, "Lunch", -8000, day, pending=True)
+        second = refund_row(db, owner, bank, card, "Tickets", -4000, day, pending=True)
+        extra = refund_row(db, owner, bank, card, "Snack", -500, day)
+        credit = refund_row(db, owner, bank, card, "Payment", 2000, day, transfer=True)
+        a, b = [db.get(Transaction, key).provider_id for key in (first, second)]
+    base = f"/api/profiles/{owner[2]}"
+    url = base + "/reimbursements/" + str(uuid4())
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        headers = owner[1]
+        data = {"purchases": [first, second, extra], "person_name": "Robin", "expected": expected}
+        group = (await client.put(url, headers=headers, json=data)).json()
+        assert {row["id"] for row in group["purchases"] if row["pending"]} == {first, second}
+        assert (await client.put(base + f"/transactions/{first}/refund", headers=headers, json={"expected": 1})).status_code == 409
+        assert (await client.put(url + "/payments/" + credit, headers=headers)).status_code == 204
+        with factory.begin() as db:
+            entry = {"account_id": "card", "date": "2026-11-03", "pending": False}
+            persist_transactions(db, db.get(BankItem, bank), {"card": db.get(Account, card)}, [{
+                "added": [{**entry, "name": "Lunch", "transaction_id": "posted", "pending_transaction_id": a, "amount": 110}],
+                "modified": [{**entry, "name": "Tickets", "transaction_id": b, "amount": 20}],
+                "removed": [{"transaction_id": a}],
+            }])
+        after = (await client.get(url)).json()
+        assert after["person"] == "Robin" and after["expected"] == final and after["received"] == 2000
+        assert {row["id"] for row in after["purchases"] if not row["pending"]} == {first, second, extra}
+        assert (await client.patch(url, headers=headers, json={"expected": 13501})).status_code == 422
+        assert (await client.patch(url, headers=headers, json={"expected": 6000})).json()["remaining"] == 4000
+
+
+@pytest.mark.asyncio
+async def test_late_pending_reference_and_cancelled_authorization(runtime):
+    from daymark.ledger import persist_transactions
+
+    settings, factory = runtime
+    owner = login(runtime, "pending-references")
+    bank, card = refund_fixture(factory, owner)
+    day = date(2026, 11, 2)
+    with factory.begin() as db:
+        hold = refund_row(db, owner, bank, card, "Shop", -3000, day, pending=True)
+        posted = refund_row(db, owner, bank, card, "Shop", -3500, day)
+        expired = refund_row(db, owner, bank, card, "Shop", -3000, day, pending=True)
+        a, b, c = [db.get(Transaction, key).provider_id for key in (hold, posted, expired)]
+    base = f"/api/profiles/{owner[2]}"
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        use_identity(client, owner)
+        groups = base + "/reimbursements"
+        data = {"purchases": [expired], "person_name": "Robin"}
+        assert (await client.put(groups + "/" + str(uuid4()), headers=owner[1], json=data)).status_code == 201
+        tracked = await client.put(base + f"/transactions/{hold}/refund", headers=owner[1], json={"expected": 3000})
+        assert tracked.status_code == 200
+        with factory.begin() as db:
+            persist_transactions(db, db.get(BankItem, bank), {"card": db.get(Account, card)}, [{
+                "modified": [{"account_id": "card", "name": "Shop", "transaction_id": b, "pending_transaction_id": a,
+                              "date": day.isoformat(), "amount": 35, "pending": False}],
+                "removed": [{"transaction_id": a}, {"transaction_id": c}],
+            }])
+        assert (await client.get(groups)).json() == []
+        after = (await client.get(base + f"/transactions/{posted}/refund")).json()
+        assert after["tracking"]["expected"] == 3500
+
+
+@pytest.mark.asyncio
 async def test_expected_partial_refund_auto_links_when_plaid_credit_posts(runtime):
     from daymark.ledger import persist_transactions
 

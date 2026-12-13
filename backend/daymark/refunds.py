@@ -41,9 +41,10 @@ def transaction(db, profile_id, transaction_id):
     return row
 
 
-def purchase_eligible(db, row):
+def purchase_eligible(db, row, *, allow_pending=False):
     category = db.get(Category, row.category_id) if row.category_id else None
-    return row.amount < 0 and not row.pending and not row.transfer and not (category and category.kind == "transfer")
+    return (row.amount < 0 and (allow_pending or not row.pending)
+            and not row.transfer and not (category and category.kind == "transfer"))
 
 
 def can_link_credit(db, expense, credit):
@@ -267,7 +268,7 @@ def refund_state(db, row):
         original, link = result
         return {"original": summary(original) if valid_match(db, original, link, row) and purchase_eligible(db, original) else None}
     tracking = db.get(RefundExpectation, (row.profile_id, row.id))
-    eligible = purchase_eligible(db, row)
+    eligible = purchase_eligible(db, row, allow_pending=True)
     if not tracking or not eligible:
         return {"eligible": eligible, "tracking": None}
     linked, returned, candidates = tracked_state(db, row, tracking)
@@ -301,7 +302,7 @@ def ledger_refunds(db, profile_id, rows):
             Transaction.date <= max(row.date for row in unlinked),
         ).order_by(Transaction.date.desc(), Transaction.id).limit(BADGE_SCAN))
     for tracking, expense in found:
-        if not purchase_eligible(db, expense):
+        if not purchase_eligible(db, expense, allow_pending=True):
             continue
         _, returned, candidates = tracked_state(db, expense, tracking)
         if expense.id in page:
@@ -326,8 +327,8 @@ def mount_refunds(app, Database, ReadUser, WriteUser):
     def track(profile_id: str, transaction_id: str, body: RefundInput, db: Database, user: WriteUser):
         lock_owned_profile(db, user, profile_id)
         row = transaction(db, profile_id, transaction_id)
-        if not purchase_eligible(db, row) or body.expected > -row.amount:
-            raise HTTPException(422, "Enter a refund amount up to the original posted purchase.")
+        if not purchase_eligible(db, row, allow_pending=True) or body.expected > -row.amount:
+            raise HTTPException(422, "Enter a refund amount up to the purchase total.")
         if db.get(ReimbursementTransaction, (profile_id, transaction_id)):
             raise HTTPException(409, "This purchase is already tracked as a reimbursement.")
         tracking = db.get(RefundExpectation, (profile_id, transaction_id))
