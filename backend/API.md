@@ -19,7 +19,8 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | POST /api/profiles/{profile}/imports/monarch/preview | Validate CSV rows and check overlap without writing ledger data |
 | POST /api/profiles/{profile}/imports/monarch/commit | Import rows from a verified preview into the owner's profile |
 | POST /api/profiles/{profile}/sync | Queue an owner-requested sync |
-| POST /api/profiles/{profile}/viewers | Give an existing verified user view access |
+| POST /api/profiles/{profile}/viewers | Give an existing verified user profile access. Optional `can_edit` enables household editing. |
+| PUT /api/profiles/{profile}/viewers/{viewer} | Change a viewer’s household editor role using `can_edit` |
 | DELETE /api/profiles/{profile}/viewers/{viewer} | Revoke view access |
 | PATCH /api/profiles/{profile}/transactions/{transaction} | Set or clear a category and optionally remember the merchant |
 | GET /api/profiles/{profile}/transactions/{transaction}/details | List the owner's note and photo IDs |
@@ -55,6 +56,13 @@ The browser and FastAPI share one origin. Authentik handles sign-in through conf
 | POST /api/profiles/{profile}/mcp-tokens | Issue a scoped credential, returned once |
 | GET /api/profiles/{profile}/mcp-tokens | List the owner's credentials without their secrets |
 | DELETE /api/profiles/{profile}/mcp-tokens/{token} | Revoke a credential |
+| GET or POST /api/profiles/{profile}/ai/assistant | Read assistant availability and policy, or submit a question with that policy. Owner only. |
+| GET or POST /api/admin/ai/providers | List or add a model provider as a site administrator |
+| PUT or DELETE /api/admin/ai/providers/{id} | Update or remove a saved provider |
+| POST /api/admin/ai/providers/{id}/refresh or /test | Refresh the model catalog or test a selected model with fictional data |
+| GET /api/admin/ai/features | Read global AI feature configuration |
+| PUT /api/admin/ai/default-model | Set the default model for the instance |
+| PUT /api/admin/ai/features/{task} | Configure `assistant` or `transaction-categorization` globally |
 | POST /mcp | Discover or call profile-scoped MCP tools over Streamable HTTP using a Daymark bearer token |
 
 Anonymous requests receive HTTP 401. A nonexistent or inaccessible profile receives HTTP 404. Viewers get HTTP 403 from owner operations on a profile they can view. External provider failures return a safe error. Auth responses and financial data use no-store.

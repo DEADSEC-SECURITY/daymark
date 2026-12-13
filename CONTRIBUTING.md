@@ -5,7 +5,7 @@ Use the [README](README.md) to choose between the sample dashboard and a connect
 ## Development workflow
 
 1. Fork or clone the repository and create a branch for your change.
-2. Keep the change focused. Extend the existing tests when behavior changes, especially around profile access, Plaid sync, and the read-only MCP.
+2. Keep the change focused. Extend the existing tests when behavior changes, especially around profile access, Plaid sync, and the boundary between read-only and read-write MCP tokens.
 3. Run the relevant checks below. For a UI change, include screenshots from phone and tablet widths when they help explain the result.
 4. Open a pull request against `main`. Explain the change, describe how you tested it, and include any migration or configuration steps reviewers need.
 
@@ -23,6 +23,7 @@ From the repository root, run the frontend tests and production build.
 
 ```sh
 npm ci
+npx --no-install tsc --noEmit -p frontend/tsconfig.app.json
 npm test
 npm run build
 ```
@@ -31,6 +32,7 @@ From `backend/`, install the locked dependencies and run the backend tests.
 
 ```sh
 uv sync --locked
+uvx --from ruff==0.15.2 ruff check --select E9,F63,F7,F82 .
 uv run --locked pytest -q
 ```
 

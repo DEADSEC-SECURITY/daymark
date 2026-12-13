@@ -1,104 +1,369 @@
 # Daymark
 
-Daymark is an MIT-licensed, self-hosted personal finance dashboard. It connects bank accounts and cards through Plaid, stores a ledger in PostgreSQL, and gives Hermes profile-scoped MCP access with optional write permissions. Authentik OIDC provides separate sign-ins. Profile owners can share balances and transactions with other Daymark users.
+Daymark is a self-hosted personal finance app for tracking spending, investments and net worth across accounts and currencies. Start with manual entries, import a statement or connect a bank. Follow a number from a cash-flow chart back to the purchases behind it.
 
-Use **Recurring** to confirm patterns in posted activity and see an estimated schedule. **Review** supports bulk categorization, merchant names, tags, and splits while notes and receipts stay private to the owner. **Budget** supports category limits, rollovers, and shared flexible spending limits. **Reports** saves date ranges and filters with transaction drilldowns. Overview net-worth history uses recorded balances from bank syncs and imported balance history.
+[Screenshot tour](#screenshot-tour) · [Try the demo](#try-the-sample-dashboard) · [Self-host](#run-with-connected-data) · [User guide](docs/using-daymark.md) · [Integrations](docs/integrations/README.md) · [Configuration](docs/configuration.md) · [Contribute](CONTRIBUTING.md)
 
-In **Goals**, follow the full balances of one or more accounts, set aside fixed amounts, or combine both. Open a goal to see contribution history and an estimated completion month. The estimate averages up to six completed months of actual contributions recorded in Budget, or the net posted activity in accounts linked by full balance when contributions have yet to be recorded.
+![Daymark overview showing six months of net worth, upcoming payments and recent transactions with fictional data](docs/screenshots/overview.png)
 
-Use **Debts** to track personal loans, daily simple interest, and repayments by person. In **Debts → People**, link a contact with the verified email they use to sign in to Daymark. When you share a debt, that person sees a read-only ledger and an unread notice in **Debts → Shared with me**. Notes and attached contracts stay private to the owner.
-
-In **Transactions**, open a purchase someone will pay you back for and choose **Track a reimbursement**. The card works like refund tracking: it shows what is expected, received, and still owed, suggests incoming payments that match, and lets you link or dismiss them. Select several purchases to track them as one reimbursement. **Reimbursements** on the Transactions page lists who still owes you.
-
-Use **Warranties** to record what you bought, how long it is covered, and where the receipt is. Choose a preset length, a custom one, or a lifetime warranty, and Daymark shows the last covered day and flags warranties ending within 90 days. Link the purchase from **Transactions** to fill in the date, store, and price and to show that transaction's receipt photos. You can also add a product photo, a model number, a serial number, and PDF or photo documents. Search by product, store, model, or serial number when you need to make a claim. Open a warranty and choose **Start a claim** to follow it from filed, through awaiting a return, refund, or replacement, to refunded, replaced, or rejected. Select a later step, then what you are waiting for or how it ended. The **Open claims** filter lists the ones still in progress. Warranties stay private to the owner.
-
-Use **Taxes** to see each tax year's income and realized investment gains and losses for every country you report to. Add your tax places in **Settings**, then **Taxes**, with the currency each one reports in, the day its tax year starts, and whether it counts everything you own and earn or only accounts held in that country. Say where each account is held, and choose accounts, income categories, or single transactions to always count or never count in a place. Daymark converts each amount at the ECB rate for its date. Income comes from transactions in income categories and is grouped as employment, interest, dividends, rental, or other income. Daymark picks the group from each category's name, and you can choose it yourself under **Income categories**. Realized results come from the result your broker reports for each closing trade and are marked as an estimate when a trade is in another currency than the tax place. Daymark also shows when the shares in each sale were bought. It reads the purchase dates from the closed lots in your Interactive Brokers report. Without closed lots, it matches each sale to your oldest purchases on record, first in, first out. The page also lists what to check before you file, such as deposits without a category, accounts with no country, and amounts with no exchange rate. Select a total to see the transactions or trades behind it, or download the year as a CSV file. For Portugal and the United States, the page also estimates the tax on interest, dividends, rental income, and net realized gains. It shows each step of the sum and lists what it leaves out. Portugal compares the flat rates with englobamento. The United States estimate is federal only. It taxes sales held for more than one year at the long-term rates and the rest at ordinary rates. It shows a range, because Daymark does not know which dividends are qualified. A sale with no purchase date on record is counted both ways. Answer the estimate's questions, such as filing status and other income, to tax the income at your own rate. Daymark does not estimate tax on employment income, apply treaty relief or credits for tax paid in another country, or fill in a return. Each country's rates are one small file per tax year. To add a country or a year, see [`backend/daymark/tax_rules/README.md`](backend/daymark/tax_rules/README.md). Taxes are private to the owner.
-
-In **Debts → Payoff planner**, linked credit and loan accounts appear alongside manual accounts and personal loans you owe. Add APR and statement payment amounts to compare scheduled payments, avalanche, and snowball. Compare extra monthly payments or a one-time extra payment to see projected payoff dates and interest. Simulations do not create payments or update budgets.
-
-In **Reports**, switch between Cash Flow, Spending, and Income. Use the flow diagram to see where money went, or use trend bars to compare months. Donut, ranked bar, and treemap views show which groups account for the most spending or income. Select a chart segment or breakdown row to open its transactions. Saved reports keep the chosen chart, grouping, and filters.
-
-In **Settings → Categories**, edit a group or category to choose a different icon. The icon appears in the category list, transactions, budget, and category report breakdowns.
-
-In **Budget**, set monthly income targets, expense limits, and planned contributions for savings goals. A negative expense amount reduces the plan. Limits within flexible spending allocate part of the shared pool. Savings targets can repeat from the selected month, and each month's contributed amount is recorded separately.
-
-In **Debts**, track personal loans, due dates, and partial repayments in your own profile. Each repayment updates the outstanding amount and stays in the loan history.
-
-In **Accounts**, open a credit card to enter its base rate, category bonuses, and optional manual rewards balance. On the **Overview**, search spending categories or expand the ten categories with the highest posted spending over 90 days. Daymark compares the rates you enter, using your estimated value per point for points and miles. Plaid identifies cards through account data. Its consumer-facing Accounts and Liabilities APIs do not include reward balances. [Plaid Accounts](https://plaid.com/docs/api/accounts/) · [Plaid Liabilities](https://plaid.com/docs/api/products/liabilities/)
-
-[Try the sample dashboard](#try-the-sample-dashboard) · [Run with connected data](#run-with-connected-data) · [Import from Monarch](#import-from-monarch) · [Environment variables](#environment-variables) · [Contribute](CONTRIBUTING.md)
+All screenshots use fictional data from local demos.
 
 ## Try the sample dashboard
 
-Install a [supported Node version for Angular 22](https://angular.dev/reference/versions). From the repository root, run:
+Use Node.js 24.15 or later in the 24.x series, or another [version supported by the frontend](frontend/package.json). From a terminal, run
 
 ```sh
+git clone https://github.com/DEADSEC-SECURITY/daymark.git
+cd daymark
 npm ci
 npm start
 ```
 
-Open [http://127.0.0.1:4200](http://127.0.0.1:4200). The sample session resets on reload and runs without a database, Authentik, or Plaid keys.
+Open [127.0.0.1:4200](http://127.0.0.1:4200). Try **Reports → Cash Flow**, then open **Transactions** and change a category. Reload to reset the sample ledger. The preview runs entirely in the browser. Some screens, including bank linking and company research, require the connected app.
+
+## What you can do
+
+| Task | How it works |
+| --- | --- |
+| Reconcile purchases | [Link a full or partial refund](docs/using-daymark.md#track-a-refund) to reduce spending in the original category. Track [reimbursements](docs/using-daymark.md#reimbursements) across multiple purchases and match incoming payments. |
+| Plan a month | Set income targets, flexible spending limits and savings contributions. Link accounts to a goal, review recurring charges and compare [debt payoff plans](docs/using-daymark.md#loans-and-payoff-plans). |
+| Track net worth | Combine cash, investments, debts, vehicles and [physical assets](docs/using-daymark.md#track-a-manual-account). Keep original amounts and view [dated currency conversions](docs/using-daymark.md#primary-currency-display). |
+| Follow investments | Import positions and trades from [Interactive Brokers](docs/integrations/interactive-brokers.md), enter holdings manually and [research companies](docs/using-daymark.md#research-a-company) with Finnhub. |
+| Keep purchase records | Attach receipts, track [warranties and claims](docs/using-daymark.md#purchases-and-warranties) and set up [reminders](backend/README.md#notifications). |
+| Share selectively | Share one account, grant profile viewing access or let a household editor update budgets, goals and transaction categories. |
+| Prepare records | Export transactions as CSV and review [tax-year income and realized gains](docs/using-daymark.md#taxes). Estimates have limited coverage and require your review. |
+
+![Cash flow report in dark mode showing how sample income splits between spending categories and retained cash](docs/screenshots/reports.png)
+
+## Screenshot tour
+
+Expand a section to explore a workflow. Some screens require the [connected app](#run-with-connected-data). The examples use simulated market data and AI connections.
+
+<details>
+<summary><strong>Accounts, balances and bank connections</strong></summary>
+
+Open an account to check recent activity, inspect balance history or archive it while keeping its records. The connections list shows when a bank last synced and where to disconnect it.
+
+![Accounts grouped by type alongside a checking balance and recent deposit](docs/screenshots/accounts.png)
+
+![Dated balances for the checking account](docs/screenshots/history.png)
+
+Choose a provider or create a manual account. The [connection guides](docs/integrations/README.md) cover Plaid, Enable Banking and Interactive Brokers.
+
+![Provider picker with bank, brokerage, manual account and vehicle options](docs/screenshots/add-account.png)
+
+![Enable Banking application setup with callback, legal links and PEM upload](docs/screenshots/enable-banking.png)
+
+![Interactive Brokers Flex Query instructions and connection fields](docs/screenshots/interactive-brokers.png)
+
+</details>
+
+<details>
+<summary><strong>Manual accounts, vehicles and card rewards</strong></summary>
+
+Choose the account type, currency and opening balance. Record new activity by hand or track a vehicle’s value, mileage and sale.
+
+![Manual account form with type, currency, starting balance and date](docs/screenshots/manual-account.png)
+
+![Manual activity form with transaction type, amount, date, category and note](docs/screenshots/manual-transaction.png)
+
+![Vehicle account with mileage, current value and controls to update the value or record a sale](docs/screenshots/vehicle.png)
+
+Enter a card’s base rate and category bonuses. The Overview guide compares saved rates when you search for a spending category.
+
+![Credit card reward settings with a base rate and grocery bonus](docs/screenshots/card-rewards.png)
+
+![Card recommendations by spending category on Overview](docs/screenshots/rewards-guide.png)
+
+</details>
+
+<details>
+<summary><strong>Transactions, receipts, splits, refunds and reimbursements</strong></summary>
+
+Search the ledger by merchant, account, category or date. Open a purchase to edit its details and tags, add notes and receipts, flag it for review or start a warranty.
+
+![Transaction search, date and category filters, totals and tracking badges](docs/screenshots/transactions.png)
+
+![Merchant and tag editor for a market purchase](docs/screenshots/transaction-details.png)
+
+![A grocery receipt fully allocated between groceries and general shopping](docs/screenshots/transaction-split.png)
+
+For a return, [track the expected refund](docs/using-daymark.md#track-a-refund) and link the credit to offset the original category. For shared costs, [group purchases under a person](docs/using-daymark.md#reimbursements) and confirm the incoming payment. Here, Robin owes half of a $72.74 dinner.
+
+![Book purchase with the expected refund, amount received and remaining balance](docs/screenshots/refund.png)
+
+![A proposed $36.37 repayment matching Robin’s share of dinner, with Link payment and Dismiss actions](docs/screenshots/reimbursement.png)
+
+</details>
+
+<details>
+<summary><strong>Review inbox, categories and rules</strong></summary>
+
+Review uncategorized purchases and unusual activity. Organize categories and subcategories, preview rule matches and narrow a rule by account or amount. Manual choices take priority.
+
+![Review inbox with three uncategorized transactions and new merchant flags](docs/screenshots/review.png)
+
+![Category groups alongside matching rules and their on and off switches](docs/screenshots/categories.png)
+
+![Coffee rule with match type, account, amount limits, category and review flag](docs/screenshots/category-rule.png)
+
+</details>
+
+<details>
+<summary><strong>Budgets, recurring bills and cash forecasts</strong></summary>
+
+Plan income, category limits, flexible spending and savings contributions together. Review suggested recurring charges before adding them to the schedule. The 30-day forecast uses cash balances and upcoming recurring activity.
+
+![Monthly budget with planned income, expenses, savings and funds left to budget](docs/screenshots/budget.png)
+
+![Scheduled bills, projected low balance and two suggested recurring patterns](docs/screenshots/recurring.png)
+
+![Monthly calendar showing rent, internet and electricity due dates](docs/screenshots/recurring-calendar.png)
+
+</details>
+
+<details>
+<summary><strong>Savings goals and funding accounts</strong></summary>
+
+Track progress toward each target. A goal can follow an account’s full balance or reserve a fixed amount from one or more accounts. Open a goal to compare the estimated finish date with your deadline.
+
+![Travel and emergency savings goals with progress, amounts remaining and dates](docs/screenshots/goals.png)
+
+![Emergency reserve with monthly contribution history and estimated completion](docs/screenshots/goal-progress.png)
+
+![Goal editor assigning a fixed amount from a savings account](docs/screenshots/goal-funding.png)
+
+</details>
+
+<details>
+<summary><strong>Personal loans, people and debt payoff</strong></summary>
+
+Track money owed in either direction, including open reimbursements. Open a loan to check interest, principal and repayments or attach an agreement. For [payoff planning](docs/using-daymark.md#loans-and-payoff-plans), compare the current schedule with avalanche and snowball strategies.
+
+![Loans and an outstanding reimbursement grouped under Personal loans](docs/screenshots/personal-loans.png)
+
+![People directory for finding or adding a counterparty](docs/screenshots/people.png)
+
+![Loan detail with outstanding principal, interest, a repayment and a document upload](docs/screenshots/loan-details.png)
+
+![Projected balances, payoff dates and interest under three payment strategies](docs/screenshots/payoff-planner.png)
+
+</details>
+
+<details>
+<summary><strong>Reports, filters and taxes</strong></summary>
+
+Alongside the cash-flow diagram above, compare income over time or break down spending. Filter by date, account, category, merchant or tag, then save the report to reuse its settings.
+
+![Spending by category with a donut chart, percentages and amounts](docs/screenshots/spending.png)
+
+![Six months of paycheck income shown as monthly bars](docs/screenshots/income.png)
+
+![Spending report with account, date, category, merchant and tag filters expanded](docs/screenshots/report-filters.png)
+
+Control which accounts and categories count for each tax location. The [tax report](docs/using-daymark.md#taxes) includes income, broker-reported realized gains, limited estimates and CSV export.
+
+![Tax location and account inclusion settings](docs/screenshots/tax-settings.png)
+
+![Yearly income, realized results, estimate coverage and export controls](docs/screenshots/taxes.png)
+
+</details>
+
+<details>
+<summary><strong>Investments, allocation and company research</strong></summary>
+
+Select one portfolio or combine accounts. Compare account value over time with the holdings breakdown, which shows allocation, market value and gains or losses.
+
+![Portfolio history, account selector, gains and allocation](docs/screenshots/investments.png)
+
+![Holdings table showing investment weights, market values and unrealized results](docs/screenshots/holdings.png)
+
+Open a symbol to [research the company](docs/using-daymark.md#research-a-company). These examples use simulated prices and financial statements for a fictional company.
+
+![Alto Robotics share price, company overview and research tabs](docs/screenshots/company-profile.png)
+
+![Five years of annual revenue, gross profit and net income for Alto Robotics](docs/screenshots/company-performance.png)
+
+</details>
+
+<details>
+<summary><strong>Manual holdings, precious metals and physical assets</strong></summary>
+
+Track a holding using market prices, metal content or a value you enter yourself. For coins, search the catalog or enter weight and purity. Dealer prices are separate from the metal valuation.
+
+![Manual portfolio showing cash, individual holdings and the Add holding action](docs/screenshots/manual-holdings.png)
+
+![Gold and silver coin form with search, metal, weight, purity, quantity and cost](docs/screenshots/precious-metals.png)
+
+Keep an inventory of physical items, record appraisals and sales, link purchases and warranties, and export the inventory. Daymark also has fields for watches, trading cards, property, motorcycles, RVs and crypto.
+
+![Collectibles inventory with a trading card’s value history and cost basis](docs/screenshots/physical-assets.png)
+
+![Watch entry with brand and reference number](docs/screenshots/watch.png)
+
+![Real estate entry with address, country and manual valuation](docs/screenshots/real-estate.png)
+
+![Crypto holding with a CoinGecko reference, quantity and unit value](docs/screenshots/crypto.png)
+
+</details>
+
+<details>
+<summary><strong>Warranties, claims and reminders</strong></summary>
+
+See which warranties expire soon. Open a purchase to file a claim or attach a receipt, photo or warranty document. Review upcoming reminders and choose whether to get weekly digests and time-sensitive email alerts.
+
+![Covered purchases with expiration dates, remaining time and status filters](docs/screenshots/warranties.png)
+
+![Espresso machine warranty with claim status and file attachments](docs/screenshots/warranty-details.png)
+
+![Notification preferences and upcoming bill and warranty reminders](docs/screenshots/notifications.png)
+
+</details>
+
+<details>
+<summary><strong>Imports, duplicate detection and CSV exports</strong></summary>
+
+Import Monarch transactions or balance history, a bank CSV or an OFX statement. Map the source accounts and inspect possible duplicates before committing any rows. Export the ledger in its original currencies from Settings.
+
+![Data settings with file import and transaction CSV download](docs/screenshots/data-settings.png)
+
+![A CSV preview with two ready rows and one possible duplicate excluded from import](docs/screenshots/import-preview.png)
+
+</details>
+
+<details>
+<summary><strong>Profiles, sharing, currency and appearance</strong></summary>
+
+Share an individual account or a profile. Viewers can read a profile, while household editors can also update budgets, goals and transaction categories. Use the sidebar profile switcher to change households.
+
+![Profile owner, household editor and separate account sharing options](docs/screenshots/sharing.png)
+
+Choose a theme and [primary currency](docs/using-daymark.md#primary-currency-display). The sidebar switch lets you compare converted and original amounts without rewriting the ledger.
+
+![System, light and dark themes and the primary currency setting](docs/screenshots/display-settings.png)
+
+</details>
+
+<details>
+<summary><strong>API keys and MCP access</strong></summary>
+
+Copy the endpoint for a [read-only API client](backend/API.md) or [connect Hermes](backend/README.md#hermes) with a profile-scoped MCP token. Check recent usage and revoke credentials you no longer need. MCP write access is optional.
+
+![API base URL, key creation and 30-day request activity](docs/screenshots/api-access.png)
+
+![MCP URL, read-only access selector, token creation and tool call activity](docs/screenshots/mcp-access.png)
+
+</details>
+
+<details>
+<summary><strong>Optional AI suggestions and assistant</strong></summary>
+
+Administrators can connect OpenAI, Anthropic or an OpenAI-compatible endpoint, choose a global model and override it by feature. Category suggestions and chat can be enabled independently. Check [what data the provider receives](docs/integrations/ai-models.md) first.
+
+![New model provider form with connection name and advanced model settings](docs/screenshots/ai-providers.png)
+
+![Installation-wide default model and separate switches for transaction suggestions and the assistant](docs/screenshots/ai-features.png)
+
+The assistant opens alongside the current page. This example uses a simulated provider and shows the suggested questions before a chat starts.
+
+![Daymark assistant with questions about spending, diversification and savings goals](docs/screenshots/assistant.png)
+
+</details>
+
+<details>
+<summary><strong>Sign-in and instance administration</strong></summary>
+
+Use Authentik to sign in and manage users, groups and administrator access. Admin separates provider credentials, bank connections and mail delivery from personal settings.
+
+![Daymark sign-in with Authentik](docs/screenshots/sign-in.png)
+
+![Identity provider, administrator session and Authentik settings](docs/screenshots/admin-users.png)
+
+![Integration credential status and setup actions for market and asset data](docs/screenshots/admin-keys.png)
+
+![Plaid and Enable Banking setup in Admin](docs/screenshots/admin-banking.png)
+
+![Email delivery settings for SMTP host, port, security, credentials and sender](docs/screenshots/admin-email.png)
+
+</details>
+
+<details>
+<summary><strong>Daymark on a phone</strong></summary>
+
+Install the PWA from a supported browser. Check net worth, look up a transaction or compare reward rates while shopping.
+
+<p>
+<a href="docs/screenshots/mobile-overview.png"><img src="docs/screenshots/mobile-overview.png" alt="Mobile net worth and asset breakdown" width="32%"></a>
+<a href="docs/screenshots/mobile-transactions.png"><img src="docs/screenshots/mobile-transactions.png" alt="Mobile transaction filters and ledger in dark mode" width="32%"></a>
+<a href="docs/screenshots/mobile-rewards.png"><img src="docs/screenshots/mobile-rewards.png" alt="Mobile card recommendations by spending category" width="32%"></a>
+</p>
+
+</details>
+
+## Before you connect accounts
+
+Most of Daymark was built by **vibe coding with AI**. The software is [MIT-licensed](LICENSE). Review the code and configuration for your use case, test with fictional data first and verify your backups before relying on the app.
+
+- **Storage.** FastAPI stores the ledger in PostgreSQL. Optional attachments use a private [S3-compatible bucket](backend/README.md#receipt-storage). Back up the database, files and original encryption key. A CSV export alone cannot restore an instance. [Backup and restore](backend/README.md#backup-and-restore)
+- **External services.** Bank and market data providers receive requests for the connections and lookups you use. Coverage, permissions and charges depend on the provider. Daymark does not initiate bank transfers or place trades.
+- **Optional AI.** Transaction suggestions and chat start disabled. An administrator enables them for all profiles. The selected model provider can receive transaction descriptions or relevant financial records. Read the [AI data flow](docs/integrations/ai-models.md) before enabling either feature.
+- **API and MCP.** API keys are read-only. MCP tokens belong to one profile and default to read-only. Grant write access only to clients you trust to change Daymark records and access private files. [Hermes setup](backend/README.md#hermes) · [API and tool reference](backend/API.md)
 
 ## Run with connected data
 
-Install Python 3.12 or newer, [uv](https://docs.astral.sh/uv/getting-started/installation/), and the Node version above. You also need an Authentik instance and a Plaid developer account. Use Docker Compose for PostgreSQL and Redis, or supply your own services.
+The connected app uses Authentik for sign-in, including for manual accounts. Bank providers are optional. The bundled [Docker Compose stack](compose.app.yaml) runs the Angular frontend, FastAPI, PostgreSQL, Redis, a Celery worker and one Beat scheduler. You supply Authentik and any optional services.
 
-### 1. Start PostgreSQL and Redis
+### 1. Prepare the environment
 
-Copy [.env.compose.example](.env.compose.example) to `.env` **at the repository root**. Replace `DAYMARK_POSTGRES_PASSWORD` with a local password, such as the output of `openssl rand -hex 24`.
+From the repository root, create these files once. Keep populated copies out of Git.
 
 ```sh
 cp .env.compose.example .env
-# Edit .env before starting the services.
-docker compose up -d --wait
-docker compose ps
-```
-
-[compose.yaml](compose.yaml) runs the two dependencies. PostgreSQL listens on `127.0.0.1:5432` with database and user `daymark`. Redis listens on `127.0.0.1:6379`. Named volumes preserve both services' data across restarts. The PostgreSQL container uses the configured password when it first initializes its volume. To change an existing database password, rotate it in PostgreSQL and update the application URL. [Docker Compose environment files](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/) · [PostgreSQL image](https://hub.docker.com/_/postgres)
-
-To run the application in containers too, complete the backend environment and OIDC setup below and use the Compose override. It builds the app from this checkout, applies migrations, and starts the web UI, API, worker, and scheduler with the bundled database and broker. The web UI listens on loopback at port 4200. For remote access, put it behind your HTTPS reverse proxy and set the matching Daymark origin and OIDC callback.
-
-```sh
-docker compose -f compose.yaml -f compose.app.yaml up -d --build
-```
-
-For recoverable full-instance backups, follow the [PostgreSQL and RustFS restore guide](backend/README.md#backup-and-restore).
-
-### 2. Create the backend configuration
-
-Copy [.env.example](.env.example) to **`backend/.env`** and run API, migration, and Celery commands from `backend/`. Use the same PostgreSQL password from the Compose file in `DAYMARK_DATABASE_URL`. URL-encode any reserved characters in the username or password.
-
-```sh
 cp .env.example backend/.env
-cd backend
-uv sync --locked
-
-# Copy each generated value into its corresponding backend/.env variable.
-openssl rand -hex 32
-uv run --locked python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
 ```
 
-`openssl rand -hex 32` generates `DAYMARK_SESSION_SECRET`. The Python command generates `DAYMARK_ENCRYPTION_KEY`. Keep both private and preserve the encryption key separately from database backups so Daymark can reopen stored Plaid credentials. For existing PostgreSQL or Redis services, set their connection URLs in `backend/.env`. To start just one bundled dependency, add `postgres` or `redis` to the Compose command. Compose still reads the root `.env` when parsing the file.
+| File | Values to set |
+| --- | --- |
+| [Root .env](.env.compose.example) | Set `DAYMARK_POSTGRES_PASSWORD` to a fresh random hex value. The bundled stack builds the internal database URL with this password. |
+| [backend/.env](.env.example) | Set `DAYMARK_SESSION_SECRET`, `DAYMARK_ENCRYPTION_KEY` and the three OIDC settings below. For local development outside containers, also replace the password in `DAYMARK_DATABASE_URL`. |
 
-### 3. Configure Authentik sign-in
+Run each command separately. Save the first result as the database password, the second as the session secret and the third as the Fernet key. Protect the key separately from the database.
 
-Register a confidential OAuth2/OIDC provider and application in Authentik with authorization code and PKCE. Register the strict local redirect URI `http://127.0.0.1:4200/api/auth/callback`. Set `DAYMARK_OIDC_ISSUER` to the issuer reported by Authentik's discovery document, including the trailing slash if present, then set the client ID and secret in `backend/.env`. Use the same origin in your browser and `DAYMARK_ORIGIN`. [Authentik OAuth2 provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/)
+```sh
+openssl rand -hex 24
+openssl rand -hex 32
+openssl rand 32 | openssl base64 -A | tr '+/' '-_' && echo
+```
+
+### 2. Configure Authentik sign-in
+
+Register a confidential OAuth2/OIDC provider and application in Authentik with authorization code and PKCE. Register the strict local redirect URI `http://127.0.0.1:4200/api/auth/callback`. Set `DAYMARK_OIDC_ISSUER` to the issuer reported by Authentik's discovery document, including the trailing slash if present, then set `DAYMARK_OIDC_CLIENT_ID` and `DAYMARK_OIDC_CLIENT_SECRET` in `backend/.env`. Use the same origin in your browser and `DAYMARK_ORIGIN`. [Authentik OAuth2 provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/)
 
 Daymark requests `openid profile email`. Sharing by email requires the recipient to sign in first and Authentik to provide a verified email claim. [Backend guide](backend/README.md#authentik)
 
-### 4. Configure Plaid Sandbox
+### 3. Start Daymark
 
-In the [Plaid Dashboard](https://dashboard.plaid.com/developers/keys), open **Build → Keys** for your team. Copy the **Client ID** and **Sandbox secret** into `DAYMARK_PLAID_CLIENT_ID` and `DAYMARK_PLAID_SECRET` in `backend/.env`. Keep `DAYMARK_PLAID_ENVIRONMENT=sandbox` for testing. The UI uses Plaid Hosted Link and imports synthetic balances and transactions in this mode. [Plaid Sandbox](https://plaid.com/docs/sandbox/)
+Choose one method. Both use port 4200. Stop the sample server first.
 
-For a production deployment, use a separate PostgreSQL database and Daymark secrets. Configure your production Plaid credentials and set `DAYMARK_PLAID_ENVIRONMENT=production` once your Plaid team has access to Transactions in production. Connect real institutions using that deployment. [Plaid Hosted Link](https://plaid.com/docs/link/hosted-link/)
-
-Daymark can also sync European accounts through Enable Banking alongside Plaid and Interactive Brokers. See the [integration setup guides](docs/integrations/README.md) for each provider.
-
-### 5. Run the API, worker, and frontend
-
-Run the database migration and start the API from `backend/`.
+**Docker Compose** runs the full stack and applies migrations. From the repository root, run
 
 ```sh
+docker compose -f compose.yaml -f compose.app.yaml up -d --build
+docker compose -f compose.yaml -f compose.app.yaml ps
+curl -fsS http://127.0.0.1:4200/api/health
+```
+
+Wait for the API to become healthy. Open [Daymark](http://127.0.0.1:4200) and sign in. The Compose override supplies the internal database and Redis URLs. For remote use, [configure HTTPS](#host-daymark-and-install-the-pwa) first.
+
+<details>
+<summary>Development setup with the API and frontend running on the host</summary>
+
+Install Python 3.12+, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node.js. The base Compose file starts only PostgreSQL and Redis on loopback.
+
+```sh
+docker compose up -d --wait
+cd backend
+uv sync --locked
 uv run --locked alembic upgrade head
 uv run --locked uvicorn daymark.app:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log
 ```
@@ -117,164 +382,40 @@ uv run --locked celery -A daymark.worker:celery beat --loglevel=INFO
 
 For a local setup with initial and manual sync only, omit `DAYMARK_BROKER_URL` from `backend/.env`. The API runs those syncs in process. [Background sync guide](backend/README.md#plaid-and-background-sync)
 
-In a separate terminal at the repository root, run:
+In a separate terminal at the repository root, start Angular with the API proxy.
 
 ```sh
 npm ci
 npm run start:live
 ```
 
-Open [http://127.0.0.1:4200](http://127.0.0.1:4200) and sign in. To connect a Sandbox bank:
+</details>
 
-1. Go to **Accounts → Add account → Plaid**.
-2. In the Plaid tab that opens, choose a test institution, such as First Platypus Bank. If the browser blocks the new tab, select **Open Plaid** in Daymark. Use the Sandbox username `user_good` and password `pass_good` if prompted. [Plaid test credentials](https://plaid.com/docs/sandbox/test-credentials/)
-3. Return to Daymark and select **Check connection**. The first sync may take a few minutes. In **Accounts**, select **Refresh status** to see when the import finishes.
+### 4. Add your first account
 
-If a bank asks you to sign in again, go to **Accounts → Bank connections → Reconnect**. Finish the same bank’s sign-in on Plaid and return to **Check connection**. Daymark resumes syncing the original connection with its existing accounts and history. [Plaid update mode](https://plaid.com/docs/link/update-mode/)
-
-## Connect Interactive Brokers
-
-Open **Accounts → Add account → Interactive Brokers** for the guided setup. Follow the [Interactive Brokers guide](docs/integrations/interactive-brokers.md) to configure account values, positions, and trades.
-
-## Research a company
-
-Open a listed holding in **Investments** for its company profile and your positions. Use **Find a company** to search U.S. tickers or company names, including investments you do not hold. Available Finnhub data includes quotes, valuation and financial ratios, dividends, quarterly EPS versus estimates, analyst recommendations and price targets, reported annual figures, share ownership, and recent news. The page labels missing values and sections that Finnhub restricts under the current key. Search and profile coverage vary by listing and Finnhub plan. The price chart builds from saved quotes.
-
-The overview links to separate reports for valuation, growth forecasts, past performance, financial health, dividends, ownership and management, and news and filings. Past performance includes fiscal-year revenue and expense breakdowns, quarterly EPS comparisons, and free cash flow where the filing supplies the inputs. Peer multiples use Daymark’s saved company records.
-
-With Celery beat and a Finnhub key configured, Daymark refreshes distinct held listings at midnight America/New_York. Searches and unheld profiles refresh on demand after 24 hours. Public data is shared in the server database. Daymark sends lookup terms and ticker symbols to Finnhub. Position quantities, costs, account names, and profile IDs stay in Daymark.
-
-## Track a manual account
-
-For investments, choose **Investment** and enter the cash available in the account. Open the account and use **Add holding** to look up a U.S. stock or ETF, or give an asset a name and set its value per unit. You can record the total cost basis to see unrealized gain or loss. Use a manual value for private shares or physical holdings, such as a collection of gold coins.
-
-The Investments page includes manual and connected accounts in its portfolio selector and value history. You can update a holding as its quantity or valuation changes. Opening cash and holdings are added together. A holding records a position you own, and cash deposits or withdrawals are entered separately through the manual ledger.
-
-Get a [Finnhub API key](https://finnhub.io/register) and save it from **Admin → API keys** or set `DAYMARK_FINNHUB_API_KEY` in `backend/.env` (or the server environment for the API and Celery). Finnhub powers company profiles, U.S. stock and ETF lookup, and quotes for USD and EUR manual investment accounts. U.S. quotes in EUR accounts are converted using the ECB reference rate for the quote date or the most recent rate before it. Custom assets, direct commodities, and assets outside that quote coverage can use manual values. Existing holdings keep their last recorded quotes when coverage or a refresh is unavailable. Use **Refresh quotes** in Accounts or run the Celery worker and scheduler to refresh eligible holdings every four hours.
-
-In a manual investment account, select **Add holding → Gold or silver coin**. Search the dealer catalog and built-in presets such as the George V Full Sovereign and Half-Sovereign, or enter a coin's gross weight in grams or troy ounces and its purity as a percentage. Daymark multiplies the fine metal content by the EUR spot price. The original holding value and optional cost basis are in EUR. Other account currencies use Daymark's dated ECB conversion for account totals. **Dealer prices** shows recent U.S. asking prices for coins in the dealer catalog. Coin search and spot pricing work without API keys. Use **Refresh quotes** to update the valuation, or run the existing Celery worker and scheduler for automatic refreshes. If a quote is unavailable, Daymark keeps the last recorded value. Use **Manual value** for a collectible valuation that includes a premium. [Bullion Price Check](https://bullionpricecheck.com/developers/), [Gold API](https://gold-api.com/docs), [The Royal Mint](https://www.royalmint.com/sovereign/weight/)
-
-In **Add holding → Manual value**, choose **Trading card**, **Watch**, **Crypto**, **Motorcycle**, **RV**, or **Real estate**. Each type accepts a manual value with the relevant details. Crypto is also available in a manual crypto wallet. Optional lookup keys can be set under **Admin → API keys** or through the server environment.
-
-| Provider | Environment variable | What Daymark uses |
-| --- | --- | --- |
-| [CoinGecko Demo](https://support.coingecko.com/articles/9471335603-user-guide-how-to-sign-up-for-coingecko-demo-api-and-generate-an-api-key) | `DAYMARK_COINGECKO_API_KEY` | EUR prices by CoinGecko ID such as `bitcoin`. Enable **Use automatic EUR quotes** to refresh net worth. |
-| [MarketCheck](https://docs.marketcheck.com/docs/get-started/api/introduction) | `DAYMARK_MARKETCHECK_API_KEY` | U.S. motorcycle and RV dealer asking-price ranges by make, model, year, and optional mileage. |
-| [RentCast](https://developers.rentcast.io/reference/value-estimate) | `DAYMARK_RENTCAST_API_KEY` | An estimate and comparable range for a U.S. property address. The address is sent only when you request the estimate. |
-| [WatchCharts](https://watchcharts.com/api) | `DAYMARK_WATCHCHARTS_API_KEY` | An appraisal for a used watch with box and papers. Enter brand and reference or a WatchCharts UUID. |
-| [PriceCharting](https://www.pricecharting.com/api-documentation) | `DAYMARK_PRICECHARTING_API_KEY` | A price-guide estimate for a specific trading card product ID and grade. |
-
-Only add WatchCharts and PriceCharting keys if the provider license covers your installation and its users. Non-crypto lookups appear alongside your recorded value. They do not automatically change net worth. Real estate outside the U.S. uses manual valuations.
-
-### Vehicles
-
-Use **Accounts → Add account → Car** to record a vehicle and a dated value in its original currency. The vehicle appears in net worth and has its own valuation history. Link an existing loan to see equity when both use the same currency.
-
-Configure lookups in **Admin → API keys → CarAPI.dev** or set these variables in `backend/.env` or the server environment. Restart the API after editing environment variables. Changes saved in Admin take effect immediately and override the corresponding server defaults. **Use server settings** and **Use server key** restore environment precedence independently.
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `DAYMARK_VEHICLE_VIN_LOOKUP` | `true` | Allow free NHTSA VIN autofill for U.S.-market cars. |
-| `DAYMARK_CARAPI_API_KEY` | empty | Enable authenticated CarAPI.dev requests when the corresponding option is enabled. |
-| `DAYMARK_VEHICLE_PLATE_LOOKUP` | `false` | Allow CarAPI.dev U.S. plate lookup with a registration state. VIN autofill must also be enabled. |
-| `DAYMARK_VEHICLE_ESTIMATES` | `true` | Allow on-demand CarAPI.dev previews for U.S. and Portuguese resale markets when a key is configured. |
-
-CarAPI.dev previews are shown live. Saved valuations are entered by the profile owner. Admin shows CarAPI.dev requests recorded by this installation, which may differ from the provider's account-wide usage. **Settings → API** and **Settings → MCP** show each credential’s last use and activity across the current and previous 29 UTC days. MCP activity counts tool calls. Daymark counts activity from the time this version starts running.
-
-### Managing integration credentials in Admin
-
-Use **Admin → AI providers** to connect OpenAI, Anthropic Claude, or a compatible endpoint such as vLLM or Ollama. Daymark loads models when you save the connection. In **Admin → AI features**, choose a global default, override the model for individual features and enable each feature for all profiles. Both features start off. Enable **Daymark assistant** there to ask about finances, view investment details or review a proposed budget in the bottom-right chat. Optional web searches use a separate query and a Brave Search key in **Admin → API keys**. The [AI setup guide](docs/integrations/ai-models.md) covers provider credentials, compatible endpoints, and the worker.
-
-**Admin → Bank connections** manages Plaid credentials and opens per-profile Enable Banking setup. **Admin → API keys** manages Brevo, Finnhub, and asset data providers. The API and worker read Admin overrides from encrypted storage. The server settings controls restore the corresponding environment variables. Configure SMTP under **Admin → Email**. Daymark uses Brevo when SMTP is unconfigured. Scheduled email requires the Celery worker and scheduler.
-
-Under **Admin → Users**, an administrator can rotate the Authentik client secret for the configured OAuth application. Daymark activates the candidate only after an Authentik round trip verifies the same administrator. To revert to the server secret, choose **Verify server secret**. Set `DAYMARK_SSO_ENVIRONMENT_ONLY=true` and restart the API to force the deployment secret during recovery. The issuer and client ID, database and broker URLs, encryption key, and session secret remain deployment settings.
-
-Go to **Accounts → Add account → Manual account** and enter the opening balance before the first transaction you plan to record. Manual accounts work without Plaid credentials. Open the account and select **Record transaction** to log an expense, income, a deposit, or a withdrawal. Deposits and withdrawals are treated as transfers. Expenses and income appear in cash flow and reports. Each entry updates the account balance and its history from the transaction date onward.
-
-## Track a refund
-
-Open a posted purchase in **Transactions** and choose **Track a refund**. Enter the full or partial amount you expect.
-
-Daymark links a posted credit automatically when the account, currency, merchant evidence, and outstanding amount identify one matching purchase within 180 days. Different amounts, amount-only matches, and competing purchases appear under **Possible refunds**. Use **Link refund** to confirm a credit or **Dismiss** to remove it from the suggestions. The purchase shows amounts returned and still due, with links to the individual credits. Each credit links back to its purchase.
-
-If the credit has already posted, choose **Link a transaction** to find it by amount, merchant, statement text, or account. You can select a credit in the same currency from another account in your profile.
+- **Manual.** Choose **Accounts → Add account → Manual account**. Enter the balance before the first transaction you plan to record, then open the account and choose **Record transaction**.
+- **Plaid Sandbox.** Set `DAYMARK_PLAID_ENVIRONMENT=sandbox` and add the client ID and Sandbox secret under **Admin → Bank connections** or in `backend/.env` as `DAYMARK_PLAID_CLIENT_ID` and `DAYMARK_PLAID_SECRET`. Recreate the services after editing environment files. Follow the [Plaid instructions](docs/integrations/plaid.md) to connect a test institution. Use separate databases and secrets for Sandbox and production.
+- **Other providers.** See [Enable Banking](docs/integrations/enable-banking.md) for European accounts and [Interactive Brokers](docs/integrations/interactive-brokers.md) for Flex reports. Use one feed per account to avoid counting it twice.
 
 ## Import from Monarch
 
-1. In Monarch on the web, open **Settings → Data** and download your transactions or your account balances. You can also export from an individual account. [Monarch history export](https://help.monarch.com/hc/en-us/articles/15526600975764-Downloading-Transaction-or-Account-History)
-2. In Daymark, connect the destinations and wait for Plaid's initial sync so the preview can detect overlap. Open **Settings → Data → Import history**, choose **Transactions** or **Balance history**, select a CSV, and map each source to its Daymark account. For a single-account file with no `Account` column, select the destination for the entire file.
-3. Select **Preview import**. Daymark skips previously imported transactions and identical balance entries. A transaction with the same account, date, and amount as an existing ledger entry is a possible duplicate. Include it only if it is a separate charge. If a balance for the date already exists with a different value, review the conflict and correct the source file as needed. Daymark preserves the existing balance.
-4. Confirm the import. Find older transactions with search or the month filter in **Transactions**. To see imported balances, select the account and choose **View balance history**.
-
-Import files up to 2 MB and 5,000 rows at a time. Use UTF-8 and dates in `YYYY-MM-DD` format. Amounts use the destination account's currency. Daymark preserves the exported balance sign and keeps historical balances separate from the current bank balance. Transaction imports retain the original description, notes, and tags when included. The owner can see imported notes and tags in transaction details.
-
-For a manual account, import records dated before its opening date. The opening balance should already reflect that earlier activity.
+Open **Settings → Data → Import history**. Map the CSV to your accounts and preview potential duplicates before confirming. Daymark also accepts generic CSV and single-account OFX or QFX statements. [Monarch walkthrough](docs/using-daymark.md#import-from-monarch) · [Supported columns and formats](backend/README.md#backup-and-restore)
 
 ## Environment variables
 
-Compose reads the repository-root `.env`. The API, Alembic, and Celery read `backend/.env` when run from `backend/`. You can also supply these values through the corresponding process environment. Keep populated files out of Git and store API secrets on the backend host.
+See the [configuration reference](docs/configuration.md) for database, broker, identity, email, file storage, banking, market data and model settings. Supply the same settings to the API and worker. With the full Compose stack, rerun the Compose command after editing environment files.
 
-| Variable | Where | Default or example | Purpose |
-| --- | --- | --- | --- |
-| `DAYMARK_POSTGRES_PASSWORD` | Root `.env` | Required for Compose | Initializes the local PostgreSQL password. |
-| `DAYMARK_DATABASE_URL` | `backend/.env` | `postgresql+psycopg://daymark:<password>@127.0.0.1:5432/daymark` | PostgreSQL connection used by the API, migrations, and worker. The code default uses the same host and database without a password. Set the full URL when using Compose. |
-| `DAYMARK_BROKER_URL` | `backend/.env` | Unset by default. The example uses `redis://127.0.0.1:6379/0`. | Celery broker. Leave unset for in-process initial and manual syncs during local development. |
-| `DAYMARK_PLAID_COUNTRY_CODES` | `backend/.env` | `["US","CA"]` | JSON list of Plaid Link regions enabled for the client. |
-| `DAYMARK_PLAID_WEBHOOKS` | `backend/.env` | `false` | Enable signed Plaid transaction webhooks through a publicly reachable HTTPS origin. |
-| `DAYMARK_PLAID_LIABILITIES` | `backend/.env` | `false` | Request Plaid Liabilities for new connections when supported and import statement APR and minimums. Check your Plaid plan before enabling. |
-| `DAYMARK_BREVO_API_KEY` | `backend/.env` | Unset | Brevo transactional email API key. |
-| `DAYMARK_BREVO_SENDER_EMAIL` | `backend/.env` | Unset | Verified Brevo sender for opt-in digests and alerts. |
-| `DAYMARK_SMTP_HOST` | `backend/.env` | Unset | SMTP server for opt-in digests and alerts. Set it with `DAYMARK_SMTP_SENDER_EMAIL`. SMTP takes precedence over Brevo. |
-| `DAYMARK_SMTP_PORT` | `backend/.env` | `587` | SMTP port, from 1 to 65535. |
-| `DAYMARK_SMTP_SECURITY` | `backend/.env` | `starttls` | `starttls`, `tls` for a TLS-only port such as 465, or `none`. `none` is accepted only for a loopback host. |
-| `DAYMARK_SMTP_USERNAME`, `DAYMARK_SMTP_PASSWORD` | `backend/.env` | Unset | SMTP sign-in. Set both, or leave both unset for a server that needs no sign-in. |
-| `DAYMARK_SMTP_SENDER_EMAIL` | `backend/.env` | Unset | From address for SMTP email. |
-| `DAYMARK_SMTP_CA_BUNDLE` | `backend/.env` | Unset | PEM file that adds a private CA for server-configured SMTP. TLS still verifies the server hostname. |
-| `DAYMARK_PUSH_PRIVATE_KEY` | `backend/.env` | Unset | Dedicated VAPID private key for browser notifications. |
-| `DAYMARK_PUSH_CONTACT_EMAIL` | `backend/.env` | Unset | VAPID contact address for the instance operator. |
-| `DAYMARK_ORIGIN` | `backend/.env` | `http://127.0.0.1:4200` | Browser-facing origin without a trailing slash. Use HTTPS outside loopback. |
-| `DAYMARK_PUBLIC_ORIGIN` | `backend/.env` | Optional | Additional HTTPS origin without a trailing slash. Register its strict Authentik callback and have the reverse proxy pass its hostname as the upstream Host. |
-| `DAYMARK_SESSION_SECRET` | `backend/.env` | Required, at least 32 characters | Random secret for sign-in state and CSRF protection. |
-| `DAYMARK_ENCRYPTION_KEY` | `backend/.env` | Required, generated Fernet key | Encrypts stored Plaid access credentials, the Finnhub key, and SMTP settings saved in Admin. |
-| `DAYMARK_OIDC_ISSUER` | `backend/.env` | Required | Exact issuer value from Authentik discovery. |
-| `DAYMARK_OIDC_RECOVERY_PATH` | `backend/.env` | Unset | Authentik flow path used for the password-reset link on the sign-in page. |
-| `DAYMARK_OIDC_EMAIL_VERIFICATION_PATH` | `backend/.env` | Unset | Authentik flow path used to confirm the registered address from Settings → Notifications. |
-| `DAYMARK_OIDC_CLIENT_ID` | `backend/.env` | Required | Authentik OAuth client ID. |
-| `DAYMARK_OIDC_CLIENT_SECRET` | `backend/.env` | Required | Authentik confidential-client secret. |
-| `DAYMARK_PLAID_ENVIRONMENT` | `backend/.env` | `sandbox`, or `production` | Selects the Plaid environment. |
-| `DAYMARK_PLAID_CLIENT_ID` | `backend/.env` | Required for bank linking | Client ID from the Plaid Dashboard. |
-| `DAYMARK_PLAID_SECRET` | `backend/.env` | Required for bank linking | Plaid secret that matches the selected environment. |
-| `DAYMARK_FINNHUB_API_KEY` | `backend/.env` | Optional | Enables Finnhub public company profiles, U.S. ticker lookup, and USD market quotes. |
-| `DAYMARK_RECEIPT_S3_ENDPOINT` | `backend/.env` | `https://s3.example.com` | Private RustFS S3 endpoint. HTTP is supported only on loopback. |
-| `DAYMARK_RECEIPT_S3_BUCKET` | `backend/.env` | `daymark-receipts` | Existing private bucket for receipt photos, debt documents, and warranty files. |
-| `DAYMARK_RECEIPT_S3_ACCESS_KEY`, `DAYMARK_RECEIPT_S3_SECRET_KEY` | `backend/.env` | Required for uploads | Dedicated RustFS credentials for `receipts/` in the selected bucket. |
-| `DAYMARK_RECEIPT_S3_CA_BUNDLE` | `backend/.env` | Optional | PEM trust bundle for a private RustFS CA. |
+### Managing integration credentials in Admin
 
-See [receipt storage](backend/README.md#receipt-storage) for bucket permissions and moving existing receipts to RustFS.
+Map the boolean `daymark_admin` claim in Authentik to a dedicated group and sign in again. Admin can manage selected provider credentials, email and AI features. Stored overrides take precedence over the corresponding server defaults. [Administration and recovery](docs/configuration.md#site-administration)
 
 ## Host Daymark and install the PWA
 
-Run `npm run build` and serve `frontend/dist/daymark/browser/` over HTTPS. Route app pages to `index.html` and proxy `/api/*` and `/mcp` to FastAPI on the same origin. Update `DAYMARK_ORIGIN` and the Authentik redirect URI to match. Keep PostgreSQL and the broker private.
+For a standalone frontend, run `npm run build` and serve `frontend/dist/daymark/browser/` over HTTPS. Route app pages to `index.html` and proxy `/api/*` and `/mcp` to FastAPI on the same origin. Update `DAYMARK_ORIGIN` and the Authentik redirect URI to match. Keep PostgreSQL and the broker private.
 
 Use your browser’s **Install** or **Add to Home Screen** option. While Daymark is open, it checks for updates about once a minute and when you return to the app or reconnect. Once the new build is ready, Daymark refreshes automatically after you finish any open edit. Serve `ngsw.json`, `ngsw-worker.js`, and `index.html` with revalidation so clients can discover releases. The offline cache contains the interface and static assets. Signing in, reading the latest balances, and syncing banks require a connection.
 
-For agent access, see [Hermes setup](backend/README.md#hermes) and the [MCP contract](backend/API.md#mcp).
-
-## Primary currency display
-
-Choose a primary currency in **Settings**, then **General**. The light or dark appearance is on the same page and is remembered on each device. The **Show in** switch at the bottom of the sidebar toggles the converted view. Transactions keep the original amount and show a separate conversion. Account and portfolio summaries and reports use the selected currency when rates are available. Budget limits, goals, and debt terms are still entered and edited in their original currency.
-
-Daymark uses the ECB reference rate on or before the date of a transaction, balance snapshot, or valuation. Current balances and future estimates use the latest available rate. Missing rates leave original amounts visible or an unavailable conversion in the ledger. Reports identify dates excluded because a rate could not be found.
-
-When adding a holding with a manual value, choose the currency you are entering. Daymark preserves the entered unit price and the UTC time of entry, and records its value in the account currency. Changing the primary display currency recalculates converted values from the saved source. An edit to quantity or cost basis keeps the original valuation timestamp.
-
-## Site administration
-
-Your identity provider can grant Daymark site administration by including the boolean claim `daymark_admin: true` in Daymark's verified OIDC ID token. Map that claim to a dedicated administrator group. Other users, existing sessions, API keys, and MCP tokens cannot use the admin API. Administrator access lasts one hour after SSO sign-in. Sign in again after changing group membership.
-
-Open **Admin → API keys** to save or replace the Finnhub key and test an AAPL quote and company profile. Daymark encrypts the key in PostgreSQL with its server encryption key, and the saved key takes precedence over `DAYMARK_FINNHUB_API_KEY`. The API and worker read the saved value without restarting. **Admin → Users** links to the identity provider for user, group, and SSO management.
-
-Open **Admin → Email** to set the SMTP server that sends opt-in digests and alerts: host, port, security, optional username and password, and sender address. Daymark connects and signs in to the server before saving and sends no message. It encrypts the settings in PostgreSQL with its server encryption key and never returns the password. Saved settings take precedence over the `DAYMARK_SMTP_*` variables, which take precedence over Brevo. **Send test email** sends a short message to your own sign-in address through whichever of the three is in use. **Remove saved settings** returns to the server environment. Scheduled email also needs `DAYMARK_BROKER_URL`, a Celery worker, and one scheduler.
+For the bundled stack, put an HTTPS reverse proxy in front of the web container. Preserve the original host and update the public-facing origin and callback in Daymark and Authentik.
 
 ## Contributing
 
