@@ -10,7 +10,7 @@ Configure Authentik recovery and set `DAYMARK_OIDC_RECOVERY_PATH` to its flow pa
 
 With a running worker and an outgoing mail transport, Daymark queues a welcome message after a new account first signs in with a verified email, then sends a notice for each successful sign-in. Each email includes the registered address and sign-in time. Delivery uses the OIDC provider's verified address and retries for up to a day without holding up sign-in.
 
-For sharing, the recipient first signs in and must have a verified email claim. Configure Authentik to emit `email_verified` for addresses your provider has verified. A display name or unverified address never grants access. Invitees enter their own profiles by default and can select profiles explicitly shared with them.
+For sharing, the recipient first signs in and must have a verified email claim. Configure Authentik to emit `email_verified` for addresses your provider has verified. A display name or unverified address never grants access. Invitees enter their own profiles by default and can select profiles explicitly shared with them. A household editor can also change categories, budgets and goals. For narrower access, use **Sharing → Individual accounts** to share a single balance and its transactions.
 
 ## Plaid and background sync
 
@@ -57,7 +57,7 @@ uv run --locked python -c 'from base64 import urlsafe_b64encode; from cryptograp
 
 ## Receipt storage
 
-Create a private RustFS bucket and configure the [receipt S3 variables](../README.md#environment-variables) on the API and Celery worker. Give a dedicated application credential `GetObject`, `PutObject`, and `DeleteObject` on `receipts/*` in that bucket. Daymark uses path-style S3 with Signature V4 in `us-east-1`. The browser reads receipt photos, debt documents, and warranty files through Daymark's owner-only API. PostgreSQL stores attachment metadata, while RustFS holds the files. Back up both together. [RustFS S3 setup](https://docs.rustfs.com/en/administration/protocols/s3)
+Create a private RustFS bucket and configure the [receipt S3 variables](../docs/configuration.md) on the API and Celery worker. Give a dedicated application credential `GetObject`, `PutObject`, and `DeleteObject` on `receipts/*` in that bucket. Daymark uses path-style S3 with Signature V4 in `us-east-1`. The browser reads receipt photos, debt documents, and warranty files through Daymark's owner-only API. PostgreSQL stores attachment metadata, while RustFS holds the files. Back up both together. [RustFS S3 setup](https://docs.rustfs.com/en/administration/protocols/s3)
 
 After `alembic upgrade head`, existing receipts remain readable. Run the backfill from `backend/` to copy and verify existing images, clearing each database image after verification. Repeat until it prints `0`.
 
