@@ -2,7 +2,6 @@
 
 import json
 import re
-from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 from sqlalchemy.exc import IntegrityError
@@ -16,7 +15,7 @@ from .email_delivery import (
 from .market_credentials import FINNHUB_KEY, finnhub_key, save_finnhub_key, save_instance_secret
 from .market_prices import MarketUnavailable, company_profile, market_quote
 from .runtime_integrations import BREVO_FIELDS, PLAID_FIELDS, integration_status
-from .security import is_admin_session
+from .security import LOCAL_ISSUER, is_admin_session
 from .vehicle_provider import CARAPI_KEY, FLAGS, VEHICLE_SETTINGS, vehicle_admin_status
 
 API = "/api/admin"
@@ -49,10 +48,12 @@ async def read_settings_payload(request, error):
     return payload
 
 
+def require_admin(request, db, user):
+    if not is_admin_session(request, db, user):
+        raise HTTPException(403, "Sign in with a Daymark administrator account to continue.")
+
+
 def mount_admin(app, Database, ReadUser, WriteUser, settings):
-    def require_admin(request, db, user):
-        if not is_admin_session(request, db, user):
-            raise HTTPException(403, "Sign in with a Daymark administrator account to continue.")
 
     def save_key(db, key):
         try:
@@ -116,11 +117,15 @@ def mount_admin(app, Database, ReadUser, WriteUser, settings):
     @app.get(API + "/settings")
     def admin_settings(request: Request, db: Database, user: ReadUser):
         require_admin(request, db, user)
-        issuer = urlsplit(settings.oidc_issuer)
+        integrations = integration_status(db, settings)
+        if user.issuer == LOCAL_ISSUER:
+            integrations["sso"] = None
         source = "daymark" if db.get(InstanceSecret, FINNHUB_KEY) else "server" if settings.finnhub_api_key else None
-        return {"finnhubSource": source, "authentikAdminUrl": f"{issuer.scheme}://{issuer.netloc}/if/admin/",
+        return {"finnhubSource": source, "localEnabled": settings.local_enabled,
+                "localSession": user.issuer == LOCAL_ISSUER,
+                "authentikAdminUrl": settings.oidc_flow_url("/if/admin/") if settings.oidc_issuer else None,
                 "email": email_status(db), "vehicles": vehicle_admin_status(db, settings),
-                "integrations": integration_status(db, settings)}
+                "integrations": integrations}
 
     @app.put(API + "/finnhub", status_code=204)
     async def set_finnhub(request: Request, db: Database, user: WriteUser):

@@ -13,7 +13,7 @@ from .debt_interest import debt_totals
 from .email_delivery import EmailUnavailable, email_sender, email_transport, notification_email_available
 from .reimbursements import list_reimbursements
 from .recurring import list_series, match_payments
-from .security import require_profile
+from .security import LOCAL_ISSUER, require_profile
 
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,7 @@ def mount_notifications(app, Database, ReadUser, WriteUser, settings):
         row = db.get(NotificationPreferences, profile_id)
         return {"items": profile_alerts(db, profile_id, now().date()),
                 "emailAvailable": bool(user.email) and notification_email_available(db, settings),
-                "emailVerificationUrl": None if user.email else settings.oidc_flow_url(settings.oidc_email_verification_path),
+                "emailVerificationUrl": None if user.email or user.issuer == LOCAL_ISSUER else settings.oidc_flow_url(settings.oidc_email_verification_path),
                 "digest": bool(row and row.digest_enabled), "alerts": bool(row and row.alerts_enabled)}
 
     @app.put(path, status_code=204)

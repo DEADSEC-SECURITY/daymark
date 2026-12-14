@@ -2,7 +2,13 @@
 
 Daymark uses FastAPI, PostgreSQL, Alembic, and Celery. Use the [root setup guide](../README.md) to start the services. Apply every migration with `uv run alembic upgrade head` before serving traffic.
 
+## Local accounts
+
+Without OIDC, [create a local administrator](../README.md#3-create-the-first-administrator) after migrations. Run `uv run --locked python -m daymark.local_auth create-admin` from `backend/`. Use `reset-password` for local recovery. Passwords are stored as salted Argon2id hashes. Invitations use the configured email transport directly and require no worker. Set `DAYMARK_PUBLIC_ORIGIN` or `DAYMARK_ORIGIN` to a URL recipients can open.
+
 ## Authentik
+
+Optional SSO defaults to exclusive sign-in when configured. Enable `DAYMARK_LOCAL_AUTH=true` to retain local sign-in alongside SSO. Local accounts have a separate identity namespace. Email sharing stays within each sign-in method.
 
 Use an OAuth2/OpenID Connect application with a confidential client, authorization code flow, PKCE, and strict redirect matching. Match `DAYMARK_OIDC_ISSUER` to the issuer emitted by Authentik’s discovery document. Request `openid profile email`. Restrict the Authentik application to the people or groups you intend to admit. Daymark identifies people by issuer and subject and creates an empty personal profile on first sign-in.
 
@@ -39,7 +45,7 @@ Follow the [Enable Banking setup guide](../docs/integrations/enable-banking.md) 
 
 ## Notifications
 
-**Settings → Notifications** shows due debts, pending reimbursements, upcoming recurring charges, return deadlines, expiring warranties, and reconnect requests. Optional email needs a mail service, `DAYMARK_BROKER_URL`, a Celery worker, and one Celery Beat scheduler. The worker sends it hourly. The profile owner must opt in with a verified OIDC email. Emails contain reminder counts and a link to Daymark.
+**Settings → Notifications** shows due debts, pending reimbursements, upcoming recurring charges, return deadlines, expiring warranties, and reconnect requests. Optional email needs a mail service, `DAYMARK_BROKER_URL`, a Celery worker, and one Celery Beat scheduler. The worker sends it hourly. The profile owner must opt in with a verified sign-in email. Emails contain reminder counts and a link to Daymark.
 
 Daymark uses the first mail service configured, in this order:
 
@@ -78,7 +84,7 @@ The import preview accepts Monarch CSVs, other CSVs with `Date` and `Amount` col
 1. Quiesce the API, Celery worker, and scheduler so rows and attachment objects stay in sync.
 2. Dump the dedicated database with `pg_dump --format=custom --file=daymark.dump`. Supply the PostgreSQL connection through a service file or other supported private configuration. For the bundled Compose database, run `docker compose exec -T postgres pg_dump -U daymark -d daymark -Fc > daymark.dump` from the repository root.
 3. Snapshot the dedicated RustFS bucket or copy its `receipts/` prefix to encrypted backup storage using an S3 client with list and read access. Keep the database dump and object backup from the same maintenance window, then restart the services.
-4. To verify a backup, restore the dump to a fresh isolated database with `pg_restore --exit-on-error --no-owner --dbname=daymark_restore daymark.dump` and copy the objects into a private test bucket under their existing keys. Set that instance's original encryption key, point it at the restored services, and use an isolated Authentik client. Verify the expected data and sample attachments before switching traffic. Keep scheduled provider syncs and email off during restore testing.
+4. To verify a backup, restore the dump to a fresh isolated database with `pg_restore --exit-on-error --no-owner --dbname=daymark_restore daymark.dump` and copy the objects into a private test bucket under their existing keys. Set that instance's original encryption key, point it at the restored services, and, for SSO deployments, use an isolated Authentik client. Verify the expected data and sample attachments before switching traffic. Keep scheduled provider syncs and email off during restore testing.
 
 ## Hermes
 

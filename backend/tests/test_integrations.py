@@ -1538,7 +1538,7 @@ async def test_signed_oidc_callback_with_pkce_and_state(runtime, public):
     oauth.client_kwargs["transport"] = httpx.MockTransport(authentik_fixture)
     async with api_client(create_app(settings, factory=factory, oauth=oauth), browser_origin) as client:
         options = await client.get("/api/auth/options")
-        assert options.json() == {"passwordRecoveryUrl": "https://auth.example.test/if/flow/daymark-recovery/"}
+        assert options.json() == {"local": False, "sso": True, "passwordRecoveryUrl": "https://auth.example.test/if/flow/daymark-recovery/"}
         redirect = await client.get("/api/auth/login", headers={"X-Forwarded-Host": "unexpected.test"})
         assert redirect.status_code == 302
         auth_params.update(parse_qs(urlsplit(redirect.headers["location"]).query))
@@ -5458,3 +5458,243 @@ async def test_global_suggestions_cover_new_profiles_and_stop_in_flight(runtime)
         run_suggestions(factory, settings, stop_during_request)
         with factory() as db:
             assert not db.scalar(select(AICategoryAssessment))
+
+
+def local_runtime(runtime, **kwargs):
+    from daymark.local_auth import manage
+    original, factory = runtime
+    settings = Settings(_env_file=None, database_url=original.database_url,
+                        session_secret=original.session_secret, encryption_key=original.encryption_key, **kwargs)
+    with factory.begin() as db:
+        manage(db, "create-admin", "Owner@example.test", "Owner", "fixture owner passphrase")
+    return settings, factory
+
+
+async def local_admin(client):
+    client.headers["Origin"] = str(client.base_url).rstrip("/")
+    result = await client.post("/api/auth/local", json={"email": "owner@example.test", "password": "fixture owner passphrase"})
+    assert result.status_code == 200 and "HttpOnly" in result.headers["set-cookie"]
+    session = (await client.get("/api/session")).json()
+    assert session["admin"] and not session["plaidConfigured"]
+    client.headers["X-Daymark-CSRF"] = session["csrfToken"]
+    return session["profiles"][0]["id"]
+
+
+@pytest.mark.asyncio
+async def test_local_accounts_without_oidc_mail_or_banks(runtime):
+    from daymark.db import LocalAccount
+    from daymark.local_auth import manage
+
+    settings, factory = local_runtime(runtime)
+    app = create_app(settings, factory=factory)
+    async with api_client(app, settings.origin) as client:
+        assert (await client.get("/api/auth/options")).json() == {"local": True, "sso": False, "passwordRecoveryUrl": None}
+        for path in ("/api/auth/login", "/api/auth/callback"):
+            assert (await client.get(path)).status_code == 404
+        assert (await client.post("/api/admin/users", json={})).status_code == 401
+        assert (await client.post("/api/auth/local", json={})).status_code == 403
+        owner = await local_admin(client)
+        info = (await client.get("/api/admin/settings")).json()
+        assert info["authentikAdminUrl"] is None and info["integrations"]["sso"] is None
+        assert (await client.post("/api/admin/sso/verify", json={})).status_code == 403
+        users = "/api/admin/users"
+        email = "guest@example.test"
+        record = {"email": email, "name": "Guest"}
+        assert (await client.post(users, json=record, headers={"X-Daymark-CSRF": ""})).status_code == 403
+        assert (await client.post(users, json=record)).status_code == 409
+        assert (await client.post(users, json={**record, "password": "weak"})).status_code == 422
+        credentials = {"email": email, "password": "temporary example fixture"}
+        created = await client.post(users, json={**credentials, "name": "Guest"})
+        assert created.status_code == 201
+        assert (await client.post(users, json={**credentials, "name": "Guest"})).status_code == 409
+        assert credentials["password"] not in (await client.get(users)).text
+        with factory() as db:
+            row = db.get(LocalAccount, created.json()["id"])
+            assert row.must_change and row.password_hash.startswith("$argon2id$") and not row.admin
+        assert (await client.post("/api/logout")).status_code == 204
+        login_path = "/api/auth/local"
+        assert (await client.post(login_path, json=credentials)).json() == {"changeRequired": True}
+        assert (await client.get("/api/session")).status_code == 401
+        assert (await client.post(login_path, json={**credentials, "newPassword": credentials["password"]})).status_code == 422
+        password = "a different fixture passphrase"
+        assert (await client.post(login_path, json={**credentials, "newPassword": password})).status_code == 200
+        session = (await client.get("/api/session")).json()
+        assert not session["admin"] and len(session["profiles"]) == 1
+        client.headers["X-Daymark-CSRF"] = session["csrfToken"]
+        assert (await client.get(users)).status_code == 403
+        assert (await client.post(users, json=record)).status_code == 403
+        assert (await client.get(f"/api/profiles/{owner}/snapshot")).status_code == 404
+        profile = session["profiles"][0]["id"]
+        manual = await client.post(f"/api/profiles/{profile}/accounts/manual", json={
+            "request_id": str(uuid4()), "name": "Wallet", "kind": "other", "currency": "EUR",
+            "opening_date": now().date().isoformat(), "opening_balance": 10000,
+        })
+        assert manual.status_code == 201 and manual.json()["isManual"]
+        assert (await client.post("/api/logout")).status_code == 204
+        assert (await client.post(login_path, json=credentials)).status_code == 401
+        assert (await client.post(login_path, json={"email": email, "password": password})).status_code == 200
+        assert (await client.get("/api/session")).json()["profiles"][0]["id"] == profile
+        with factory.begin() as db:
+            manage(db, "reset-password", email, None, "another example fixture")
+        assert (await client.get("/api/session")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_local_email_invites(runtime, monkeypatch):
+    from daymark.db import LocalAccount
+    from daymark.email_delivery import EmailUnavailable
+
+    settings, factory = local_runtime(runtime, smtp_host="smtp.example.test", smtp_sender_email="mail@example.test",
+                                      origin="https://private.example.test", public_origin="https://public.example.test")
+    sent = []
+    def deliver(config, to, subject, text):
+        if to == "failure@example.test":
+            raise EmailUnavailable
+        sent.append((to, text))
+    monkeypatch.setattr("daymark.email_delivery.send_smtp", deliver)
+    def token():
+        return sent[-1][1].split("#invite=")[1].split()[0]
+
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        await local_admin(client)
+        path = "/api/admin/users"
+        failed = await client.post(path, json={"name": "Guest", "email": "failure@example.test"})
+        assert failed.status_code == 502 and len((await client.get(path)).json()) == 1
+        email = "invite@example.test"
+        data = {"name": "Guest", "email": email.upper()}
+        result = await client.post(path, json=data)
+        assert result.status_code == 201 and sent[-1][0] == email
+        assert settings.public_origin + "/sign-in#invite=" in sent[-1][1]
+        first = token()
+        assert first not in result.text and first not in (await client.get(path)).text
+        item = path + "/" + result.json()["id"]
+        with factory.begin() as db:
+            account = db.get(LocalAccount, result.json()["id"])
+            assert account.link_digest == digest(first)
+            account.link_expires_at = now() - timedelta(seconds=1)
+        async def accept(value):
+            return await client.post("/api/auth/accept", json={"token": value, "password": "example guest password"})
+        assert (await accept(first)).status_code == 400
+        assert (await client.post(item + "/resend")).status_code == 204
+        second = token()
+        assert (await client.post(item + "/resend")).status_code == 204
+        assert (await accept(second)).status_code == 400
+        assert (await client.delete(item + "/invitation")).status_code == 204
+        assert (await accept(token())).status_code == 400
+        assert (await client.post(path, json=data)).status_code == 201
+        await client.post("/api/logout")
+        assert (await accept(token())).status_code == 200
+        assert (await accept(token())).status_code == 400
+        guest = (await client.get("/api/session")).json()
+        assert not guest["admin"]
+        with factory() as db:
+            assert db.get(User, guest["user"]["id"]).email == email
+
+
+@pytest.mark.asyncio
+async def test_local_and_oidc_identities_stay_separate(runtime):
+    from pydantic import ValidationError
+
+    sso, factory = runtime
+    oidc = login(runtime, "owner", daymark_admin=True)
+    base = dict(_env_file=None, session_secret=sso.session_secret, encryption_key=sso.encryption_key)
+    with pytest.raises(ValidationError):
+        Settings(**base, local_auth=False)
+    with pytest.raises(ValidationError):
+        Settings(**base, oidc_issuer=sso.oidc_issuer)
+    mixed, _ = local_runtime(runtime, oidc_issuer=sso.oidc_issuer, oidc_client_id=sso.oidc_client_id,
+                             oidc_client_secret=sso.oidc_client_secret, local_auth=True)
+    async with api_client(create_app(mixed, factory=factory), mixed.origin) as client:
+        use_identity(client, oidc)
+        assert (await client.get("/api/admin/users")).status_code == 200
+        client.cookies.clear()
+        assert (await local_admin(client)) != oidc[2]
+        local_cookie = client.cookies[COOKIE_NAME]
+        assert (await client.post("/api/admin/sso/verify", json={})).status_code == 403
+    async with api_client(create_app(sso, factory=factory), sso.origin) as client:
+        client.cookies.set(COOKIE_NAME, local_cookie)
+        assert (await client.get("/api/session")).status_code == 401
+        assert (await client.post("/api/auth/local", json={})).status_code == 404
+        assert (await client.get("/api/admin/users")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_local_login_throttles_and_rejects_wrong_origin(runtime):
+    settings, factory = local_runtime(runtime)
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        url = "/api/auth/local"
+        assert (await client.post(url, headers={"Origin": "https://other.test"}, json={})).status_code == 403
+        client.headers["Origin"] = settings.origin
+        for _ in range(12):
+            assert (await client.post(url, json={})).status_code == 422
+        assert (await client.post(url, json={})).status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_password_recovery_and_admin_reset_with_smtp(runtime, monkeypatch):
+    from daymark.db import LocalAccount
+
+    settings, factory = local_runtime(runtime, smtp_host="smtp.example.test", smtp_sender_email="mail@example.test")
+    sent = []
+    monkeypatch.setattr("daymark.email_delivery.send_smtp", lambda config, to, subject, text: sent.append(text))
+    app = create_app(settings, factory=factory)
+    email = "guest@example.test"
+    forgot = "/api/auth/forgot"
+    reset = "/api/auth/reset"
+    async with api_client(app, settings.origin) as client:
+        await local_admin(client)
+        created = await client.post("/api/admin/users", json={
+            "name": "Guest", "email": email, "password": "temporary fixture password"})
+        assert created.status_code == 201 and not sent
+        endpoint = "/api/admin/users/" + created.json()["id"] + "/temporary-password"
+        admin_id = next(row["id"] for row in (await client.get("/api/admin/users")).json() if row["admin"])
+        assert (await client.post(f"/api/admin/users/{admin_id}/temporary-password", json={})).status_code == 403
+        await client.post("/api/logout")
+        assert (await client.post("/api/auth/local", json={
+            "email": email, "password": "temporary fixture password", "newPassword": "my new fixture password",
+        })).status_code == 200
+        session = (await client.get("/api/session")).json()
+        assert session["emailVerified"] is False
+        client.headers["X-Daymark-CSRF"] = session["csrfToken"]
+        assert (await client.post(endpoint, json={})).status_code == 403
+        verify = "/api/auth/verify-email"
+        assert (await client.post(verify, json={})).status_code == 204
+        code = sent.pop().split("\n\n")[1]
+        assert (await client.post(reset, json={"token": code, "password": "not a reset token"})).status_code == 400
+        assert (await client.post(verify, json={"code": code})).status_code == 204
+        assert (await client.get("/api/session")).json()["emailVerified"]
+        # A new API process has fresh rate-limit counters.
+        cookies = client.cookies[COOKIE_NAME]
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        client.headers["Origin"] = settings.origin
+        client.cookies.set(COOKIE_NAME, cookies)
+        anonymous = await client.post(forgot, json={"email": "unknown@example.test"})
+        assert not sent and anonymous.status_code == 202
+        known = await client.post(forgot, json={"email": email})
+        assert known.status_code == 202 and known.json() == anonymous.json()
+        assert (await client.post(forgot, json={"email": email})).status_code == 202 and len(sent) == 1
+        token = sent.pop().split("#reset=")[1].split()[0]
+        with factory() as db:
+            assert db.get(LocalAccount, created.json()["id"]).link_digest == digest(token)
+        body = {"token": token, "password": "reset fixture passphrase"}
+        assert (await client.post("/api/auth/accept", json=body)).status_code == 400
+        assert (await client.post(reset, json=body)).status_code == 204
+        assert (await client.post(reset, json=body)).status_code == 400
+        assert (await client.get("/api/session")).status_code == 401
+        client.cookies.clear()
+        assert (await client.post("/api/auth/local", json={"email": email, "password": body["password"]})).status_code == 200
+        session = (await client.get("/api/session")).json()
+        change = {"password": body["password"], "newPassword": "changed fixture passphrase"}
+        assert (await client.post("/api/auth/password", json=change)).status_code == 403
+        client.headers["X-Daymark-CSRF"] = session["csrfToken"]
+        assert (await client.post("/api/auth/password", json=change)).status_code == 204
+        assert (await client.get("/api/session")).status_code == 401
+    async with api_client(create_app(settings, factory=factory), settings.origin) as client:
+        await local_admin(client)
+        assert (await client.post(forgot, json={"email": email})).status_code == 202
+        body["token"] = sent.pop().split("#reset=")[1].split()[0]
+        assert (await client.post(endpoint, json={"password": "temporary replacement"})).status_code == 204
+        assert not sent
+        assert (await client.post(reset, json=body)).status_code == 400
+        assert (await client.post("/api/auth/local", json={
+            "email": email, "password": "temporary replacement"})).json() == {"changeRequired": True}
