@@ -7,7 +7,8 @@ mkdir "$work"/{deploy,backend}
 cp compose*.yaml .env.compose.example .env.example "$work/"
 cp deploy/init-compose.sh "$work/deploy/"
 cd "$work"
-export COMPOSE_PROJECT_NAME="daymark-test-$(openssl rand -hex 8)"
+COMPOSE_PROJECT_NAME="daymark-test-$(openssl rand -hex 8)"
+export COMPOSE_PROJECT_NAME
 cleanup() {
   docker compose down -v || true
   rm -rf -- "$work"
