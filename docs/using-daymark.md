@@ -28,7 +28,7 @@ A linked refund follows the purchase category. If a $60 clothing order has a $20
 
 ### Refunds in another currency
 
-In **Reports → Spending** or **Cash Flow**, expand **Refund exchange differences** to see the two values for each credit. Select a merchant to open the refund transaction.
+In **Reports → Spending** or **Cash Flow**, the **Breakdown** lists each refund under its category with the original purchase date. A second line shows any exchange gain or loss. Select the refund to open the credit. Expand **Refund exchange differences** to see the two values for each credit. Select a merchant to open the refund transaction.
 
 For example, a $125 purchase converts to €100 on the purchase date. The full $125 refund converts to €105 a month later. The original month shows €100 spent. The refund month shows −€100 spent and a €5 exchange gain. Across both months the category totals €0, and net cash flow includes the €5 gain. A refund worth €95 would instead show a €5 exchange loss. The ledger keeps both original dollar amounts.
 

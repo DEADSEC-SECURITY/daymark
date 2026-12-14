@@ -2698,7 +2698,10 @@ async def test_refund_exchange_differences_in_reports(runtime, monkeypatch):
         # 100.01 USD cost 80.01 EUR. The two credits were worth 33.33 and 33.34 EUR.
         full = await report(category_id=cats["Clothing"])
         assert full["current"] == {"income": 0, "spending": 0, "fx": -1334, "net": -1334}
-        assert full["rows"] == [{"key": cats["Clothing"], "hasRefund": True, **full["current"]}]
+        assert full["rows"] == [{"key": cats["Clothing"], "hasRefund": True, **full["current"], "refunds": [
+            {"id": one, "date": first.isoformat(), "purchaseDate": bought.isoformat(), "basis": 2666, "fx": 667},
+            {"id": two, "date": last.isoformat(), "purchaseDate": bought.isoformat(), "basis": 5335, "fx": -2001},
+        ]}]
         assert [(row["spending"], row.get("fx", 0), row["net"]) for row in full["trend"]] == [
             (8001, 0, -8001), (-2666, 667, 3333), (-5335, -2001, 3334)]
         assert [(r["id"], r["basis"], r["credit"], r["fx"]) for r in full["refundFx"]] == [
@@ -2709,6 +2712,10 @@ async def test_refund_exchange_differences_in_reports(runtime, monkeypatch):
         march = await report(start="2025-03-01")
         assert march["current"]["net"] == 3334 and march["previous"]["fx"] == 667
         assert [row["id"] for row in march["refundFx"]] == [two]
+        assert march["rows"][0]["refunds"] == full["rows"][0]["refunds"][1:]
+        native = await report(currency="USD", convert_currency=False, start="2025-03-01")
+        assert native["rows"][0]["refunds"] == [
+            {"id": two, "date": last.isoformat(), "purchaseDate": bought.isoformat(), "basis": 6668, "fx": 0}]
         assert (await report(currency="USD"))["refundFx"] == []
         assert (await report(currency="USD", convert_currency=False))["current"] == dict(income=0, spending=0, net=0)
         assert (await report(group="merchant"))["current"] == full["current"]
@@ -2720,6 +2727,8 @@ async def test_refund_exchange_differences_in_reports(runtime, monkeypatch):
         assert split["current"] == full["current"] and split["refundFx"] == full["refundFx"]
         assert {row["key"]: row["spending"] for row in split["rows"]} == {
             cats["Clothing"]: 0, cats["Groceries"]: 0}
+        assert sum(r["basis"] for row in split["rows"] for r in row["refunds"]) == 8001
+        assert sum(r["fx"] for row in split["rows"] for r in row["refunds"]) == -1334
         groceries = await report(category_id=cats["Groceries"])
         assert groceries["current"]["spending"] == 0 and len(groceries["refundFx"]) == 1
         assert groceries["refundFx"][0]["id"] == two

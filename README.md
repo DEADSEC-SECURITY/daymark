@@ -2,24 +2,11 @@
 
 Daymark is a self-hosted personal finance app for tracking spending, investments and net worth across accounts and currencies. Use local accounts or optional Authentik SSO. Start with manual entries, import a statement or connect a bank. Follow a number from a cash-flow chart back to the purchases behind it.
 
-[Screenshot tour](#screenshot-tour) · [Try the demo](#try-the-sample-dashboard) · [Self-host](#run-with-connected-data) · [User guide](docs/using-daymark.md) · [Integrations](docs/integrations/README.md) · [Configuration](docs/configuration.md) · [Contribute](CONTRIBUTING.md)
+[Screenshot tour](#screenshot-tour) · [Refund example](docs/screenshots/refund-exchange.png) · [Self-host](#run-with-connected-data) · [User guide](docs/using-daymark.md) · [Integrations](docs/integrations/README.md) · [Configuration](docs/configuration.md) · [Contribute](CONTRIBUTING.md)
 
 ![Daymark overview showing six months of net worth, upcoming payments and recent transactions with fictional data](docs/screenshots/overview.png)
 
-All screenshots use fictional data from local demos.
-
-## Try the sample dashboard
-
-Use Node.js 24.15 or later in the 24.x series, or another [version supported by the frontend](frontend/package.json). From a terminal, run
-
-```sh
-git clone https://github.com/DEADSEC-SECURITY/daymark.git
-cd daymark
-npm ci
-npm start
-```
-
-Open [127.0.0.1:4200](http://127.0.0.1:4200). Try **Reports → Cash Flow**, then open **Transactions** and change a category. Reload to reset the sample ledger. The preview runs entirely in the browser. Some screens, including bank linking and company research, require the connected app.
+All screenshots use fictional data.
 
 ## What you can do
 
@@ -37,7 +24,11 @@ Open [127.0.0.1:4200](http://127.0.0.1:4200). Try **Reports → Cash Flow**, the
 
 ## Screenshot tour
 
-Expand a section to explore a workflow. Some screens require the [connected app](#run-with-connected-data). The examples use simulated market data and AI connections.
+**How does a refund affect spending?** If a March purchase cost €100 and the April refund converts to €105, the two months together show €0 spent and a €5 exchange gain. [See the calculation](docs/using-daymark.md#refunds-in-another-currency).
+
+![Cash flow report showing exchange gains and losses separately for two refunded purchases](docs/screenshots/refund-exchange.png)
+
+Expand a section for more screenshots. Market data and AI responses are simulated.
 
 <details>
 <summary><strong>Accounts, balances and bank connections</strong></summary>
@@ -93,8 +84,6 @@ For a return, [track the expected refund](docs/using-daymark.md#track-a-refund) 
 A full refund cancels the purchase in its original spending category when both entries are in the report. Expand [Refund exchange differences](docs/using-daymark.md#refunds-in-another-currency) to compare each credit at the purchase and refund rates.
 
 ![Book purchase with the expected refund, amount received and remaining balance](docs/screenshots/refund.png)
-
-![Cash flow report showing exchange gains and losses separately for two refunded purchases](docs/screenshots/refund-exchange.png)
 
 ![A proposed $36.37 repayment matching Robin’s share of dinner, with Link payment and Dismiss actions](docs/screenshots/reimbursement.png)
 
@@ -319,6 +308,13 @@ Most of Daymark was built by **vibe coding with AI**. The software is [MIT-licen
 
 ### 1. Prepare the environment
 
+For a fresh install, clone the tagged release. Run the following commands only on a new checkout so you keep any existing secrets and encryption key.
+
+```sh
+git clone --branch v0.1.0 --depth 1 https://github.com/DEADSEC-SECURITY/daymark.git
+cd daymark
+```
+
 From the repository root, create these files once. Keep populated copies out of Git.
 
 ```sh
@@ -343,7 +339,7 @@ openssl rand 32 | openssl base64 -A | tr '+/' '-_' && echo
 
 For local accounts, use the example sign-in defaults. For SSO, [configure Authentik](#optional-authentik-sso) before starting.
 
-Choose one method. Both use port 4200. Stop the sample server first.
+Choose one method. Both use port 4200.
 
 **Docker Compose** runs the full stack and applies migrations. From the repository root, run
 
@@ -358,7 +354,7 @@ Wait for the API to become healthy, then [create the first administrator](#3-cre
 <details>
 <summary>Development setup with the API and frontend running on the host</summary>
 
-Install Python 3.12+, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node.js. The base Compose file starts only PostgreSQL and Redis on loopback.
+Install Python 3.12+, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [a supported Node.js version](frontend/package.json). The base Compose file starts only PostgreSQL and Redis on loopback.
 
 ```sh
 docker compose up -d --wait
