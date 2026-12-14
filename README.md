@@ -304,18 +304,22 @@ Most of Daymark was built by **vibe coding with AI**. The software is [MIT-licen
 
 ## Run with connected data
 
-**Start with local sign-in.** One person or a household can track manual accounts without an identity provider, mail server or bank connection. Each user gets a private profile. The bundled [Docker Compose stack](compose.app.yaml) runs the Angular frontend, FastAPI, PostgreSQL, Redis, a Celery worker and one Beat scheduler.
+**Start with local sign-in.** One person or a household can track manual accounts without an identity provider, mail server or bank connection. Each user gets a private profile. The bundled [Docker Compose stack](compose.yaml) runs the Angular frontend, FastAPI, PostgreSQL, Redis, a Celery worker and one Beat scheduler.
 
 ### 1. Prepare the environment
 
-For a fresh install, clone the tagged release. Run the following commands only on a new checkout so you keep any existing secrets and encryption key.
+For a fresh installation, use Git, Bash, OpenSSL and Docker with the Compose plugin. Clone the tagged release and generate private settings once.
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/DEADSEC-SECURITY/daymark.git
+git clone --branch v0.1.1 --depth 1 https://github.com/DEADSEC-SECURITY/daymark.git
 cd daymark
+bash deploy/init-compose.sh
 ```
 
-From the repository root, create these files once. Keep populated copies out of Git.
+The [setup script](deploy/init-compose.sh) pins both images to the checked-out release, generates a database password, a session secret and an encryption key, and refuses to overwrite either environment file. Back up `.env` and `backend/.env` privately. Losing the encryption key can make saved credentials unreadable.
+
+<details>
+<summary>Configure the environment by hand instead</summary>
 
 ```sh
 cp .env.compose.example .env
@@ -324,8 +328,8 @@ cp .env.example backend/.env
 
 | File | Values to set |
 | --- | --- |
-| [Root .env](.env.compose.example) | Set `DAYMARK_POSTGRES_PASSWORD` to a fresh random hex value. The bundled stack builds the internal database URL with this password. |
-| [backend/.env](.env.example) | Set `DAYMARK_SESSION_SECRET` and `DAYMARK_ENCRYPTION_KEY`. Leave the OIDC settings commented out for local sign-in. For local development outside containers, also replace the password in `DAYMARK_DATABASE_URL`. |
+| [Root .env](.env.compose.example) | Set `DAYMARK_POSTGRES_PASSWORD` to a fresh random hex value and `DAYMARK_VERSION` to the release tag. |
+| [backend/.env](.env.example) | Set `DAYMARK_SESSION_SECRET` and `DAYMARK_ENCRYPTION_KEY`. For local development outside containers, also replace the password in `DAYMARK_DATABASE_URL`. |
 
 Run each command separately. Save the first result as the database password, the second as the session secret and the third as the Fernet key. Protect the key separately from the database.
 
@@ -335,33 +339,34 @@ openssl rand -hex 32
 openssl rand 32 | openssl base64 -A | tr '+/' '-_' && echo
 ```
 
+</details>
+
 ### 2. Start Daymark
 
-For local accounts, use the example sign-in defaults. For SSO, [configure Authentik](#optional-authentik-sso) before starting.
-
-Choose one method. Both use port 4200.
-
-**Docker Compose** pulls the public backend and frontend images for Linux on AMD64 or ARM64 and applies migrations. The root `.env` example pins both images to [v0.1.0](https://github.com/DEADSEC-SECURITY/daymark/releases/tag/v0.1.0). From the repository root, run
+Keep the defaults for local accounts. For SSO, [configure Authentik](#optional-authentik-sso) before starting. If port 4200 is busy, change `DAYMARK_PORT` in `.env` and the port in `DAYMARK_ORIGIN` in `backend/.env` together.
 
 ```sh
-docker compose -f compose.yaml -f compose.app.yaml up -d --pull always --no-build
-docker compose -f compose.yaml -f compose.app.yaml ps
+docker compose pull
+docker compose up -d --wait
+docker compose ps -a
 curl -fsS http://127.0.0.1:4200/api/health
 ```
 
-Wait for the API to become healthy, then [create the first administrator](#3-create-the-first-administrator). The Compose override supplies the internal database and Redis URLs. For remote use, [configure HTTPS](#host-daymark-and-install-the-pwa) first.
+Compose pulls public Linux images for AMD64 or ARM64. PostgreSQL and Redis stay on the private Compose network. The migration container should exit with code 0. The API, worker and scheduler then start, followed by the web interface. When the health check returns `{"status":"ok"}`, [create the first administrator](#3-create-the-first-administrator). For remote use, [configure HTTPS](#host-daymark-and-install-the-pwa) first.
 
-Each published GitHub release builds `ghcr.io/deadsec-security/daymark-backend` and `ghcr.io/deadsec-security/daymark-frontend`. Both get the release tag and `sha-<full commit>`. Only the latest stable release updates `latest`. When upgrading, back up the database and encryption key, check the release notes and update both image tags together.
+**Check or upgrade the images.** Run `docker compose config --images` to check the tags. The API, migrations, worker and scheduler share `ghcr.io/deadsec-security/daymark-backend`. The web interface uses `ghcr.io/deadsec-security/daymark-frontend`. Published releases get the release tag and `sha-<full commit>`. Only the latest stable release updates `latest`.
 
-To build locally, remove `DAYMARK_BACKEND_IMAGE` and `DAYMARK_FRONTEND_IMAGE` from the root `.env` and replace `--pull always --no-build` with `--build`.
+Before upgrading, back up the database and both environment files. Check the release notes, update the checkout and set `DAYMARK_VERSION` to the matching tag in `.env`. If upgrading from v0.1.0, remove the old `DAYMARK_BACKEND_IMAGE` and `DAYMARK_FRONTEND_IMAGE` lines, which override the shared version. Keep the original project directory and volumes. Run the pull and startup commands again.
+
+**Build from source.** To build the full stack locally, use `docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait`. This uses separate local image names.
 
 <details>
 <summary>Development setup with the API and frontend running on the host</summary>
 
-Install Python 3.12+, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [a supported Node.js version](frontend/package.json). The base Compose file starts only PostgreSQL and Redis on loopback.
+Install Python 3.12+, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [a supported Node.js version](frontend/package.json). Start only PostgreSQL and Redis with their loopback ports enabled.
 
 ```sh
-docker compose up -d --wait
+docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres redis
 cd backend
 uv sync --locked
 uv run --locked alembic upgrade head
@@ -398,7 +403,7 @@ Daymark has no default password or public signup. Once migrations have run, crea
 **Docker Compose** — run from the repository root.
 
 ```sh
-docker compose -f compose.yaml -f compose.app.yaml exec api python -m daymark.local_auth create-admin
+docker compose exec api python -m daymark.local_auth create-admin
 ```
 
 **Source install** — run from `backend/` with the same environment as the API.

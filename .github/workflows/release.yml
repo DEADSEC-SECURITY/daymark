@@ -7,7 +7,11 @@ on:
       - .github/workflows/release.yml
       - Dockerfile
       - .dockerignore
-      - compose.app.yaml
+      - 'compose*.yaml'
+      - .env.example
+      - .env.compose.example
+      - deploy/init-compose.sh
+      - deploy/test-compose.sh
       - deploy/nginx.conf
 
 permissions:
@@ -50,6 +54,8 @@ jobs:
           done
           docker run --rm --network none daymark-backend:local python -c 'from daymark.app import create_app'
           docker run --rm --network none --entrypoint sh daymark-frontend:local -c "test -s /usr/share/nginx/html/index.html"
+      - name: Verify full Compose startup
+        run: bash deploy/test-compose.sh
       - name: Push architecture images to GHCR
         if: github.event_name == 'release'
         env:
