@@ -341,15 +341,19 @@ For local accounts, use the example sign-in defaults. For SSO, [configure Authen
 
 Choose one method. Both use port 4200.
 
-**Docker Compose** runs the full stack and applies migrations. From the repository root, run
+**Docker Compose** pulls the public backend and frontend images for Linux on AMD64 or ARM64 and applies migrations. The root `.env` example pins both images to [v0.1.0](https://github.com/DEADSEC-SECURITY/daymark/releases/tag/v0.1.0). From the repository root, run
 
 ```sh
-docker compose -f compose.yaml -f compose.app.yaml up -d --build
+docker compose -f compose.yaml -f compose.app.yaml up -d --pull always --no-build
 docker compose -f compose.yaml -f compose.app.yaml ps
 curl -fsS http://127.0.0.1:4200/api/health
 ```
 
 Wait for the API to become healthy, then [create the first administrator](#3-create-the-first-administrator). The Compose override supplies the internal database and Redis URLs. For remote use, [configure HTTPS](#host-daymark-and-install-the-pwa) first.
+
+Each published GitHub release builds `ghcr.io/deadsec-security/daymark-backend` and `ghcr.io/deadsec-security/daymark-frontend`. Both get the release tag and `sha-<full commit>`. Only the latest stable release updates `latest`. When upgrading, back up the database and encryption key, check the release notes and update both image tags together.
+
+To build locally, remove `DAYMARK_BACKEND_IMAGE` and `DAYMARK_FRONTEND_IMAGE` from the root `.env` and replace `--pull always --no-build` with `--build`.
 
 <details>
 <summary>Development setup with the API and frontend running on the host</summary>
