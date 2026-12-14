@@ -47,11 +47,12 @@ class Settings(BaseSettings):
     public_origin: str | None = None
     session_secret: SecretStr
     encryption_key: SecretStr
-    oidc_issuer: str
+    local_auth: bool | None = None
+    oidc_issuer: str | None = None
     oidc_recovery_path: str | None = None
     oidc_email_verification_path: str | None = None
-    oidc_client_id: str
-    oidc_client_secret: SecretStr
+    oidc_client_id: str | None = None
+    oidc_client_secret: SecretStr | None = None
     sso_environment_only: bool = False
     plaid_environment: Literal["sandbox", "production"] = "sandbox"
     plaid_client_id: SecretStr | None = None
@@ -100,7 +101,6 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_endpoints(self):
         origin = urlsplit(self.origin)
-        issuer = urlsplit(self.oidc_issuer)
         if origin.path or origin.query or origin.fragment or origin.username or not origin.hostname:
             raise ValueError("DAYMARK_ORIGIN must be an origin without a trailing slash")
         if origin.scheme != "https" and not (origin.scheme == "http" and origin.hostname in {"localhost", "127.0.0.1"}):
@@ -122,10 +122,18 @@ class Settings(BaseSettings):
                             self.smtp_sender_email)
         if smtp:
             raise ValueError("DAYMARK_SMTP_* settings: " + smtp)
-        if issuer.scheme != "https" and not (issuer.scheme == "http" and issuer.hostname in {"localhost", "127.0.0.1"}):
-            raise ValueError("The OIDC issuer needs HTTPS outside loopback")
-        if issuer.username is not None or issuer.query or issuer.fragment or not issuer.hostname:
-            raise ValueError("The OIDC issuer cannot include credentials, query parameters, or fragments")
+        oidc = (self.oidc_issuer, self.oidc_client_id,
+                self.oidc_client_secret.get_secret_value() if self.oidc_client_secret else None)
+        if any(oidc) or self.oidc_recovery_path or self.oidc_email_verification_path or self.sso_environment_only:
+            if not all(value and value.strip() for value in oidc):
+                raise ValueError("Set the OIDC issuer, client ID and client secret together")
+            issuer = urlsplit(self.oidc_issuer)
+            if issuer.scheme != "https" and not (issuer.scheme == "http" and issuer.hostname in {"localhost", "127.0.0.1"}):
+                raise ValueError("The OIDC issuer needs HTTPS outside loopback")
+            if issuer.username is not None or issuer.query or issuer.fragment or not issuer.hostname:
+                raise ValueError("The OIDC issuer cannot include credentials, query parameters, or fragments")
+        elif not self.local_enabled:
+            raise ValueError("Enable local sign-in or configure OIDC")
         for path in (self.oidc_recovery_path, self.oidc_email_verification_path):
             if path and not re.fullmatch(r"/if/flow/[a-z0-9-]+/", path):
                 raise ValueError("OIDC recovery and email verification paths must point to Authentik flows")
@@ -142,6 +150,11 @@ class Settings(BaseSettings):
                     or endpoint.query or endpoint.fragment or (endpoint.scheme != "https" and not local_http)):
                 raise ValueError("The receipt S3 endpoint must be an HTTPS origin or use loopback HTTP")
         return self
+
+    @property
+    def local_enabled(self):
+        # Keep existing OIDC deployments SSO-only unless the operator opts in.
+        return self.local_auth if self.local_auth is not None else not self.oidc_issuer
 
     @property
     def secure_cookie(self):

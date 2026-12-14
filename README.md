@@ -1,6 +1,6 @@
 # Daymark
 
-Daymark is a self-hosted personal finance app for tracking spending, investments and net worth across accounts and currencies. Start with manual entries, import a statement or connect a bank. Follow a number from a cash-flow chart back to the purchases behind it.
+Daymark is a self-hosted personal finance app for tracking spending, investments and net worth across accounts and currencies. Use local accounts or optional Authentik SSO. Start with manual entries, import a statement or connect a bank. Follow a number from a cash-flow chart back to the purchases behind it.
 
 [Screenshot tour](#screenshot-tour) · [Try the demo](#try-the-sample-dashboard) · [Self-host](#run-with-connected-data) · [User guide](docs/using-daymark.md) · [Integrations](docs/integrations/README.md) · [Configuration](docs/configuration.md) · [Contribute](CONTRIBUTING.md)
 
@@ -277,7 +277,7 @@ The assistant opens alongside the current page. This example uses a simulated pr
 <details>
 <summary><strong>Sign-in and instance administration</strong></summary>
 
-Use Authentik to sign in and manage users, groups and administrator access. Admin separates provider credentials, bank connections and mail delivery from personal settings.
+Manage local users in Admin → Users. These screenshots show an installation with optional Authentik SSO. Admin separates provider credentials, bank connections and mail delivery from personal settings.
 
 ![Daymark sign-in with Authentik](docs/screenshots/sign-in.png)
 
@@ -315,7 +315,7 @@ Most of Daymark was built by **vibe coding with AI**. The software is [MIT-licen
 
 ## Run with connected data
 
-The connected app uses Authentik for sign-in, including for manual accounts. Bank providers are optional. The bundled [Docker Compose stack](compose.app.yaml) runs the Angular frontend, FastAPI, PostgreSQL, Redis, a Celery worker and one Beat scheduler. You supply Authentik and any optional services.
+**Start with local sign-in.** One person or a household can track manual accounts without an identity provider, mail server or bank connection. Each user gets a private profile. The bundled [Docker Compose stack](compose.app.yaml) runs the Angular frontend, FastAPI, PostgreSQL, Redis, a Celery worker and one Beat scheduler.
 
 ### 1. Prepare the environment
 
@@ -329,7 +329,7 @@ cp .env.example backend/.env
 | File | Values to set |
 | --- | --- |
 | [Root .env](.env.compose.example) | Set `DAYMARK_POSTGRES_PASSWORD` to a fresh random hex value. The bundled stack builds the internal database URL with this password. |
-| [backend/.env](.env.example) | Set `DAYMARK_SESSION_SECRET`, `DAYMARK_ENCRYPTION_KEY` and the three OIDC settings below. For local development outside containers, also replace the password in `DAYMARK_DATABASE_URL`. |
+| [backend/.env](.env.example) | Set `DAYMARK_SESSION_SECRET` and `DAYMARK_ENCRYPTION_KEY`. Leave the OIDC settings commented out for local sign-in. For local development outside containers, also replace the password in `DAYMARK_DATABASE_URL`. |
 
 Run each command separately. Save the first result as the database password, the second as the session secret and the third as the Fernet key. Protect the key separately from the database.
 
@@ -339,13 +339,9 @@ openssl rand -hex 32
 openssl rand 32 | openssl base64 -A | tr '+/' '-_' && echo
 ```
 
-### 2. Configure Authentik sign-in
+### 2. Start Daymark
 
-Register a confidential OAuth2/OIDC provider and application in Authentik with authorization code and PKCE. Register the strict local redirect URI `http://127.0.0.1:4200/api/auth/callback`. Set `DAYMARK_OIDC_ISSUER` to the issuer reported by Authentik's discovery document, including the trailing slash if present, then set `DAYMARK_OIDC_CLIENT_ID` and `DAYMARK_OIDC_CLIENT_SECRET` in `backend/.env`. Use the same origin in your browser and `DAYMARK_ORIGIN`. [Authentik OAuth2 provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/)
-
-Daymark requests `openid profile email`. Sharing by email requires the recipient to sign in first and Authentik to provide a verified email claim. [Backend guide](backend/README.md#authentik)
-
-### 3. Start Daymark
+For local accounts, use the example sign-in defaults. For SSO, [configure Authentik](#optional-authentik-sso) before starting.
 
 Choose one method. Both use port 4200. Stop the sample server first.
 
@@ -357,7 +353,7 @@ docker compose -f compose.yaml -f compose.app.yaml ps
 curl -fsS http://127.0.0.1:4200/api/health
 ```
 
-Wait for the API to become healthy. Open [Daymark](http://127.0.0.1:4200) and sign in. The Compose override supplies the internal database and Redis URLs. For remote use, [configure HTTPS](#host-daymark-and-install-the-pwa) first.
+Wait for the API to become healthy, then [create the first administrator](#3-create-the-first-administrator). The Compose override supplies the internal database and Redis URLs. For remote use, [configure HTTPS](#host-daymark-and-install-the-pwa) first.
 
 <details>
 <summary>Development setup with the API and frontend running on the host</summary>
@@ -395,11 +391,55 @@ npm run start:live
 
 </details>
 
+### 3. Create the first administrator
+
+Daymark has no default password or public signup. Once migrations have run, create a local administrator from a terminal on the server. Skip this step for SSO-only installations.
+
+**Docker Compose** — run from the repository root.
+
+```sh
+docker compose -f compose.yaml -f compose.app.yaml exec api python -m daymark.local_auth create-admin
+```
+
+**Source install** — run from `backend/` with the same environment as the API.
+
+```sh
+uv run --locked python -m daymark.local_auth create-admin
+```
+
+Enter your email, display name and a password of 15 to 256 characters. The server trusts the administrator address you enter, so double-check it. The password prompt hides your input. Open [Daymark](http://127.0.0.1:4200) using the exact origin in `DAYMARK_ORIGIN` and sign in with that email and password. If you’re the only user, [add your first account](#4-add-your-first-account).
+
+#### Add more users
+
+Open **Admin → Users → Add user**. Enter a name and email address, then choose how the person gets access.
+
+- **Set temporary password** works without email delivery. Choose a unique temporary password and share it privately along with the Daymark URL and login email. The person must replace it before opening their profile. With mail configured, they can verify the address under **Settings → General → Verify login email** to enable password recovery, email reminders and sharing.
+- **Send email invitation** appears when you configure SMTP in **Admin → Email** or supply a Brevo sender and API key. Set a reachable HTTPS origin before inviting someone on another device. Daymark sends a single-use link that verifies the address and lets the recipient set a password. It expires in 24 hours. **Resend** replaces the previous link and **Revoke** cancels a pending invitation.
+
+New users have no administrator privileges or access to other profiles. To add another local administrator, run the server command again with a different address. Administrator access lasts one hour after sign-in. Sign out and back in to renew it.
+
+#### Change or recover a local password
+
+- **Signed in** — open **Settings → General → Change password** and enter the current and new passwords.
+- **Forgotten password** — choose **Forgot password?** on the sign-in page. If outgoing email is configured and the address is verified, Daymark sends a single-use link valid for 30 minutes. Open it, set a password and sign in again.
+- **Administrator reset** — in **Admin → Users**, choose **Reset password** beside a regular local user and set a temporary password. This option is always available, including when email is configured. Share the password privately. The user must change it at next sign-in.
+- **Locked-out administrator or server recovery** — run the same command for your installation, replacing `create-admin` with `reset-password`. Enter the account email and a replacement password. For a regular user the replacement is temporary and must be changed at sign-in. For an administrator it becomes the new password. This works without SMTP.
+
+Changes and resets end existing browser sessions and invalidate outstanding password links. SSO users recover their password through Authentik.
+
 ### 4. Add your first account
 
 - **Manual.** Choose **Accounts → Add account → Manual account**. Enter the balance before the first transaction you plan to record, then open the account and choose **Record transaction**.
 - **Plaid Sandbox.** Set `DAYMARK_PLAID_ENVIRONMENT=sandbox` and add the client ID and Sandbox secret under **Admin → Bank connections** or in `backend/.env` as `DAYMARK_PLAID_CLIENT_ID` and `DAYMARK_PLAID_SECRET`. Recreate the services after editing environment files. Follow the [Plaid instructions](docs/integrations/plaid.md) to connect a test institution. Use separate databases and secrets for Sandbox and production.
 - **Other providers.** See [Enable Banking](docs/integrations/enable-banking.md) for European accounts and [Interactive Brokers](docs/integrations/interactive-brokers.md) for Flex reports. Use one feed per account to avoid counting it twice.
+
+## Optional Authentik SSO
+
+Configure all three OIDC values together in `backend/.env`. Existing SSO installations remain SSO-only. To offer both methods, set `DAYMARK_LOCAL_AUTH=true` **before** adding OIDC to a local installation. Recreate the services after changes. Local sign-in runs independently of Authentik group and MFA policies. Matching email addresses never merge local and SSO profiles.
+
+Register a confidential OAuth2/OIDC provider and application in Authentik with authorization code and PKCE. Register the strict local redirect URI `http://127.0.0.1:4200/api/auth/callback`. Set `DAYMARK_OIDC_ISSUER` to the issuer reported by Authentik's discovery document, including the trailing slash if present, then set `DAYMARK_OIDC_CLIENT_ID` and `DAYMARK_OIDC_CLIENT_SECRET` in `backend/.env`. Use the same origin in your browser and `DAYMARK_ORIGIN`. [Authentik OAuth2 provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/)
+
+Daymark requests `openid profile email`. For SSO users, sharing by email requires the recipient to sign in first and Authentik to provide a verified email claim. [Backend guide](backend/README.md#authentik)
 
 ## Import from Monarch
 
@@ -411,15 +451,15 @@ See the [configuration reference](docs/configuration.md) for database, broker, i
 
 ### Managing integration credentials in Admin
 
-Map the boolean `daymark_admin` claim in Authentik to a dedicated group and sign in again. Admin can manage selected provider credentials, email and AI features. Stored overrides take precedence over the corresponding server defaults. [Administration and recovery](docs/configuration.md#site-administration)
+Use a local administrator or map the boolean `daymark_admin` claim in Authentik to a dedicated group and sign in again. Admin can manage selected provider credentials, email and AI features. Stored overrides take precedence over the corresponding server defaults. [Administration and recovery](docs/configuration.md#site-administration)
 
 ## Host Daymark and install the PWA
 
-For a standalone frontend, run `npm run build` and serve `frontend/dist/daymark/browser/` over HTTPS. Route app pages to `index.html` and proxy `/api/*` and `/mcp` to FastAPI on the same origin. Update `DAYMARK_ORIGIN` and the Authentik redirect URI to match. Keep PostgreSQL and the broker private.
+For a standalone frontend, run `npm run build` and serve `frontend/dist/daymark/browser/` over HTTPS. Route app pages to `index.html` and proxy `/api/*` and `/mcp` to FastAPI on the same origin. Update `DAYMARK_ORIGIN` and, if using SSO, the Authentik redirect URI to match. Keep PostgreSQL and the broker private.
 
 Use your browser’s **Install** or **Add to Home Screen** option. While Daymark is open, it checks for updates about once a minute and when you return to the app or reconnect. Once the new build is ready, Daymark refreshes automatically after you finish any open edit. Serve `ngsw.json`, `ngsw-worker.js`, and `index.html` with revalidation so clients can discover releases. The offline cache contains the interface and static assets. Signing in, reading the latest balances, and syncing banks require a connection.
 
-For the bundled stack, put an HTTPS reverse proxy in front of the web container. Preserve the original host and update the public-facing origin and callback in Daymark and Authentik.
+For the bundled stack, put an HTTPS reverse proxy in front of the web container. Preserve the original host and update the public-facing origin in Daymark. If using SSO, update the callback in Authentik too.
 
 ## Contributing
 

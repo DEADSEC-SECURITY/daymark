@@ -31,7 +31,9 @@ interface AdminVehicles extends VehicleFlags {
 
 export interface AdminSettings {
   finnhubSource: KeySource;
-  authentikAdminUrl: string;
+  authentikAdminUrl: string | null;
+  localEnabled: boolean;
+  localSession: boolean;
   email: AdminEmail;
   vehicles: AdminVehicles;
   integrations: {
@@ -39,7 +41,7 @@ export interface AdminSettings {
     assetPrices?: Record<string, KeySource>;
     plaid: { environment: string; clientIdSource: KeySource; secretSource: KeySource };
     email: { keySource: KeySource; senderEmail: string | null; senderSource: KeySource };
-    sso: { secretSource: KeySource; environmentOnly: boolean };
+    sso: { secretSource: KeySource; environmentOnly: boolean } | null;
   };
 }
 

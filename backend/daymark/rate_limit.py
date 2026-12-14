@@ -12,6 +12,15 @@ class IntegrationRateLimit:
         self.buckets = OrderedDict()
         self.lock = Lock()
 
+    def check_recovery(self, email):
+        with self.lock:
+            return self._take(("recovery", sha256(email.encode()).digest()), 1, monotonic())
+
+    def check_login(self, peer):
+        with self.lock:
+            current = monotonic()
+            return self._take(("login", peer), 12, current) or self._take(("login-total",), 60, current)
+
     def check(self, peer, bearer):
         current = monotonic()
         has_bearer = bearer.lower().startswith("bearer ") and 7 < len(bearer) <= 200

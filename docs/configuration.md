@@ -23,14 +23,15 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | `DAYMARK_PUSH_PRIVATE_KEY` | `backend/.env` | Unset | Dedicated VAPID private key for browser notifications. |
 | `DAYMARK_PUSH_CONTACT_EMAIL` | `backend/.env` | Unset | VAPID contact address for the instance operator. |
 | `DAYMARK_ORIGIN` | `backend/.env` | `http://127.0.0.1:4200` | Browser-facing origin without a trailing slash. Use HTTPS outside loopback. |
-| `DAYMARK_PUBLIC_ORIGIN` | `backend/.env` | Optional | Additional HTTPS origin without a trailing slash. Register its strict Authentik callback and have the reverse proxy pass its hostname as the upstream Host. |
+| `DAYMARK_PUBLIC_ORIGIN` | `backend/.env` | Optional | Additional HTTPS origin without a trailing slash. For SSO register its strict Authentik callback and have the reverse proxy pass its hostname as the upstream Host. |
 | `DAYMARK_SESSION_SECRET` | `backend/.env` | Required, at least 32 characters | Random secret for sign-in state and CSRF protection. |
 | `DAYMARK_ENCRYPTION_KEY` | `backend/.env` | Required, generated Fernet key | Encrypts provider credentials and integration settings stored in PostgreSQL. Preserve the original key for restores. |
-| `DAYMARK_OIDC_ISSUER` | `backend/.env` | Required | Exact issuer value from Authentik discovery. |
+| `DAYMARK_LOCAL_AUTH` | `backend/.env` | Enabled without OIDC | Set `true` for both methods or `false` to require SSO. [Create an administrator](../README.md#3-create-the-first-administrator). |
+| `DAYMARK_OIDC_ISSUER` | `backend/.env` | Only for SSO | Exact issuer value from Authentik discovery. |
 | `DAYMARK_OIDC_RECOVERY_PATH` | `backend/.env` | Unset | Authentik flow path used for the password-reset link on the sign-in page. |
 | `DAYMARK_OIDC_EMAIL_VERIFICATION_PATH` | `backend/.env` | Unset | Authentik flow path used to confirm the registered address from Settings → Notifications. |
-| `DAYMARK_OIDC_CLIENT_ID` | `backend/.env` | Required | Authentik OAuth client ID. |
-| `DAYMARK_OIDC_CLIENT_SECRET` | `backend/.env` | Required | Authentik confidential-client secret. |
+| `DAYMARK_OIDC_CLIENT_ID` | `backend/.env` | Only for SSO | Authentik OAuth client ID. |
+| `DAYMARK_OIDC_CLIENT_SECRET` | `backend/.env` | Only for SSO | Authentik confidential-client secret. |
 | `DAYMARK_PLAID_ENVIRONMENT` | `backend/.env` | `sandbox`, or `production` | Selects the Plaid environment. |
 | `DAYMARK_PLAID_CLIENT_ID` | `backend/.env` | Only for Plaid | Client ID from the Plaid Dashboard. |
 | `DAYMARK_PLAID_SECRET` | `backend/.env` | Only for Plaid | Plaid secret that matches the selected environment. |
@@ -68,9 +69,9 @@ Supply these optional variables to both the API and worker, for example in `back
 
 ## Site administration
 
-Your identity provider can grant Daymark site administration by including the boolean claim `daymark_admin: true` in Daymark's verified OIDC ID token. Map that claim to a dedicated administrator group. Non-admin sessions, API keys, and MCP tokens cannot use the admin API. Administrator access lasts one hour after SSO sign-in. Sign in again after changing group membership.
+Local administrators can [add users and manage invitations](../README.md#add-more-users) for one hour after sign-in. If SSO is enabled, your identity provider can grant Daymark site administration by including the boolean claim `daymark_admin: true` in Daymark's verified OIDC ID token. Map that claim to a dedicated administrator group. Non-admin sessions, API keys, and MCP tokens cannot use the admin API. Administrator access lasts one hour after SSO sign-in. Sign in again after changing group membership.
 
-Open **Admin → API keys** to save or replace the Finnhub key and test an AAPL quote and company profile. Daymark encrypts the key in PostgreSQL with its server encryption key, and the saved key takes precedence over `DAYMARK_FINNHUB_API_KEY`. The API and worker read the saved value without restarting. **Admin → Users** links to the identity provider for user, group, and SSO management.
+Open **Admin → API keys** to save or replace the Finnhub key and test an AAPL quote and company profile. Daymark encrypts the key in PostgreSQL with its server encryption key, and the saved key takes precedence over `DAYMARK_FINNHUB_API_KEY`. The API and worker read the saved value without restarting. With SSO, **Admin → Users** links to the identity provider for user, group, and SSO management.
 
 Open **Admin → Email** to set the SMTP server that sends opt-in digests and alerts. Enter the host, port, security, optional username and password, and sender address. Daymark connects and signs in to the server before saving and sends no message. It encrypts the settings in PostgreSQL with its server encryption key and never returns the password. Saved settings take precedence over the `DAYMARK_SMTP_*` variables, which take precedence over Brevo. **Send test email** sends a short message to your own sign-in address through whichever of the three is in use. **Remove saved settings** returns to the server environment. Scheduled email also needs `DAYMARK_BROKER_URL`, a Celery worker, and one scheduler.
 
@@ -80,4 +81,4 @@ Use **Admin → AI providers** to connect OpenAI, Anthropic Claude, or a compati
 
 **Admin → Bank connections** manages Plaid credentials and opens per-profile Enable Banking setup. **Admin → API keys** manages Brevo, Finnhub, and asset data providers. The API and worker read Admin overrides from encrypted storage. The server settings controls restore the corresponding environment variables. Configure SMTP under **Admin → Email**. Daymark uses Brevo when SMTP is unconfigured. Scheduled email requires the Celery worker and scheduler.
 
-Under **Admin → Users**, an administrator can rotate the Authentik client secret for the configured OAuth application. Daymark activates the candidate only after an Authentik round trip verifies the same administrator. To revert to the server secret, choose **Verify server secret**. Set `DAYMARK_SSO_ENVIRONMENT_ONLY=true` and restart the API to force the deployment secret during recovery. The issuer and client ID, database and broker URLs, encryption key, and session secret remain deployment settings.
+Under **Admin → Users**, an SSO administrator can rotate the Authentik client secret for the configured OAuth application. Daymark activates the candidate only after an Authentik round trip verifies the same administrator. To revert to the server secret, choose **Verify server secret**. Set `DAYMARK_SSO_ENVIRONMENT_ONLY=true` and restart the API to force the deployment secret during recovery. The issuer and client ID, database and broker URLs, encryption key, and session secret remain deployment settings.

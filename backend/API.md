@@ -1,10 +1,21 @@
 # Daymark API contract
 
-The browser and FastAPI share one origin. Authentik handles sign-in through confidential OIDC authorization code with PKCE. The browser gets an opaque HTTP-only session cookie. Mutations require the CSRF header returned by the session endpoint. Profile IDs in URLs never grant access.
+The browser and FastAPI share one origin. Local accounts use email and password. Optional Authentik SSO uses confidential OIDC authorization code with PKCE. The browser gets an opaque HTTP-only session cookie. Authenticated mutations require the CSRF header returned by the session endpoint. Profile IDs in URLs never grant access.
 
 | Route | Purpose |
 | --- | --- |
 | GET /api/health | Check database connectivity |
+| GET /api/auth/options | Enabled sign-in methods (`local`, `sso`) and optional SSO recovery URL |
+| POST /api/auth/local | Same-origin JSON with email and password. If `changeRequired`, resubmit with a different `newPassword` to start the session. |
+| POST /api/auth/accept | Same-origin JSON with invitation token and password. Consumes the token and starts a session. |
+| POST /api/auth/forgot | Request a reset for a verified local email. The response does not identify registered addresses. |
+| POST /api/auth/reset | Consume a 30-minute reset token and set a password |
+| POST /api/auth/password | Authenticated password change with current `password` and `newPassword` |
+| POST /api/auth/verify-email | Signed-in local users request a verification code with `{}` and confirm with `code` |
+| POST /api/admin/users/{id}/temporary-password | Replace a regular local user’s password and revoke existing browser sessions |
+| GET / POST /api/admin/users | List local users or create one with name and email. Include `password` for a temporary password, otherwise Daymark sends an invite. |
+| POST /api/admin/users/{id}/resend | Replace a pending invitation |
+| DELETE /api/admin/users/{id}/invitation | Cancel a pending invitation |
 | GET /api/auth/login and /api/auth/callback | Start and finish Authentik sign-in |
 | GET /api/session | Get the signed-in identity, owned and shared profiles, and CSRF token |
 | POST /api/logout | Revoke the session |

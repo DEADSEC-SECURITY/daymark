@@ -32,11 +32,12 @@ from .bank_connections import ENABLE_SOURCE, connection_sources, mount_bank_conn
 from .ledger import account_json, category_json, find_category, remember, rule_json, time_value, transaction_json
 from .mcp_actions import TOOL_SCOPE_KEY, DelegatedAction, McpAccess
 from .mcp_server import create_mcp
+from .local_auth import mount_local_auth
 from .market_credentials import read_instance_secret, save_instance_secret
 from .plaid import Plaid, PlaidError
 from .rate_limit import IntegrationRateLimit
 from .reporting_ledger import effective_category, effective_ledger, first_report_tag, income_part, report_tag_filter, valid_split_ids
-from .security import COOKIE_NAME, SESSION_HOURS, create_oauth, create_session, csrf_token, digest, is_admin_session, oidc_claims, require_csrf, require_profile, signed_in
+from .security import COOKIE_NAME, LOCAL_ISSUER, create_oauth, create_session, csrf_token, digest, is_admin_session, oidc_claims, require_csrf, require_profile, session_response, signed_in
 
 
 class ViewerRequest(BaseModel):
@@ -83,7 +84,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     settings = settings or get_settings()
     factory = factory or session_factory(settings.database_url)
     plaid = plaid or Plaid(settings, factory=factory)
-    oauth = oauth or create_oauth(settings)
+    if settings.oidc_issuer:
+        oauth = oauth or create_oauth(settings)
     if receipt_storage is None:
         receipt_storage = ReceiptStorage.from_settings(settings)
     @asynccontextmanager
@@ -120,12 +122,12 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     def read_user(request: Request, db: Database):
         if owner := delegated_user(request, db):
             return owner
-        return signed_in(request, db)
+        return signed_in(request, db, settings)
 
     def write_user(request: Request, db: Database):
         if owner := delegated_user(request, db, write=True):
             return owner
-        user = signed_in(request, db)
+        user = signed_in(request, db, settings)
         require_csrf(request, settings)
         return user
 
@@ -182,13 +184,19 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         db.execute(text("select 1"))
         return {"status": "ok"}
 
+    if settings.local_enabled:
+        mount_local_auth(app, Database, ReadUser, WriteUser, settings, factory)
+
     def active_oauth(db):
+        if not settings.oidc_issuer:
+            raise HTTPException(404, "SSO is disabled")
         secret = None if settings.sso_environment_only else read_instance_secret(db, settings, SSO_SECRET)
         return create_oauth(settings, secret) if secret is not None else oauth
 
     @app.get("/api/auth/options")
     def auth_options():
-        return {"passwordRecoveryUrl": settings.oidc_flow_url(settings.oidc_recovery_path)}
+        return {"local": settings.local_enabled, "sso": bool(settings.oidc_issuer),
+                "passwordRecoveryUrl": settings.oidc_flow_url(settings.oidc_recovery_path)}
 
     @app.get("/api/auth/login")
     async def login(request: Request, db: Database):
@@ -201,6 +209,8 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
     async def begin_sso_verification(request: Request, db: Database, user: WriteUser):
         if not is_admin_session(request, db, user):
             raise HTTPException(403, "Sign in with a Daymark administrator account to continue.")
+        if not settings.oidc_issuer or user.issuer != settings.oidc_issuer:
+            raise HTTPException(403, "Sign in with an SSO administrator account.")
         if settings.sso_environment_only:
             raise HTTPException(409, "SSO credentials are locked to the server environment.")
         message = "Enter a valid Authentik client secret."
@@ -237,7 +247,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
         try:
             if pending["state"] != marker["state"] or pending.get("expires", 0) < now().timestamp():
                 raise HTTPException(409)
-            user = signed_in(request, db)
+            user = signed_in(request, db, settings)
             if user.id != marker["user"] or not is_admin_session(request, db, user):
                 raise HTTPException(403)
             claims = await oidc_claims(create_oauth(settings, pending["secret"]), request)
@@ -268,16 +278,14 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
 
     @app.get("/api/auth/callback")
     async def callback(request: Request, db: Database):
+        if not settings.oidc_issuer:
+            raise HTTPException(404, "SSO is disabled")
         marker = request.session.get("daymark_sso_verify")
         if marker and request.query_params.get("state") == marker["state"]:
             return await verify_sso(request, db, marker)
         claims = await oidc_claims(active_oauth(db), request)
         token = create_session(db, settings, claims, queue_email=True)
-        db.commit()
-        response = RedirectResponse("/overview", status_code=303)
-        response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax",
-                            secure=settings.secure_cookie, max_age=SESSION_HOURS * 3600)
-        return response
+        return session_response(db, settings, token, RedirectResponse("/overview", status_code=303))
 
     @app.get("/api/session")
     def session(request: Request, db: Database, user: ReadUser):
@@ -287,6 +295,7 @@ def create_app(settings: Settings | None = None, *, factory=None, plaid=None, oa
             (Profile.owner_id == user.id) | Viewer.user_id.is_not(None)
         ).order_by((Profile.owner_id != user.id), Profile.name, Profile.id))
         return {"user": {"id": user.id, "name": user.name}, "admin": is_admin_session(request, db, user),
+                "local": user.issuer == LOCAL_ISSUER, "emailVerified": bool(user.email),
                 "currencyDisplay": currency_preferences(user),
                 "profiles": [{"id": profile.id, "name": profile.name, "owner": profile.owner_id == user.id,
                               "canEdit": profile.owner_id == user.id or bool(can_edit)} for profile, can_edit in profiles],

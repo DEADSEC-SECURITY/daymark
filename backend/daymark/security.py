@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .db import AccountEmail, BrowserSession, Profile, User, Viewer, now
 
+LOCAL_ISSUER = "urn:daymark:local"
 COOKIE_NAME = "daymark_session"
 SESSION_HOURS = 12
 ADMIN_SESSION_HOURS = 1
@@ -28,13 +29,13 @@ def csrf_token(settings, session):
     return hmac.new(secret, b"daymark-csrf:" + session.encode(), hashlib.sha256).hexdigest()
 
 
-def signed_in(request: Request, db) -> User:
+def signed_in(request: Request, db, settings) -> User:
     token = request.cookies.get(COOKIE_NAME)
     if token:
         user = db.scalar(select(User).join(BrowserSession).where(
             BrowserSession.digest == digest(token), BrowserSession.expires_at > now(),
         ))
-        if user:
+        if user and (settings.local_enabled if user.issuer == LOCAL_ISSUER else user.issuer == settings.oidc_issuer):
             return user
     raise HTTPException(401, "Sign in to Daymark")
 
@@ -93,17 +94,22 @@ def create_oauth(settings, client_secret=None):
 
 def create_session(db, settings, claims, *, queue_email=False):
     subject = claims.get("sub")
-    if claims.get("iss") != settings.oidc_issuer or not isinstance(subject, str) or not 0 < len(subject) <= 255:
+    if not settings.oidc_issuer or claims.get("iss") != settings.oidc_issuer or not isinstance(subject, str) or not 0 < len(subject) <= 255:
         raise HTTPException(401, "The identity provider returned an invalid identity")
     email = claims.get("email") if claims.get("email_verified") is True else None
     email = email.strip().lower() if isinstance(email, str) and len(email) <= 320 else None
     name = str(claims.get("name") or claims.get("preferred_username") or email or "Daymark user")[:160]
-    query = select(User).where(User.issuer == settings.oidc_issuer, User.subject == subject).with_for_update()
+    return start_session(db, settings, settings.oidc_issuer, subject, name, email,
+                         admin=claims.get("daymark_admin") is True, queue_email=queue_email)
+
+
+def start_session(db, settings, issuer, subject, name, email, *, admin, queue_email):
+    query = select(User).where(User.issuer == issuer, User.subject == subject).with_for_update()
     user = db.scalar(query)
     if not user:
         try:
             with db.begin_nested():
-                user = User(issuer=settings.oidc_issuer, subject=subject, name=name, email=email,
+                user = User(issuer=issuer, subject=subject, name=name, email=email,
                             needs_welcome_email=queue_email)
                 db.add(user)
                 db.flush()
@@ -120,7 +126,7 @@ def create_session(db, settings, claims, *, queue_email=False):
     user.email = email
     token = secrets.token_urlsafe(32)
     time = now()
-    admin_until = time + timedelta(hours=ADMIN_SESSION_HOURS) if claims.get("daymark_admin") is True else None
+    admin_until = time + timedelta(hours=ADMIN_SESSION_HOURS) if admin else None
     if admin_until is None:
         db.execute(update(BrowserSession).where(
             BrowserSession.user_id == user.id, BrowserSession.admin_until.is_not(None),
@@ -137,6 +143,13 @@ def create_session(db, settings, claims, *, queue_email=False):
                                 created_at=time, next_attempt_at=time))
             user.needs_welcome_email = False
     return token
+
+
+def session_response(db, settings, token, response):
+    db.commit()
+    response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax",
+                        secure=settings.secure_cookie, max_age=SESSION_HOURS * 3600)
+    return response
 
 
 async def oidc_claims(oauth, request):
