@@ -1,0 +1,8 @@
+# Loopback access for an API running directly on the development host.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"

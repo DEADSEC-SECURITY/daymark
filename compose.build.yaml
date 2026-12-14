@@ -1,0 +1,19 @@
+# Explicit source builds never overwrite a pulled release tag.
+x-local-backend: &local-backend
+  image: daymark-backend:local
+  pull_policy: build
+  build:
+    context: .
+    target: backend
+
+services:
+  migrate: *local-backend
+  api: *local-backend
+  worker: *local-backend
+  scheduler: *local-backend
+  web:
+    image: daymark-frontend:local
+    pull_policy: build
+    build:
+      context: .
+      target: frontend

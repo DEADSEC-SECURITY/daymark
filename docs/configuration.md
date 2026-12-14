@@ -7,6 +7,9 @@ Compose reads the repository-root `.env`. The API, Alembic, and Celery read `bac
 | Variable | Where | Default or example | Purpose |
 | --- | --- | --- | --- |
 | `DAYMARK_POSTGRES_PASSWORD` | Root `.env` | Required for Compose | Initializes the local PostgreSQL password. |
+| `DAYMARK_VERSION` | Root `.env` | Release tag | Sets both GHCR image tags. The setup script uses the Git release tag. If the variable is empty or missing, Compose uses `latest`. |
+| `DAYMARK_BACKEND_IMAGE`, `DAYMARK_FRONTEND_IMAGE` | Root `.env` | Unset | Optional full image references for custom registries. Each overrides `DAYMARK_VERSION` for that image. Remove both for a standard install. |
+| `DAYMARK_PORT` | Root `.env` | `4200` | Web port on 127.0.0.1. Keep `DAYMARK_ORIGIN` in sync when accessing the port directly. |
 | `DAYMARK_DATABASE_URL` | `backend/.env` | `postgresql+psycopg://daymark:<password>@127.0.0.1:5432/daymark` | PostgreSQL connection used by the API, migrations, and worker. The code default uses the same host and database without a password. The full Compose stack overrides this with its internal PostgreSQL hostname. |
 | `DAYMARK_BROKER_URL` | `backend/.env` | Unset by default. The example uses `redis://127.0.0.1:6379/0`. | Celery broker. Leave unset for in-process initial and manual syncs during local development. |
 | `DAYMARK_PLAID_COUNTRY_CODES` | `backend/.env` | `["US","CA"]` | JSON list of Plaid Link regions enabled for the client. |
