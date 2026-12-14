@@ -1,0 +1,94 @@
+name: Release images
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - Dockerfile
+      - .dockerignore
+      - compose.app.yaml
+      - deploy/nginx.conf
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daymark-images-${{ github.event_name == 'release' && 'publish' || github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ github.event.release.tag_name || 'pr-test' }}
+
+jobs:
+  build:
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and smoke-test both targets
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ && "$VERSION" != latest ]]
+          for target in backend frontend; do
+            docker build --target "$target" -t "daymark-$target:local" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$VERSION" .
+          done
+          docker run --rm --network none daymark-backend:local python -c 'from daymark.app import create_app'
+          docker run --rm --network none --entrypoint sh daymark-frontend:local -c "test -s /usr/share/nginx/html/index.html"
+      - name: Push architecture images to GHCR
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for target in backend frontend; do
+            ref="ghcr.io/${GITHUB_REPOSITORY,,}-$target:build-$GITHUB_RUN_ID-$ARCH"
+            docker tag "daymark-$target:local" "$ref"
+            docker push "$ref"
+          done
+
+  publish:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Publish versioned multi-platform images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          latest=false
+          if [[ "$PRERELEASE" == false ]]; then
+            stable=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            if [[ "$stable" == "$VERSION" ]]; then latest=true; fi
+          fi
+          for target in backend frontend; do
+            image="ghcr.io/${GITHUB_REPOSITORY,,}-$target"
+            tags=(-t "$image:$VERSION" -t "$image:sha-$GITHUB_SHA")
+            if [[ "$latest" == true ]]; then tags+=(-t "$image:latest"); fi
+            docker buildx imagetools create "${tags[@]}" \
+              "$image:build-$GITHUB_RUN_ID-amd64" "$image:build-$GITHUB_RUN_ID-arm64"
+            docker buildx imagetools inspect "$image:$VERSION"
+          done

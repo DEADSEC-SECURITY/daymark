@@ -1,5 +1,5 @@
 x-daymark-backend: &daymark-backend
-  image: daymark-backend:local
+  image: ${DAYMARK_BACKEND_IMAGE:-daymark-backend:local}
   build:
     context: .
     target: backend
@@ -45,7 +45,7 @@ services:
       redis:
         condition: service_started
   web:
-    image: daymark-frontend:local
+    image: ${DAYMARK_FRONTEND_IMAGE:-daymark-frontend:local}
     build:
       context: .
       target: frontend
