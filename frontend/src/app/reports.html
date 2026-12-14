@@ -179,7 +179,20 @@
                       @if (categoryGrouping()) { <daymark-category-symbol [category]="categoryEntry(row.key)" /> }
                       <span class="account-name"><strong>{{ rowName(row.key) }}</strong>
                         @if (rowGroup(row.key); as parent) { <small>{{ parent }}</small> }</span>
-                    </a></th>
+                    </a>
+                    @if (mode() !== 'income') {
+                      @for (refund of row.refunds; track refund.id) {
+                        <a class="refund-note" routerLink="/transactions" [queryParams]="{selected: refund.id}">
+                          <span>{{ figure(refund.basis) }} refund of {{ date(refund.purchaseDate, dateFormat) }} purchase</span>
+                          @if (refund.fx) {
+                            <span [class.inflow]="refund.fx > 0" [class.fx-loss]="refund.fx < 0">
+                              Exchange {{ refund.fx > 0 ? 'gain' : 'loss' }} {{ figure(refund.fx, true) }}
+                            </span>
+                          }
+                        </a>
+                      }
+                    }
+                    </th>
                     <td class="report-share-col">
                       @if (share(row); as part) {
                         <span class="report-share"><span class="report-share-bar" aria-hidden="true"><span [style.inline-size.%]="part * 100"></span></span>{{ percent(part) }}</span>

@@ -82,6 +82,17 @@ def converted_portion(conversion, currency, day, offset, amount):
     return (end["amount"] - start) * (-1 if amount < 0 else 1)
 
 
+def add_refund(group, row, basis, fx):
+    # A single credit can cover multiple splits in the same report group.
+    group["hasRefund"] = True
+    refunds = group.setdefault("refunds", [])
+    if not refunds or refunds[-1]["id"] != row.transaction_id:
+        refunds.append({"id": row.transaction_id, "date": row.date, "purchaseDate": row.purchase_date,
+                        "basis": 0, "fx": 0})
+    refunds[-1]["basis"] += basis
+    refunds[-1]["fx"] += fx
+
+
 def converted_report(db, profile_id, body, previous_start, previous_end):
     conversion = CurrencyConversion(body.currency, now().date())
     ledger = effective_ledger(profile_id, previous_start, body.end)
@@ -130,7 +141,7 @@ def converted_report(db, profile_id, body, previous_start, previous_end):
             group = groups.setdefault(key, {"key": key, **totals(0, 0)})
             month_group = month["groups"].setdefault(key, {"key": key, **totals(0, 0)})
             if row.purchase_date:
-                group["hasRefund"] = True
+                add_refund(group, row, basis, fx)
             buckets = [current, group, month, month_group]
         for bucket in buckets:
             for metric, value in converted.items():
@@ -178,6 +189,13 @@ def mount_reports_routes(app, Database, ReadUser, WriteUser):
         dimension = report_dimension(ledger, body.group)
         rows = [{"key": key, **totals(income, spending)}
                 for key, income, spending in db.execute(cash_flow_query(ledger, dimension).where(*conditions))]
+        by_key = {row["key"]: row for row in rows}
+        c = ledger.c
+        credits = cash_flow_rows(ledger, dimension.label("dimension"), c.transaction_id, c.date,
+                                 c.purchase_date, c.amount).where(c.refund, *conditions)
+        for credit in db.execute(credits.order_by(c.date, c.transaction_id)):
+            if credit.dimension in by_key:
+                add_refund(by_key[credit.dimension], credit, int(credit.amount), 0)
         current = totals(sum(row["income"] for row in rows), sum(row["spending"] for row in rows))
         year, month = extract("year", ledger.c.date), extract("month", ledger.c.date)
         trend = {}

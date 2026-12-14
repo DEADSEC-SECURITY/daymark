@@ -25,7 +25,11 @@ export interface RefundFx {
   credit: number;
   fx: number;
 }
-export interface ReportRow extends Totals { key: string | null; hasRefund?: boolean }
+export interface ReportRow extends Totals {
+  key: string | null;
+  hasRefund?: boolean;
+  refunds?: Omit<RefundFx, 'merchant' | 'credit'>[];
+}
 export interface Report {
   current: Totals;
   previous: Totals & {start: string; end: string};

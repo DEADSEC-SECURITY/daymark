@@ -1,6 +1,6 @@
 # Contributing to Daymark
 
-Use the [README](README.md) to choose between the sample dashboard and a connected Sandbox setup. The sample dashboard is enough for most UI changes. Use Plaid Sandbox and a separate development PostgreSQL database for integration work.
+For frontend development with fictional fixtures, run `npm ci` and `npm start` from the repository root and open http://127.0.0.1:4200. For authentication and persistent data, follow the [self-hosting instructions](README.md#run-with-connected-data). Use Plaid Sandbox and a separate development PostgreSQL database for integration work.
 
 ## Development workflow
 
