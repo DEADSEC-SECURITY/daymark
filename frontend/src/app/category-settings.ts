@@ -3,6 +3,7 @@ import { FormSwitch } from './form-switch';
 import { Component, effect, inject, signal } from '@angular/core';
 import { Icon } from './icon';
 import { Categories } from './categories';
+import { CategorySelect } from './category-select';
 import { categoryLabel, dateLabel, money, type Rule, type Transaction } from './finance';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
@@ -12,7 +13,7 @@ interface RulePreview { preview: string; count: number; categoryId: string; rows
 
 @Component({
   selector: 'daymark-category-settings',
-  imports: [FormSelect, FormSwitch, Modal, Categories, Icon],
+  imports: [CategorySelect, FormSelect, FormSwitch, Modal, Categories, Icon],
   template: `
       <div class="settings-layout">
         <daymark-categories />
@@ -95,7 +96,7 @@ interface RulePreview { preview: string; count: number; categoryId: string; rows
       @if (dialog()) {
         @let rule = editing();
         <daymark-modal [title]="rule ? 'Edit category rule' : 'Add category rule'" context="Decides the category when a transaction matches" (dismissed)="dialog.set(false)">
-          <form class="form-stack workflow-form" (submit)="save($event, phrase.value, match.value, category.value, priority.valueAsNumber, account.value, minimum.value, maximum.value, flag.checked)">
+          <form class="form-stack workflow-form" (submit)="save($event, phrase.value, match.value, category.value(), priority.valueAsNumber, account.value, minimum.value, maximum.value, flag.checked)">
             <div class="form-pair">
               <label class="workflow-field">Match type
                 <daymark-select>
@@ -120,14 +121,7 @@ interface RulePreview { preview: string; count: number; categoryId: string; rows
             </div>
             <div class="form-pair rule-assign">
               <label class="workflow-field">Assign category
-                <daymark-select>
-                  <select #category required>
-                    <option value="" [selected]="!rule">Choose a category</option>
-                    @for (entry of store.categoryChoices(); track entry.id) {
-                      <option [value]="entry.id" [selected]="entry.id === rule?.categoryId">{{ categoryName(entry.id) }}</option>
-                    }
-                  </select>
-                </daymark-select>
+                <daymark-category-select #category label="Assign category" placeholder="Choose a category" [value]="rule?.categoryId ?? ''" />
               </label>
               <label class="workflow-field">Priority<input #priority type="number" required min="0" max="100" [value]="rule?.priority ?? 10" aria-describedby="priority-help"></label>
             </div>
@@ -196,6 +190,7 @@ export default class CategorySettings {
   async save(event: Event, phrase: string, match: string, category: string, priority: number, account: string,
     minimum: string, maximum: string, flag: boolean): Promise<void> {
     event.preventDefault();
+    if (!category) { this.error.set('Choose a category.'); return; }
     try {
       const message = await this.store.saveRule(phrase, match === 'merchant' || match === 'any' ? match : 'phrase',
         category, priority, this.editing()?.id, {account_id: account || null,

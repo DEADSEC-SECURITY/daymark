@@ -1,6 +1,7 @@
 import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { CategorySelect, type CategoryChoice } from './category-select';
 import { CategorySymbol } from './category-symbol';
 import { categoryLabel, money } from './finance';
 import { Icon } from './icon';
@@ -20,7 +21,7 @@ const allModes = [
 
 @Component({
   selector: 'daymark-reports',
-  imports: [FormSelect, CategorySymbol, Icon, Modal, PageTitle, ReportChart, RouterLink],
+  imports: [FormSelect, CategorySelect, CategorySymbol, Icon, Modal, PageTitle, ReportChart, RouterLink],
   templateUrl: './reports.html',
   styleUrl: './reports.css',
 })
@@ -43,6 +44,8 @@ export default class Reports {
     return mode === 'cash-flow' ? undefined : mode;
   });
   readonly filters = signal(this.initialFilters());
+  readonly categoryChoices: CategoryChoice[] = [{value: '', label: 'All categories', icon: 'accounts'},
+    {value: 'uncategorized', label: 'Uncategorized'}];
   readonly showFilters = signal(false);
   readonly selected = signal<string | null>(null);
   readonly editor = signal<SavedReport | null>(null);

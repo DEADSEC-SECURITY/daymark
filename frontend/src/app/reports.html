@@ -44,10 +44,9 @@
         <option value="">All accounts</option>
         @for (entry of store.profile().accounts; track entry.id) { <option [value]="entry.id">{{ entry.name }}</option> }
       </select></daymark-select></label>
-      <label class="workflow-field">Category <daymark-select><select #category [value]="filters().category_id ?? ''" (change)="update({category_id: category.value || null})">
-        <option value="">All categories</option><option value="uncategorized">Uncategorized</option>
-        @for (entry of store.profile().categories; track entry.id) { <option [value]="entry.id">{{ categoryName(entry.id) }}</option> }
-      </select></daymark-select></label>
+      <label class="workflow-field">Category
+        <daymark-category-select [groups]="true" [categories]="store.profile().categories" [choices]="categoryChoices"
+          [value]="filters().category_id ?? ''" (valueChange)="update({category_id: $event || null})" /></label>
       <label class="workflow-field">Merchant <input #merchant maxlength="250" placeholder="Any merchant" [value]="filters().merchant" (input)="update({merchant: merchant.value})"></label>
       @if (store.isOwner()) {
         <label class="workflow-field">Tag <input #tag maxlength="32" placeholder="Any tag" [value]="filters().tag ?? ''" (input)="update({tag: tag.value})"></label>

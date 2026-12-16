@@ -1,3 +1,4 @@
+import { CategorySelect } from './category-select';
 import { FormSelect } from './form-select';
 import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
@@ -20,7 +21,7 @@ interface RewardDraft {
 
 @Component({
   selector: 'daymark-card-reward-editor',
-  imports: [FormSelect, DatePipe, FormsModule, Icon],
+  imports: [CategorySelect, FormSelect, DatePipe, FormsModule, Icon],
   template: `
     <section class="card-reward-editor" aria-labelledby="account-rewards-title">
       <header class="panel-heading">
@@ -57,14 +58,8 @@ interface RewardDraft {
             @for (rule of form.categoryRates; track $index; let index = $index) {
               <div class="reward-rule">
                 <label class="workflow-field">Category
-                  <daymark-select>
-                    <select [name]="'category-' + index" [(ngModel)]="rule.categoryId" required>
-                      <option value="">Choose a category</option>
-                      @for (category of categories(); track category.id) {
-                        <option [value]="category.id" [disabled]="categoryTaken(form, category.id, index)">{{ categoryName(category.id) }}</option>
-                      }
-                    </select>
-                  </daymark-select>
+                  <daymark-category-select [label]="'Reward category ' + (index + 1)" placeholder="Choose a category" [groups]="true"
+                    [categories]="categories()" [unavailable]="takenCategories(form, index)" [(value)]="rule.categoryId" />
                 </label>
                 <label>{{ form.unit === 'cash' ? 'Rate (%)' : 'Points per unit' }}
                   <input [name]="'rate-' + index" [(ngModel)]="rule.rate" inputmode="decimal" required maxlength="6">
@@ -84,7 +79,7 @@ interface RewardDraft {
           </label>
           <label class="check-line"><input type="checkbox" name="recommend" [(ngModel)]="form.recommend"> Include this card in recommendations</label>
           <div class="inline-actions">
-            <button class="button primary" type="submit" [disabled]="saving() || !rewardsForm.valid">Save rewards</button>
+            <button class="button primary" type="submit" [disabled]="saving() || !rewardsForm.valid || missingCategory(form)">Save rewards</button>
             <button class="button" type="button" [disabled]="saving()" (click)="cancel()">Cancel</button>
           </div>
         </form>
@@ -168,9 +163,11 @@ export class CardRewardEditor {
   retry(): void { void this.load(this.store.activeId(), this.account().id); }
 
   categoryName(id: string): string { return categoryLabel(this.store.profile().categories, id); }
-  categoryTaken(form: RewardDraft, id: string, index: number): boolean {
-    return form.categoryRates.some((rule, position) => position !== index && rule.categoryId === id);
+  /** Categories that already have a rate on another row. */
+  takenCategories(form: RewardDraft, index: number): string[] {
+    return form.categoryRates.filter((rule, position) => position !== index && rule.categoryId).map(rule => rule.categoryId);
   }
+  missingCategory(form: RewardDraft): boolean { return form.categoryRates.some(rule => !rule.categoryId); }
 
   pointsBalance(value: number): string { return formatDecimal(value / 100) + ' pts'; }
 

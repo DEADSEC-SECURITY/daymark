@@ -2,9 +2,10 @@ import { FormSelect } from './form-select';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { CategoryIconPicker } from './category-icon-picker';
+import { CategorySelect, type CategoryChoice } from './category-select';
 import { CategorySymbol } from './category-symbol';
 import { Icon } from './icon';
-import { categoryLabel, type Category, type CategoryKind } from './finance';
+import { type Category, type CategoryKind } from './finance';
 import { PreviewStore } from './preview-store';
 import { Modal } from './ui';
 
@@ -12,7 +13,7 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
 
 @Component({
   selector: 'daymark-categories',
-  imports: [FormSelect, Modal, Icon, CategoryIconPicker, CategorySymbol, NgTemplateOutlet],
+  imports: [FormSelect, Modal, Icon, CategoryIconPicker, CategorySelect, CategorySymbol, NgTemplateOutlet],
   template: `
     <section class="panel settings-card" aria-labelledby="settings-categories">
       <header class="panel-heading settings-heading">
@@ -104,7 +105,7 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
           }
           @case ('delete') {
             @if (entry) {
-              <form class="form-stack workflow-form" (submit)="remove($event, entry, replacement.value)">
+              <form class="form-stack workflow-form" (submit)="remove($event, entry, replacement.value())">
                 @if (children(entry.id).length) {
                   <p><strong>{{ entry.name }}</strong> still has categories in it. Move or delete them before deleting the group.</p>
                 } @else if (usage().transactions || usage().rules) {
@@ -112,12 +113,8 @@ type CategoryAction = 'create' | 'edit' | 'move' | 'delete';
                 } @else {
                   <p><strong>{{ entry.name }}</strong> isn’t used by any transactions or rules.</p>
                 }
-                <label class="workflow-field" [hidden]="!(usage().transactions || usage().rules)">Replace with<daymark-select><select #replacement>
-                  <option value="">Uncategorized</option>
-                  @for (option of store.categoryChoices(); track option.id) {
-                    @if (option.id !== entry.id) { <option [value]="option.id">{{ categoryName(option.id) }}</option> }
-                  }
-                </select></daymark-select>
+                <label class="workflow-field" [hidden]="!(usage().transactions || usage().rules)">Replace with
+                  <daymark-category-select #replacement label="Replace with" [categories]="replacements()" [choices]="uncategorized" />
                   <small>Choose a replacement to update both. Uncategorized clears the category from those transactions and removes the linked rules.</small></label>
                 @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
                 <div class="modal-actions">
@@ -196,6 +193,12 @@ export class Categories {
     return { transactions: transactions.filter((row) => row.categoryId === id).length,
       rules: rules.filter((rule) => rule.categoryId === id).length };
   });
+  readonly uncategorized: CategoryChoice[] = [{value: '', label: 'Uncategorized'}];
+  /** Categories that can take over from the one being deleted. */
+  readonly replacements = computed(() => {
+    const removing = this.selected()?.id;
+    return this.store.categoryChoices().filter(option => option.id !== removing);
+  });
   readonly hasOther = computed(() => this.store.groups().some((group) => group.id === 'other'));
 
   roots(kind: CategoryKind): Category[] {
@@ -208,10 +211,6 @@ export class Categories {
 
   kindLabel(id: CategoryKind): string {
     return this.kinds.find((kind) => kind.id === id)?.label ?? '';
-  }
-
-  categoryName(id: string): string {
-    return categoryLabel(this.store.profile().categories, id);
   }
 
   actionLabel(action: string, entry: Category): string {
