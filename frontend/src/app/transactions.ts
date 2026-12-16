@@ -3,6 +3,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { CategorySelect, type CategoryChoice } from './category-select';
 import { CategorySymbol } from './category-symbol';
 import { Icon } from './icon';
 import { categoryLabel, categoryMatches, dateLabel, money, monthName, type Profile, type RefundBadge, type ReimbursementBadges, type Transaction } from './finance';
@@ -26,7 +27,7 @@ function validMonth(value: string): boolean {
 
 @Component({
   selector: 'daymark-transactions',
-  imports: [FormSelect, CategorySymbol, ManualAmountEditor, Modal, NgTemplateOutlet, PageTitle, ReimbursementDialog, TransactionTable, TransactionNotes, TransactionEditor, TransactionRefund, TransactionReimbursement, TransactionWarranty, RouterLink, Icon],
+  imports: [FormSelect, CategorySelect, CategorySymbol, ManualAmountEditor, Modal, NgTemplateOutlet, PageTitle, ReimbursementDialog, TransactionTable, TransactionNotes, TransactionEditor, TransactionRefund, TransactionReimbursement, TransactionWarranty, RouterLink, Icon],
   template: `
     <daymark-page-title title="Transactions" [context]="context()">
       @if (store.live && store.isOwner()) {
@@ -49,15 +50,8 @@ function validMonth(value: string): boolean {
           </select>
         </daymark-select>
       </label>
-      <label class="select-field"><span class="sr-only">Filter by category</span>
-        <daymark-select>
-          <select [value]="category()" (change)="changeCategory($event)">
-            <option value="">All categories</option>
-            @for (item of store.profile().categories; track item.id) { <option [value]="item.id">{{ categoryName(item.id) }}</option> }
-            <option value="uncategorized">Uncategorized</option>
-          </select>
-        </daymark-select>
-      </label>
+      <daymark-category-select label="Filter by category" [groups]="true" [categories]="store.profile().categories"
+        [choices]="filterChoices" [value]="category()" (valueChange)="changeCategory($event)" />
       @if (store.live) {
         <div class="month-filter">
           <label class="search-field month-field" [class.unset]="!period()"><span class="sr-only">Filter by month</span>
@@ -187,11 +181,9 @@ function validMonth(value: string): boolean {
           }
           <dl class="detail-facts">
             <div><dt>Category</dt><dd>
-              @if (store.canEdit() && row.categorySource !== 'refund' && !editing()) {
-                <button type="button" class="button category-button" [attr.aria-label]="'Change category, currently ' + categoryText"
-                  (click)="startCategoryEdit(row.categoryId)">
-                  <daymark-category-symbol [category]="categoryEntry(row.categoryId)" />{{ categoryText }}<svg lucideIcon="chevron-down"></svg>
-                </button>
+              @if (store.canEdit() && row.categorySource !== 'refund') {
+                <daymark-category-select class="compact" [choices]="uncategorized"
+                  [value]="editing() ? categoryChoice() : row.categoryId ?? ''" (valueChange)="chooseCategory(row.categoryId, $event)" />
               } @else {
                 <span class="category-with-icon">
                   <daymark-category-symbol [category]="categoryEntry(row.categoryId)" />{{ categoryText }}
@@ -227,23 +219,13 @@ function validMonth(value: string): boolean {
           }
           @if (store.canEdit() && row.categorySource !== 'refund' && editing()) {
               <form class="category-edit" data-defer-pwa-update (submit)="saveCategory($event, row.id, categoryChoice(), remember())">
-                <label class="select-field"><span class="sr-only">Assign category</span>
-                  <daymark-select>
-                    <select (change)="categoryChoice.set(selectValue($event)); remember.set(false)">
-                      <option value="" [selected]="!row.categoryId">Uncategorized</option>
-                      @for (item of store.categoryChoices(); track item.id) {
-                        <option [value]="item.id" [selected]="item.id === row.categoryId">{{ categoryName(item.id) }}</option>
-                      }
-                    </select>
-                  </daymark-select>
-                </label>
-                @if (store.isOwner() && row.merchant && !row.transfer && categoryChoice() && categoryChoice() !== row.categoryId) {
+                @if (store.isOwner() && row.merchant && !row.transfer && categoryChoice()) {
                   <label class="category-remember">
                     <input type="checkbox" [checked]="remember()" (change)="remember.set(!remember())">
                     <span>Remember for future transactions from {{ row.merchant }}</span>
                   </label>
                 }
-                <button type="submit" class="button primary">Save</button>
+                <button type="submit" class="button primary">Save category</button>
                 <button type="button" class="button" (click)="editing.set(false)">Cancel</button>
               </form>
           }
@@ -276,6 +258,9 @@ export default class Transactions {
   private readonly routeParams = toSignal(this.route.queryParamMap, {initialValue: this.route.snapshot.queryParamMap});
   readonly money = money;
   readonly dateLabel = dateLabel;
+  readonly uncategorized: CategoryChoice[] = [{value: '', label: 'Uncategorized'}];
+  readonly filterChoices: CategoryChoice[] = [{value: '', label: 'All categories', icon: 'accounts'},
+    {value: 'uncategorized', label: 'Uncategorized'}];
   readonly query = signal('');
   readonly account = signal(this.route.snapshot.queryParamMap.get('account') ?? '');
   readonly category = signal(this.route.snapshot.queryParamMap.get('category') ?? '');
@@ -483,8 +468,8 @@ export default class Transactions {
     this.pick(null);
   }
 
-  changeCategory(event: Event): void {
-    this.category.set(this.selectValue(event));
+  changeCategory(value: string): void {
+    this.category.set(value);
     this.pick(null);
   }
 
@@ -594,10 +579,11 @@ export default class Transactions {
     this.pick(null);
   }
 
-  startCategoryEdit(categoryId: string | null): void {
-    this.categoryChoice.set(categoryId ?? '');
+  /** A different category waits for Save, so "remember this merchant" can be ticked first. */
+  chooseCategory(current: string | null, value: string): void {
+    this.categoryChoice.set(value);
     this.remember.set(false);
-    this.editing.set(true);
+    this.editing.set(value !== (current ?? ''));
   }
 
   async saveCategory(event: Event, id: string, value: string, remember: boolean): Promise<void> {

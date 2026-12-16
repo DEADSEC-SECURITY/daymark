@@ -1,3 +1,4 @@
+import { CategorySelect, type CategoryChoice } from './category-select';
 import { FormSelect } from './form-select';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { dateLabel, type Account, type CategoryKind, type Transaction } from './finance';
@@ -97,12 +98,12 @@ type EntryKind = 'expense' | 'deposit' | 'withdrawal' | 'income';
 
 @Component({
   selector: 'daymark-manual-entry',
-  imports: [FormSelect, Icon],
+  imports: [CategorySelect, FormSelect, Icon],
   template: `
     <section class="manual-activity">
       @if (open()) {
         <h3>Record transaction</h3>
-        <form class="form-stack" (submit)="$event.preventDefault(); save(description.value, amount.value, date.value, category.value, note.value)">
+        <form class="form-stack" (submit)="$event.preventDefault(); save(description.value, amount.value, date.value, categoryId(), note.value)">
           <label>Description <input #description type="text" maxlength="120" autocomplete="off" required></label>
           <div class="manual-fields">
             <label>Type
@@ -118,14 +119,7 @@ type EntryKind = 'expense' | 'deposit' | 'withdrawal' | 'income';
             <label>Amount ({{ account().currency }}) <input #amount type="text" inputmode="decimal" placeholder="0.00" required></label>
             <label>Date <input #date type="date" [value]="today" min="1900-01-01" [max]="today" required></label>
             <label>Category
-              <daymark-select>
-                <select #category [value]="''">
-                  <option value="">{{ kind() === 'deposit' || kind() === 'withdrawal' ? 'Default transfer' : 'Auto-assign' }}</option>
-                  @for (choice of categories(); track choice.id) {
-                    <option [value]="choice.id">{{ choice.name }}</option>
-                  }
-                </select>
-              </daymark-select>
+              <daymark-category-select [categories]="categories()" [choices]="automatic()" [(value)]="categoryId" />
             </label>
           </div>
           @if (kind() === 'deposit' || kind() === 'withdrawal') {
@@ -162,17 +156,25 @@ export class ManualEntry {
     const categoryKind: CategoryKind = kind === 'deposit' || kind === 'withdrawal' ? 'transfer' : kind;
     return this.store.categoryChoices().filter((category) => category.kind === categoryKind);
   });
+  readonly categoryId = signal('');
+  /** Leaving the category to Daymark: transfers get the default transfer category, everything else is matched by rules. */
+  readonly automatic = computed<CategoryChoice[]>(() => [{value: '', icon: 'sparkles',
+    label: this.kind() === 'deposit' || this.kind() === 'withdrawal' ? 'Default transfer' : 'Auto-assign'}]);
 
   start(): void {
     this.requestId = crypto.randomUUID();
     this.kind.set('expense');
+    this.categoryId.set('');
     this.error.set('');
     this.status.set('');
     this.open.set(true);
   }
 
   changeKind(value: string): void {
-    if (value === 'expense' || value === 'deposit' || value === 'withdrawal' || value === 'income') this.kind.set(value);
+    if (value !== 'expense' && value !== 'deposit' && value !== 'withdrawal' && value !== 'income') return;
+    this.kind.set(value);
+    // The categories on offer depend on the type, so an earlier choice no longer applies.
+    this.categoryId.set('');
   }
 
   async save(description: string, amount: string, date: string, categoryId: string, note: string): Promise<void> {

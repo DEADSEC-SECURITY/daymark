@@ -13,6 +13,8 @@ The Angular app is in [frontend/](frontend/). FastAPI, Plaid, Celery, and MCP co
 
 Wrap native dropdowns in [`<daymark-select>`](frontend/src/app/form-select.ts) and import `FormSelect` in the owning component. Keep the label, options, and form bindings on the surrounding form and its native `<select>`. The shared component supplies the field styling and chevron.
 
+For choosing a category, use [`<daymark-category-select>`](frontend/src/app/category-select.ts) and import `CategorySelect` instead of a native dropdown. It lists categories under their groups with icons and a search field. Bind `value`, pass fixed entries such as “Uncategorized” through `choices`, and set `groups` where a whole group can be chosen.
+
 [Shared control styles](frontend/src/controls.css) cover native inputs, date and month pickers, text areas, and dropdowns. Use the `button`, `icon-button`, and `text-action` classes on native actions. For an on/off setting, import [`FormSwitch`](frontend/src/app/form-switch.ts) and put `daymarkSwitch` on a button with its own accessible label, `[checked]`, and click handler.
 
 Use [`<daymark-modal>`](frontend/src/app/ui.ts) for dialogs and `modal-actions` for their button row inside the form or content. For tables, put `data-table` on the native table inside a `table-frame` wrapper. Add `data-table-stacked` and `table-mobile-label` labels for wider tables that need to stack on small screens. [Shared surface styles](frontend/src/surfaces.css)

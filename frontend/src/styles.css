@@ -241,21 +241,17 @@ daymark-transaction-refund:has(.refund-card.idle) + daymark-transaction-reimburs
 .transaction-amount { text-align: left; font-size: clamp(27px,2.4vw,34px); font-weight: 710; letter-spacing: -.04em; line-height: 1.1; }
 .detail-facts { margin: 18px 0 10px; border-top: 1px solid var(--line); }
 :is(daymark-transaction-refund, daymark-transaction-reimbursement):has(.refund-card.idle) + .detail-facts { margin-top: 0; }
-.detail-facts div { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.detail-facts > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .detail-facts dt { color: var(--muted); }
 .detail-facts dd { text-align: right; }
-.category-button { gap: 8px; min-height: 36px; padding: 4px 8px 4px 12px; white-space: normal; text-align: left; }
-.category-button svg { width: 16px; height: 16px; }
-.category-button > svg { color: var(--muted); }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .detail-actions .button { flex: 1 1 auto; gap: 7px; min-height: 44px; padding-inline: 12px; font-size: .88rem; }
 .detail-actions .button svg { width: 16px; height: 16px; }
 .detail-merchant strong, .detail-facts dd { overflow-wrap: anywhere; min-width: 0; }
-.category-edit { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
-.category-edit .select-field { flex: 1 1 100%; }
-.category-edit .button { min-height: 36px; padding: 5px 10px; font-size: .88rem; }
+.category-edit { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-bottom: 14px; padding: 10px 12px; border-radius: 10px; background: var(--teal-soft); }
+.category-edit .button { flex: 1 1 0; min-height: 36px; padding: 5px 10px; font-size: .88rem; }
 .category-reason { font-size: .86rem; margin-bottom: 14px; }
-.category-remember { display: flex; flex: 1 1 100%; align-items: baseline; gap: 8px; margin-block: 6px; font-size: .86rem; }
+.category-remember { display: flex; flex: 1 1 100%; align-items: baseline; gap: 8px; margin-block: 2px 6px; font-size: .86rem; }
 .category-remember input { accent-color: var(--teal); }
 .change-status:not(:empty) { margin-top: 10px; color: var(--teal); }
 daymark-transaction-notes { display: block; }
@@ -727,8 +723,9 @@ a.overview-clear:hover { border-color: var(--strong-line); background: var(--sid
 .review-detail .detail-amount, .review-detail .receipt-editor { margin-top: 0; }
 .review-detail .receipt-editor { border-top: 0; padding-top: 0; }
 .review-category { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 8px; border-block: 1px solid var(--line); color: var(--muted); }
-.review-category daymark-select { flex: 0 1 62%; min-width: 0; color: var(--ink); }
-.review-category.unset select { border-color: var(--amber-line); background-color: var(--amber-soft); color: var(--amber-ink); font-weight: 600; }
+.review-category daymark-category-select { flex: 0 1 62%; }
+.review-category.unset .category-trigger { border-color: var(--amber-line); background-color: var(--amber-soft); color: var(--amber-ink); font-weight: 600; }
+.review-category.unset .category-trigger :is(.category-tile, .category-chevron) { background: transparent; color: inherit; --category-icon-color: currentColor; }
 .review-detail .review-toggle { order: -1; flex-basis: 100%; --action-background: var(--primary-fill); --action-border: var(--primary-fill); --action-text: var(--on-primary); --action-hover: var(--primary-hover); }
 .meter { display: block; block-size: 6px; overflow: hidden; border-radius: 999px; background: var(--line); }
 .meter > span { display: block; block-size: 100%; border-radius: inherit; background: var(--teal); }

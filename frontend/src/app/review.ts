@@ -1,6 +1,6 @@
-import { FormSelect } from './form-select';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { CategorySelect, type CategoryChoice } from './category-select';
 import { CategorySymbol } from './category-symbol';
 import { categoryLabel, dateLabel, money, type Transaction } from './finance';
 import { Icon } from './icon';
@@ -19,7 +19,7 @@ interface Queue { count: number; rows: LedgerRow[]; unusual?: ActivityFlag[]; su
 
 @Component({
   selector: 'daymark-review',
-  imports: [CategorySymbol, FormSelect, Icon, PageTitle, TransactionEditor, RouterLink],
+  imports: [CategorySelect, CategorySymbol, Icon, PageTitle, TransactionEditor, RouterLink],
   template: `
     <daymark-page-title title="Review" [badge]="resource.data()?.count ? resource.data()!.count + ' to review' : ''">
       <a class="button" routerLink="/transactions">All transactions</a>
@@ -43,12 +43,8 @@ interface Queue { count: number; rows: LedgerRow[]; unusual?: ActivityFlag[]; su
               </label>
               @if (selected().size) {
                 <div class="inline-actions">
-                  <label class="workflow-field"><span class="sr-only">Bulk category</span><daymark-select><select #category>
-                    <option value="">Choose category</option>
-                    <option value="uncategorized">Uncategorized</option>
-                    @for (entry of store.categoryChoices(); track entry.id) { <option [value]="entry.id">{{ categoryName(entry.id) }}</option> }
-                  </select></daymark-select></label>
-                  <button class="button" type="button" [disabled]="resource.saving()" (click)="categorize(category.value)">Categorize</button>
+                  <daymark-category-select #category class="workflow-field" label="Bulk category" [choices]="bulkChoices" />
+                  <button class="button" type="button" [disabled]="resource.saving()" (click)="categorize(category.value())">Categorize</button>
                   <button class="button primary" type="button" [disabled]="resource.saving()" (click)="bulk({review_status: 'reviewed'}, 'Marked reviewed.')"><svg lucideIcon="check"></svg>Mark reviewed</button>
                 </div>
               }
@@ -82,14 +78,8 @@ interface Queue { count: number; rows: LedgerRow[]; unusual?: ActivityFlag[]; su
               </div>
               <p class="detail-amount"><span class="transaction-amount amount" [class.inflow]="row.amount > 0">{{ money(row.amount, true, row.currency) }}</span></p>
               <label class="review-category" [class.unset]="!row.categoryId"><span>Category</span>
-                <daymark-select>
-                  <select [disabled]="resource.saving() || recategorizing()" (change)="recategorize(row.id, $any($event.target).value)">
-                    <option value="" [selected]="!row.categoryId">Uncategorized</option>
-                    @for (entry of store.categoryChoices(); track entry.id) {
-                      <option [value]="entry.id" [selected]="entry.id === row.categoryId">{{ categoryName(entry.id) }}</option>
-                    }
-                  </select>
-                </daymark-select>
+                <daymark-category-select [choices]="uncategorized" [disabled]="resource.saving() || recategorizing()"
+                  [value]="row.categoryId ?? ''" (valueChange)="recategorize(row.id, $event)" />
               </label>
               @if (data.suggestions?.[row.id]; as suggestion) {
                 <section class="review-suggestion" aria-label="AI category suggestion">
@@ -168,6 +158,8 @@ export default class Review {
   }
 
   readonly recategorizing = signal(false);
+  readonly uncategorized: CategoryChoice[] = [{value: '', label: 'Uncategorized'}];
+  readonly bulkChoices: CategoryChoice[] = [{value: 'uncategorized', label: 'Uncategorized'}];
 
   categoryName(id: string): string { return categoryLabel(this.store.profile().categories, id); }
   categoryEntry(id: string | null) { return this.store.profile().categories.find(entry => entry.id === id); }
