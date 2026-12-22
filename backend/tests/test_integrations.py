@@ -4712,6 +4712,77 @@ async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
         assert len(renewed["prices"]) == 2
 
 
+@pytest.mark.parametrize("edited_tax", [False, True])
+def test_enable_undated_card_corrections(runtime, edited_tax):
+    from daymark.bank_provider_clients import ENABLE_SOURCE, transaction_entry
+    from daymark.enable_reconciliation import reconcile_bookings
+    from daymark.ledger import persist_transactions
+
+    _, factory = runtime
+    profile = login(runtime, "card-corrections")[2]
+    day = date(2026, 2, 1)
+    fx = "COMPRA 1234 EXAMPLE CLOUD A USD TC   0.876543"
+    fee = "CUSTO DE SERVICO INTERNACIONAL"
+    tax = "IMPOSTO DO SELO"
+    payment = "PAGAMENTO CARTAO DE CREDITO"
+
+    def entry(ref, name, amount, offset=0, account="card", currency="EUR"):
+        return transaction_entry(account, ref, (day + timedelta(days=offset)).isoformat(), amount, currency, name, name)
+
+    with factory.begin() as db:
+        item = BankItem(profile_id=profile, environment=ENABLE_SOURCE, institution="Bank",
+                        provider_id="bank", token_ciphertext="unused")
+        db.add(item)
+        db.flush()
+        accounts = {}
+        for key, kind in (("card", "credit"), ("second", "credit"), ("bank", "checking")):
+            accounts[key] = Account(profile_id=profile, item_id=item.id, provider_id=key,
+                                    name=key, currency="EUR", country="PT", kind=kind)
+            db.add(accounts[key])
+        db.flush()
+
+        def sync(entries):
+            reconcile_bookings(db, item, accounts, entries, day)
+            persist_transactions(db, item, accounts, [{"added": entries}])
+            return {t.provider_id: t for t in db.scalars(select(Transaction).where(Transaction.item_id == item.id))}
+
+        initial = [entry("fx", fx, "8.76"), entry("fee", fee, "0.32"),
+                   *(entry(f"tax-{i}", tax, "0.01") for i in range(3)),
+                   entry("payment", payment, "-9.25", 6),
+                   entry("regular", "COMPRA 1234 BAKERY", "2.10"),
+                   entry("bank", payment, "-13", account="bank"),
+                   entry("other", fx, "1.11"), entry("later", fx, "3.33"),
+                   entry("again", fx, "6.66"), entry("different", fx, "4.44"),
+                   entry("ambiguous", fx, "5.55"), entry("unrelated", fee, "0.21", 2),
+                   entry("one", "COMPRA 1234 MARKET", "11"), entry("two", "COMPRA 1234 BOOKS", "12")]
+        first = sync(initial)
+        original = {k: t.id for k, t in first.items()}
+        first[initial[0]["transaction_id"]].note = "Keep this annotation"
+        if edited_tax:
+            first[initial[2]["transaction_id"]].note = "Unrelated fee"
+        db.flush()
+        corrected = [entry("new-tax", tax, "0.01", 6), entry("new-fee", fee, "0.32", 6),
+                     entry("new-fx", fx, "8.76", 6), entry("new-payment", payment, "-9.25", 11),
+                     entry("new-one", "COMPRA 1234 MARKET", "11", 4),
+                     entry("new-two", "COMPRA 1234 BOOKS", "12", 4)]
+        # Keep the old and new references if both were booked. Don't cross
+        # accounts or currencies, infer an isolated fee, or guess between repeats.
+        distinct = [entry("repeat", "COMPRA 1234 BAKERY", "2.10", 2),
+                    entry("bank2", payment, "-13", 5, "bank"), entry("other2", fx, "1.11", 6, "second"),
+                    entry("later2", fx, "3.33", 8), entry("again2", fx, "6.66", 6), initial[10],
+                    entry("different2", fx, "4.44", 6, currency="USD"),
+                    entry("amb1", fx, "5.55", 3), entry("amb2", fx, "5.55", 4),
+                    entry("unrelated2", fee, "0.21", 6)]
+        for _ in range(2):
+            result = sync(corrected + distinct)
+            assert {t.id for t in result.values()} >= set(original.values())
+            assert len(result) == len(initial) + len(distinct) - 1 + int(edited_tax)
+            assert sum(t.description == tax for t in result.values()) == 3 + int(edited_tax)
+            assert result[corrected[2]["transaction_id"]].note == "Keep this annotation"
+            for new, old in ((1, 1), (2, 0), (3, 5), (4, 14), (5, 15)):
+                assert result[corrected[new]["transaction_id"]].id == original[initial[old]["transaction_id"]]
+
+
 def test_enable_corrected_bookings(runtime, monkeypatch):
     from daymark.bank_connections import sync_connection
     from daymark.bank_provider_clients import ENABLE_SOURCE, EnableBanking
