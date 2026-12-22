@@ -19,6 +19,7 @@ from .bank_provider_clients import (
     EnableBanking, currency_code, fingerprint, text_value,
 )
 from .db import TELLER_SOURCE, BankItem, EnableBankingSettings, LinkSession, Profile, now
+from .enable_reconciliation import reconcile_bookings
 from .ibkr import IBKR_SOURCE, sync_connection as sync_existing_connection
 from .ledger import persist_transactions, save_accounts
 from .plaid import PlaidError
@@ -116,6 +117,7 @@ def sync_connection(factory, plaid, item_id):
             try:
                 with db.begin_nested():
                     mapped = save_accounts(db, item, accounts, snapshot_source=provider)
+                    reconcile_bookings(db, item, mapped, entries, since)
                     persist_transactions(db, item, mapped, [{"added": entries}])
             except (PlaidError, *PROVIDER_PAYLOAD_ERRORS):
                 failure = BankProviderError("BANK_PROVIDER_BAD_DATA")

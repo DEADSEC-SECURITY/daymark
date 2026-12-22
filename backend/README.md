@@ -41,6 +41,8 @@ Set `DAYMARK_PLAID_COUNTRY_CODES` to a JSON array of the regions enabled for you
 
 Daymark reads balances and posted transactions from Enable Banking using the existing Celery worker and Beat schedule. The first sync requests up to 90 days of history, subject to bank coverage. Connections refresh about every 12 hours and can be refreshed from **Accounts → Sync now**. A reconnect preserves the Daymark account and transaction IDs. Each profile owner authorizes their own connections. If a bank is already connected through another provider, use a single feed for it to avoid counting the same account twice. Use a test profile or installation for Sandbox accounts.
 
+Daymark checks overlapping bookings for changes to the bank reference. A unique match on the same account, currency, signed amount and statement details can retain its original Daymark ID. When a purchase moves to a later booking date, the feed must also identify the original purchase date and a matching merchant. Daymark preserves separate references returned together and leaves ambiguous cases separate. Existing duplicates require individual review.
+
 Follow the [Enable Banking setup guide](../docs/integrations/enable-banking.md) to register an application, copy its redirect and legal URLs, and authorize a bank account.
 
 ## Notifications

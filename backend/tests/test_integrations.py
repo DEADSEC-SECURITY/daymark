@@ -4712,6 +4712,95 @@ async def test_company_research_cache_and_holding_scope(runtime, monkeypatch):
         assert len(renewed["prices"]) == 2
 
 
+def test_enable_corrected_bookings(runtime, monkeypatch):
+    from daymark.bank_connections import sync_connection
+    from daymark.bank_provider_clients import ENABLE_SOURCE, EnableBanking
+    from daymark.db import DebtPerson, Reimbursement, ReimbursementTransaction
+
+    settings, factory = runtime
+    profile = login(runtime, "booking-owner")[2]
+    plaid = Plaid(settings)
+    credential = {"country": "PT", "expires": (now() + timedelta(days=30)).isoformat(),
+                  "accounts": [{"id": "card", "uid": str(uuid4()), "currency": "EUR", "type": "CARD", "name": "Card"}]}
+    with factory.begin() as db:
+        item = BankItem(profile_id=profile, environment=ENABLE_SOURCE, provider_id="bank", institution="Bank",
+                        token_ciphertext=plaid.seal(json.dumps(credential)))
+        db.add(item)
+    purchased = now().date() - timedelta(days=2)
+    booked = purchased + timedelta(days=1)
+
+    def debit(ref, description, amount, day=purchased, original=None):
+        return {"entry_reference": ref, "booking_date": day.isoformat(), "status": "BOOK",
+                "transaction_date": original.isoformat() if original else None,
+                "credit_debit_indicator": "DBIT", "transaction_amount": {"amount": amount, "currency": "EUR"},
+                "remittance_information": [description]}
+
+    initial = [debit("a", "COMPRA 1234 MARKET NORTH", "12.34"), debit("b", "WWW EXAMPLE store", "9.87"),
+               debit("c", "COMPRA 1234 BAKERY", "2.50"), debit("d", "COMPRA 1234 FRUIT", "3.50"),
+               debit("e", "COMPRA 1234 STORE", "4.50"), debit("f", "COMPRA 1234 STORE", "4.50"),
+               debit("g", "COMPRA 1234 SHOPS", "5.50"), debit("h", "COMPRA 1234 TOOLS", "6.50"),
+               debit("i", "COMPRA 1234 MUSIC", "7.50")]
+    # Repeated identical payments can also have rotating detail lookup IDs.
+    initial.extend(dict(debit(None, "Coffee", "1.00"), transaction_id=ref) for ref in ("first", "second"))
+    feed = initial
+    client = object.__new__(EnableBanking)
+
+    def request(method, path, **kwargs):
+        if path.endswith("/balances"):
+            return {"balances": []}
+        if "continuation_key" in kwargs["params"]:
+            return {"transactions": feed[2:]}
+        return {"transactions": feed[:2], "continuation_key": "more"}
+
+    monkeypatch.setattr(client, "request", request)
+    monkeypatch.setattr("daymark.bank_connections.enable_client", lambda *args: client)
+
+    def sync():
+        with factory.begin() as db:
+            db.get(BankItem, item.id).next_sync_at = now() - timedelta(seconds=1)
+        assert sync_connection(factory, plaid, item.id)
+        with factory() as db:
+            return list(db.scalars(select(Transaction).where(Transaction.item_id == item.id)))
+
+    rows = sync()
+    assert len(rows) == len(initial)
+    original = {row.amount: row.id for row in rows}
+    with factory.begin() as db:
+        db.get(Transaction, original[-1234]).note = "Keep this"
+        person = DebtPerson(profile_id=profile, name="Friend", normalized="friend")
+        db.add(person)
+        db.flush()
+        group = Reimbursement(id=str(uuid4()), profile_id=profile, person_id=person.id, expected=987, currency="EUR")
+        db.add(group)
+        db.flush()
+        db.add(ReimbursementTransaction(profile_id=profile, transaction_id=original[-987],
+                                        reimbursement_id=group.id, role="purchase"))
+
+    feed = [
+        debit("a2", "COMPRA 1234 MARKET NORT CONT", "12.34", booked, purchased),
+        debit("b2", "COMPRA 1234 WWW.EXAMPLE order", "9.87", booked, purchased),
+        # A real repeat still present on a later page, an unrelated merchant,
+        # ambiguous old/new candidates and a missing purchase date stay distinct.
+        debit("c2", "COMPRA 1234 BAKERY", "2.50", booked, purchased), initial[2],
+        debit("d2", "COMPRA 1234 SHOES", "3.50", booked, purchased),
+        debit("e2", "COMPRA 1234 STORE", "4.50", booked, purchased),
+        debit("g2", "COMPRA 1234 SHOPS", "5.50", booked, purchased),
+        debit("g3", "COMPRA 1234 SHOPS", "5.50", booked, purchased),
+        debit("h2", "COMPRA 1234 TOOLS", "6.50", booked),
+        debit("i2", "COMPRA 1234 MUSIC", "7.50"),
+        dict(initial[-2], transaction_id="changed"), dict(initial[-1], transaction_id="again"),
+    ]
+    for _ in range(2):
+        after = {row.id: row for row in sync()}
+        assert len(after) == len(initial) + 6
+        assert {row.id for row in rows} <= after.keys()
+        assert after[original[-1234]].note == "Keep this"
+        assert after[original[-1234]].date == after[original[-987]].date == booked
+        assert after[original[-987]].merchant == feed[1]["remittance_information"][0]
+        with factory() as db:
+            assert db.get(ReimbursementTransaction, (profile, original[-987])).reimbursement_id == group.id
+
+
 @pytest.mark.asyncio
 async def test_enable_banking_import_renews_consent_without_replacing_account(runtime, monkeypatch):
     from cryptography.hazmat.primitives import serialization

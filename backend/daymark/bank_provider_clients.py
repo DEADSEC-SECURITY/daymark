@@ -95,10 +95,11 @@ def account_entry(identity, name, currency, amount, *, country, kind="depository
 
 
 def transaction_entry(account, identity, day, amount, currency, merchant, description, *,
-                      merchant_category_code=None, bank_transaction_code=None):
+                      merchant_category_code=None, bank_transaction_code=None, transaction_date=None):
     # The shared ledger importer uses a positive outflow amount from its feed.
     return {"account_id": account, "transaction_id": fingerprint(account, identity), "date": day_string(day),
-            "amount": amount, "iso_currency_code": currency, "name": merchant, "original_description": description,
+            "transaction_date": transaction_date, "amount": amount, "iso_currency_code": currency,
+            "name": merchant, "original_description": description,
             "merchant_category_code": merchant_category_code, "bank_transaction_code": bank_transaction_code}
 
 
@@ -196,13 +197,15 @@ class EnableBanking:
                     description = " · ".join(text_value(line) for line in row.get("remittance_information") or ()).strip(" ·")
                     counterparty = row.get("creditor" if indicator == "DBIT" else "debtor") or {}
                     merchant = text_value(counterparty.get("name"), description or "Bank transaction")
-                    identity = row.get("entry_reference") or row.get("transaction_id")
+                    # transaction_id is a temporary detail lookup handle, not a ledger ID.
+                    identity = row.get("entry_reference")
                     if not identity:
                         base_id = fingerprint(day, str(amount), transaction_currency, merchant, description)
                         duplicates[base_id] += 1
                         identity = f"{base_id}:{duplicates[base_id]}"
                     transactions.append(transaction_entry(
                         entry["id"], identity, day, amount, transaction_currency, merchant, description or merchant,
+                        transaction_date=row.get("transaction_date"),
                         merchant_category_code=row.get("merchant_category_code"),
                         bank_transaction_code=enable_bank_transaction_code(row.get("bank_transaction_code")),
                     ))
